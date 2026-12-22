@@ -1,3 +1,4 @@
+import { type Cleanup, on } from "../Lifecycle";
 // Type only: the cosmetic-preview package imports this file.
 import type { UserSettings } from "../UserSettings";
 
@@ -10,7 +11,7 @@ let choice: boolean | null = null;
 let marking = false;
 // The value subscribers last heard, so they hear only real changes.
 let current = false;
-let query: MediaQueryList | null = null;
+let stopListening: Cleanup | null = null;
 const subscribers = new Set<() => void>();
 
 /** Whether the system asks for less motion. */
@@ -37,24 +38,29 @@ function refresh() {
   for (const cb of [...subscribers]) cb();
 }
 
-function listen(on: boolean) {
-  if (on === (query !== null)) return;
-  if (on) {
+function listen(enabled: boolean) {
+  if (enabled === (stopListening !== null)) return;
+  if (enabled) {
+    let query: MediaQueryList | null;
     try {
       query = window.matchMedia?.(QUERY) ?? null;
     } catch {
       query = null;
     }
-    query?.addEventListener?.("change", refresh);
+    stopListening = on(
+      query?.addEventListener ? query : undefined,
+      "change",
+      refresh,
+    );
   } else {
-    query?.removeEventListener?.("change", refresh);
-    query = null;
+    stopListening?.();
+    stopListening = null;
   }
 }
 
 /** Calls `cb` when motion starts or stops being reduced. Returns the unsubscribe. */
 export function onReducedMotionChange(cb: () => void): () => void {
-  if (query === null) current = prefersReducedMotion();
+  if (stopListening === null) current = prefersReducedMotion();
   subscribers.add(cb);
   listen(true);
   return () => {

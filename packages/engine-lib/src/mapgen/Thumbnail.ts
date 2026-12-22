@@ -10,13 +10,17 @@ import {
  * A map's thumbnail, RGBA: from its map4x terrain, at half its size, one
  * pixel per other tile. Water and impassable terrain are transparent.
  * `elevation` is the land's elevation in half steps (GenerateMap keeps it
- * from the image); without it, twice the terrain byte's.
+ * from the image); without it, twice the terrain byte's. With `opaqueWater`,
+ * water is opaque, so impassable terrain shows against it as the game draws
+ * it: a gap. A scenario's impassable terrain can be part of its design (a
+ * wall between islands), which transparent water would hide.
  */
 export function thumbnailPixels(
   terrain4x: Uint8Array,
   w4: number,
   h4: number,
   elevation?: Uint8Array,
+  opaqueWater = false,
 ): { rgba: Uint8Array<ArrayBuffer>; width: number; height: number } {
   const width = Math.max(1, Math.floor(w4 / 2));
   const height = Math.max(1, Math.floor(h4 / 2));
@@ -34,7 +38,7 @@ export function thumbnailPixels(
       if (kind === KIND_WATER) {
         // The generator colours water by its distance to land d:
         // 71 - min(d / 2, 10) truncated, that is 71 - min(depth, 10).
-        a = 0;
+        a = opaqueWater ? 255 : 0;
         if (shore) {
           [r, g, bl] = [100, 143, 255];
         } else {

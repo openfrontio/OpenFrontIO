@@ -9,6 +9,7 @@ import { CloseCode, CloseReason } from "@openfront/shared/CloseCodes";
 import { GameEnv } from "@openfront/shared/configuration/Env";
 import type { PlayerCardRefs } from "@openfront/shared/PlayerCardSchemas";
 import { generateID, replacer } from "@openfront/shared/SharedUtil";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import {
   ClientMessage,
   ClientPlatformSchema,
@@ -62,8 +63,9 @@ import {
   queueListedLobby,
 } from "./LobbyQueuePayment";
 import { logger } from "./Logger";
+import { withoutStaffTrackers } from "./NameVisibility";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
-import { resolveVerifiedJoin } from "./Privilege";
+import { resolveVerifiedJoin, staffRoleForJoin } from "./Privilege";
 
 import { loadGatekeeper } from "./Gatekeeper";
 import { MapPlaylist } from "./MapPlaylist";
@@ -929,9 +931,12 @@ export async function startWorker() {
         let friends: string[] = [];
         let ownedClanTags: string[] = [];
         let trusted = false;
+        let warned = false;
         let scenarioEditor = false;
         let levelBadge: LevelBadge | undefined;
         let cardRefs: PlayerCardRefs | null | undefined;
+        // The staff tag, from the account lookup alone (staffRoleForJoin).
+        let staffRole: StaffRole | null = null;
         let accountUsername:
           | {
               username?: string | null;
@@ -979,6 +984,7 @@ export async function startWorker() {
           if (isSocketClosed(ws)) {
             return;
           }
+          warned = result.response.pendingWarnings.length > 0;
           flares = result.response.player.flares;
           publicId = result.response.player.publicId;
           friends = result.response.player.friends;
@@ -990,6 +996,7 @@ export async function startWorker() {
           // from the join message. None when the player hides their level.
           levelBadge = levelBadgeForPlayer(result.response.player);
           cardRefs = result.response.player.card;
+          staffRole = staffRoleForJoin(result.response.player);
 
           if (allowedFlares !== undefined) {
             const allowed =
@@ -1031,9 +1038,22 @@ export async function startWorker() {
           return;
         }
 
+        // After the last rejoin: a player reconnecting to a game they are in
+        // keeps their seat. From the lookup rather than the token, which can
+        // be 15 minutes old, so acknowledging lets the player straight in.
+        if (warned) {
+          log.info("Join refused: warning not acknowledged", {
+            persistentID: persistentId,
+            gameID: clientMsg.gameID,
+          });
+          admissionGuard.rollback();
+          ws.close(CloseCode.WarningPending, CloseReason.WarningPending);
+          return;
+        }
+
         const cosmeticResult = privilegeRefresher
           .get()
-          .isAllowed(flares ?? [], clientMsg.cosmetics ?? {});
+          .isAllowed(flares ?? [], clientMsg.cosmetics ?? {}, staffRole);
 
         if (cosmeticResult.type === "forbidden") {
           log.warn(`Forbidden: ${cosmeticResult.reason}`, {
@@ -1076,7 +1096,13 @@ export async function startWorker() {
           if (cosmeticResult.cosmetics.verified) {
             delete cosmeticResult.cosmetics.verified;
           }
+          // Nothing staff-related beside an anonymous name: neither the tag
+          // nor a staff-only card tracker.
+          delete cosmeticResult.cosmetics.staff;
         }
+        const resolvedCard = privilegeRefresher
+          .get()
+          .resolveCard(flares ?? [], cardRefs, publicId);
 
         // Create client and add to game
         const client = new Client(
@@ -1097,9 +1123,11 @@ export async function startWorker() {
           clientMsg.platform,
           clientMsg.device,
           levelBadge,
-          privilegeRefresher
-            .get()
-            .resolveCard(flares ?? [], cardRefs, publicId),
+          // The Cases tracker goes wherever the tag goes: hidden when the
+          // player plays anonymised or has turned "Show staff tag" off.
+          anonymized || staffRole === null
+            ? withoutStaffTrackers(resolvedCard)
+            : resolvedCard,
           scenarioEditor,
           anonymized,
           hideClanTagInTeams,

@@ -50,12 +50,16 @@ describe("RadialMenu teardown", () => {
     const offSpy = vi.spyOn(bus, "off");
     const menu = new RadialMenu(bus, { subMenu: () => [] } as any, {} as any);
     menu.init();
-    (menu as any).isVisible = true;
+    menu.showRadialMenu(0, 0);
 
     const removeSpy = vi.spyOn(window, "removeEventListener");
     document.dispatchEvent(new CustomEvent("leave-lobby"));
 
-    expect(removeSpy).toHaveBeenCalledWith("resize", expect.any(Function));
+    expect(removeSpy).toHaveBeenCalledWith(
+      "resize",
+      expect.any(Function),
+      undefined,
+    );
     expect(offSpy).toHaveBeenCalledWith(
       expect.any(Function),
       expect.any(Function),

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getUserMeMock = vi.hoisted(() => vi.fn());
 const claimRewardMock = vi.hoisted(() => vi.fn());
 const fetchPublicPlayerProgressMock = vi.hoisted(() => vi.fn());
+const trackProgressionViewMock = vi.hoisted(() => vi.fn());
 const fetchPlayerByIdMock = vi.hoisted(() =>
   vi.fn(async (): Promise<unknown> => null),
 );
@@ -35,6 +36,13 @@ vi.mock("../../src/client/ApiBase", async (importOriginal) => ({
 vi.mock("../../src/client/ProgressionApi", () => ({
   fetchPublicPlayerProgress: fetchPublicPlayerProgressMock,
   fetchProgressionConfig: vi.fn(async () => config()),
+}));
+
+vi.mock("../../src/client/ProgressionTracking", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/client/ProgressionTracking")
+  >()),
+  trackProgressionView: trackProgressionViewMock,
 }));
 
 vi.mock("../../src/client/Auth", () => ({
@@ -307,7 +315,11 @@ describe("AccountModal — Progression tab", () => {
   it("the card owner's XP line is translated", async () => {
     me = {
       ...me,
-      player: { ...me.player, flares: ["playerCard:standard"] },
+      player: {
+        ...me.player,
+        flares: ["cardBackground:bg_pacific"],
+        card: { background: "bg_pacific", trackers: [] },
+      },
     } as unknown as UserMeResponse;
     modal.open();
     await settle(() => {
@@ -543,6 +555,73 @@ describe("AccountModal — Progression tab", () => {
     expect(window.location.hash).toBe("#modal=account&tab=progression");
   });
 
+  it("sends a progression_view each time the tab shows", async () => {
+    modal.open();
+    await settle(() => {
+      expect(tabText()).toContain("account_modal.tab_progression");
+    });
+    expect(trackProgressionViewMock).not.toHaveBeenCalled();
+
+    modal.setActiveTab("progression");
+    await settle(() => {
+      expect(trackProgressionViewMock).toHaveBeenCalledTimes(1);
+    });
+    expect(trackProgressionViewMock).toHaveBeenCalledWith({
+      source: "account",
+      own: true,
+      level: 47,
+      prestige: 2,
+    });
+
+    modal.setActiveTab("stats");
+    modal.setActiveTab("progression");
+    await settle(() => {
+      expect(trackProgressionViewMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("sends the link as the source of an opening on the tab", async () => {
+    await openOnProgression();
+    expect(trackProgressionViewMock).toHaveBeenCalledTimes(1);
+    expect(trackProgressionViewMock).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "link", own: true }),
+    );
+  });
+
+  it("doesn't credit the link with a tab picked again after leaving it", async () => {
+    let resolve!: (value: PublicProgress) => void;
+    fetchPublicPlayerProgressMock.mockReturnValueOnce(
+      new Promise((r) => (resolve = r)),
+    );
+    modal.open({ tab: "progression" });
+    await settle(() => {
+      expect(fetchPublicPlayerProgressMock).toHaveBeenCalled();
+    });
+    // Left while the linked tab still loads.
+    modal.setActiveTab("stats");
+    resolve(PUBLIC);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(trackProgressionViewMock).not.toHaveBeenCalled();
+
+    modal.setActiveTab("progression");
+    await settle(() => {
+      expect(trackProgressionViewMock).toHaveBeenCalledTimes(1);
+    });
+    expect(trackProgressionViewMock).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "account" }),
+    );
+  });
+
+  it("sends no progression_view for a player without a level", async () => {
+    me = userMe(undefined);
+    modal.open({ tab: "progression" });
+    await settle(() => {
+      expect(tabText()).toContain("account_modal.tab_games");
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(trackProgressionViewMock).not.toHaveBeenCalled();
+  });
+
   it("writes the tab to the link when it's picked", async () => {
     modal.open();
     await settle(() => {
@@ -607,7 +686,11 @@ describe("AccountModal — Progression tab", () => {
     it("a card owner's header shows the projected level too, marked provisional", async () => {
       me = {
         ...me,
-        player: { ...me.player, flares: ["playerCard:standard"] },
+        player: {
+          ...me.player,
+          flares: ["cardBackground:bg_pacific"],
+          card: { background: "bg_pacific", trackers: [] },
+        },
       } as unknown as UserMeResponse;
       await runCheck();
       modal.open();

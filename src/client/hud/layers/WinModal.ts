@@ -29,7 +29,13 @@ import {
   TUTORIAL_VIDEO_URL,
 } from "../../../client/Utils";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
-import { knownSignedOut, sessionUncertain, userAuth } from "../../Auth";
+import {
+  currentPublicId,
+  currentSessionSub,
+  knownSignedOut,
+  sessionUncertain,
+  userAuth,
+} from "../../Auth";
 import "../../components/CosmeticCard";
 import {
   CARD_ITEM_GROUP,
@@ -70,12 +76,16 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
-import { gamePortal } from "../../GamePortal";
+import { promptPlace } from "../../FeedbackPlacement";
+import { type FeedbackPrompt, feedbackPrompt } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
+import { gamePortal } from "../../GamePortal";
+import { all, on, whileConnected } from "../../Lifecycle";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
+import { trackLoginPrompt } from "../../LoginTracking";
 import type { MatchmakingMode } from "../../Matchmaking";
 import {
   gameShareMoment,
@@ -85,6 +95,7 @@ import {
 } from "../../MomentShare";
 import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
+import "../../components/FeedbackPollCard";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import { resolveXpAccount } from "../../ProgressionAccount";
 import {
@@ -92,6 +103,7 @@ import {
   pollCapsBooster,
   pollGameXp,
 } from "../../ProgressionApi";
+import { XpPanelViews } from "../../ProgressionTracking";
 import { promotionsHidden } from "../../Promotions";
 import {
   applyGameXp,
@@ -107,7 +119,17 @@ import {
   reconcileXp,
 } from "../../ProvisionalXpAtDeath";
 import { requeueModeForGame } from "../../RequeueUrl";
+import {
+  rateableScenario,
+  type RateableScenario,
+} from "../../scenario/RateableScenario";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
+import { WIN_OFFER_DELAY_MS } from "../../StarterPackOffer";
+import {
+  maybeOfferStarterPack,
+  prepareOffer,
+  starterOfferDeps,
+} from "../../StarterPackOfferTrigger";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
 import { UserSettings } from "../../UserSettings";
@@ -166,6 +188,12 @@ function loadGameXpPanel(): void {
 // when the win screen finds the viewer has a rating to show.
 function loadFfaRatingPanel(): Promise<unknown> {
   return import("../../components/ffaRating/FfaRatingPanel");
+}
+
+// The vote panel is fetched only after a game on a published scenario or
+// map.
+function loadScenarioVotePanel(): Promise<unknown> {
+  return import("../../scenario/ScenarioVotePanel");
 }
 
 // The glyphs proprietary/fonts/OpenFront.ttf has. A title with any other
@@ -305,6 +333,10 @@ export class WinModal extends LitElement implements Controller {
   private ffaRating: FfaRatingGame | null = null;
   // Decided once per game.
   private ffaRatingChecked = false;
+  // The published scenario or map to rate; null shows no vote panel.
+  @state()
+  private scenarioVote: RateableScenario | null = null;
+  private scenarioVoteChecked = false;
   // Polling starts once, at the end of the game.
   private xpPolling = false;
   private xpAbort: AbortController | null = null;
@@ -316,6 +348,13 @@ export class WinModal extends LitElement implements Controller {
   // out (or unknown): no share button.
   @state()
   private sharePublicId = "";
+  // The feedback round to ask about, once this game's XP has been shown, and
+  // the account it was read for. Kept until the player closes it: their own
+  // answer must not take the thanks away.
+  @state()
+  private feedback: FeedbackPrompt | null = null;
+  // Asked at most once per game.
+  private feedbackChecked = false;
   // The provisional figure shown at death (or, for a player still in the
   // game, at its end), if any: the server's figure is compared with it.
   private provisionalXp: ProvisionalXp | null = null;
@@ -361,6 +400,12 @@ export class WinModal extends LitElement implements Controller {
 
   constructor() {
     super();
+    whileConnected(this, () =>
+      all(
+        on(document, COSMETICS_CHANGED, this.onCosmeticsChanged),
+        on(document, "userMeResponse", this.onUserMe),
+      ),
+    );
   }
 
   render() {
@@ -405,8 +450,10 @@ export class WinModal extends LitElement implements Controller {
               .view=${this.xpView}
               .lateCapsBooster=${this.lateCapsBooster}
               .onScreen=${this.isVisible}
-              @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) =>
-                (this.xpSettled = e.detail)}
+              @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) => {
+                this.xpSettled = e.detail;
+                void this.offerFeedbackPoll();
+              }}
               .gameType=${this.game?.config().gameConfig().gameType ?? null}
               @xp-legend=${this.onXpLegend}
             ></game-xp-panel>
@@ -418,6 +465,23 @@ export class WinModal extends LitElement implements Controller {
                     .gameId=${this.ffaRating.gameId}
                     .lobbyHumans=${this.ffaRating.lobbyHumans}
                   ></ffa-rating-panel>`
+            }
+            ${
+              this.scenarioVote === null
+                ? nothing
+                : html`<scenario-vote-panel
+                    class="mt-3 block"
+                    .scenario=${this.scenarioVote}
+                  ></scenario-vote-panel>`
+            }
+            ${
+              this.feedback === null
+                ? nothing
+                : html`<feedback-poll-card
+                    .round=${this.feedback.round}
+                    .account=${this.feedback.account}
+                    @feedback-closed=${() => (this.feedback = null)}
+                  ></feedback-poll-card>`
             }
             ${this.innerHtml()}
           </div>
@@ -811,6 +875,15 @@ export class WinModal extends LitElement implements Controller {
         return nothing;
       case "loadout": {
         const looks = this.lookRows();
+        // Its buy buttons say "Sign in to buy" while signed out. On a phone
+        // they show once the row is opened, which the row reports itself.
+        if (
+          this.isVisible &&
+          !this.signedIn &&
+          window.matchMedia?.("(min-width: 640px)").matches
+        ) {
+          trackLoginPrompt("end_game");
+        }
         return html`<loadout-row
           .looks=${looks === "pending" ? [] : looks}
           .owned=${
@@ -1065,6 +1138,7 @@ export class WinModal extends LitElement implements Controller {
       {
         username: player.name(),
         clanTag: player.clanTag(),
+        staff: player.staffRole() ?? undefined,
         badge: lobbyLevelBadge(this.game.gameID(), clientID) ?? null,
         card,
       },
@@ -1237,6 +1311,7 @@ export class WinModal extends LitElement implements Controller {
     if (me === undefined) return;
     const call = ++this.userMeCall;
     if (me !== false) {
+      if (me.player.publicId !== this.feedback?.account) this.feedback = null;
       this.signedIn = true;
       this.viewerAccount = me.player.publicId ?? null;
       this.viewerFlares = me.player.flares ?? [];
@@ -1246,6 +1321,7 @@ export class WinModal extends LitElement implements Controller {
     // logout, to say so again.
     if (knownSignedOut()) {
       this.signedIn = false;
+      this.feedback = null;
       this.viewerAccount = null;
       this.viewerFlares = [];
       return;
@@ -1261,10 +1337,36 @@ export class WinModal extends LitElement implements Controller {
     // cookie: that's "couldn't check", not signed out, so real Buy buttons
     // whose tap check re-reads.
     this.signedIn = session !== false || sessionUncertain();
-    if (!this.signedIn) this.viewerAccount = null;
+    if (!this.signedIn) {
+      this.viewerAccount = null;
+      this.feedback = null;
+    }
     this.viewerFlares = [];
   }
   private userMeCall = 0;
+
+  // The server's XP result has been shown in full, so the game is over for
+  // good: ask for feedback, unless the player answered or closed this round, or
+  // is asked somewhere else.
+  private async offerFeedbackPoll(): Promise<void> {
+    if (this.feedbackChecked) return;
+    this.feedbackChecked = true;
+    const call = this.userMeCall;
+    const account = await resolveXpAccount();
+    if (account.kind !== "signed_in") return;
+    const prompt = feedbackPrompt(account.me);
+    if (prompt === null || promptPlace() !== "end_screen") return;
+    const publicId = prompt.account;
+    // Signed out, or someone else signed in, while this was looked up.
+    const now = this.viewerAccount;
+    const left = !this.signedIn || (now !== null && now !== publicId);
+    if (call !== this.userMeCall && left) return;
+    // A token refresh can change the account with no profile broadcast. No
+    // token for now isn't another account; one not known yet is (as in
+    // FeedbackPollCard).
+    if (currentSessionSub() !== null && currentPublicId() !== publicId) return;
+    this.feedback = prompt;
+  }
 
   // The finished game is left for the Inventory's Player card tab.
   private onEditCard = (): void => {
@@ -1280,6 +1382,7 @@ export class WinModal extends LitElement implements Controller {
     this.isVisible = true;
     this.beginOfferPageView();
     this.requestUpdate();
+    this.scheduleStarterOffer();
     try {
       await this.loadPatternContent();
     } catch (error) {
@@ -1303,11 +1406,46 @@ export class WinModal extends LitElement implements Controller {
     };
   }
 
+  // The starter pack offer after a first single-player win (OPE-1091). It
+  // waits a moment so the result is seen first, and is dropped if the screen
+  // closes before then. Buying leaves the finished game for the store.
+  private starterOfferTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private scheduleStarterOffer(): void {
+    if (this.starterOfferTimer !== null) return;
+    const singleplayer =
+      this.game.config().gameConfig().gameType === GameType.Singleplayer;
+    // isWin, not wonGame: wonGame stays set after a win if the player plays
+    // on and dies, and the defeat screen must not get the win offer.
+    if (!singleplayer || !this.isWin) return;
+    this.starterOfferTimer = setTimeout(() => {
+      void maybeOfferStarterPack(
+        "win",
+        { isSingleplayerWin: true },
+        {
+          ...starterOfferDeps(),
+          stillWanted: () => this.isVisible && this.isWin,
+          prepare: () =>
+            prepareOffer((hash) => {
+              window.location.href = `/#${hash}`;
+            }),
+        },
+      );
+    }, WIN_OFFER_DELAY_MS);
+  }
+
   hide() {
     this.isVisible = false;
+    if (this.starterOfferTimer !== null) {
+      clearTimeout(this.starterOfferTimer);
+      this.starterOfferTimer = null;
+    }
     this.storeTracker?.flush();
     this.requestUpdate();
   }
+
+  // The XP panel's analytics: one xp_panel_view per state it is seen in.
+  private xpPanelViews = new XpPanelViews();
 
   // Store analytics for the offer: impressions of its cards and presses of
   // their buy buttons, placed as post_game like its purchases. Made on the
@@ -1327,6 +1465,16 @@ export class WinModal extends LitElement implements Controller {
   }
 
   protected updated(): void {
+    // What the XP panel shows while the screen is up. Not before its chunk
+    // defines the panel: until then nothing shows.
+    if (
+      this.isVisible &&
+      this.isConnected &&
+      this.game &&
+      customElements.get("game-xp-panel") !== undefined
+    ) {
+      this.xpPanelViews.shown(this.game, this.xpView);
+    }
     // Not once removed: disconnectedCallback disposed the tracker, and a late
     // offer load must not leave a new one behind.
     if (!this.isConnected || !this.isVisible || this.storeTracker === null) {
@@ -1355,9 +1503,11 @@ export class WinModal extends LitElement implements Controller {
 
   connectedCallback(): void {
     super.connectedCallback();
-    document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     this.unsubscribeLooks ??= onSavedLooksChanged(() => this.requestUpdate());
-    document.addEventListener("userMeResponse", this.onUserMe);
+    // The XP panel's view counts once its chunk lands (see updated()).
+    void customElements
+      .whenDefined("game-xp-panel")
+      .then(() => this.requestUpdate());
     if (this.xpPollAborted) {
       this.xpPollAborted = false;
       void this.updateXp(true);
@@ -1365,11 +1515,9 @@ export class WinModal extends LitElement implements Controller {
   }
 
   disconnectedCallback(): void {
-    document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     this.xpAbort?.abort();
     this.unsubscribeLooks?.();
     this.unsubscribeLooks = null;
-    document.removeEventListener("userMeResponse", this.onUserMe);
     this.storeTracker?.dispose();
     this.storeTracker = null;
     super.disconnectedCallback();
@@ -1454,8 +1602,12 @@ export class WinModal extends LitElement implements Controller {
         // Its own signal, so a server that answers first stops the leftover
         // worker calls; a detach stops them too.
         const loadAbort = new AbortController();
-        const stopLoad = () => loadAbort.abort();
-        abort.signal.addEventListener("abort", stopLoad, { once: true });
+        const stopForwardingAbort = on(
+          abort.signal,
+          "abort",
+          () => loadAbort.abort(),
+          { once: true },
+        );
         const loaded = await Promise.race([
           this.loadProvisionalXp(progress, end, loadAbort.signal).catch(
             (err: unknown) => {
@@ -1472,7 +1624,7 @@ export class WinModal extends LitElement implements Controller {
         ]);
         clearTimeout(slow);
         loadAbort.abort();
-        abort.signal.removeEventListener("abort", stopLoad);
+        stopForwardingAbort();
         if (loaded !== null && !abort.signal.aborted) {
           provisional = loaded.provisional;
           this.provisionalXp = provisional;
@@ -1758,6 +1910,7 @@ export class WinModal extends LitElement implements Controller {
       );
       this.eventBus.emit(new PlaySoundEffectEvent("defeat"));
       void this.updateXp(false);
+      void this.updateScenarioVote();
       void this.show();
     }
     const updates = this.game.updatesSinceLastTick();
@@ -1851,6 +2004,29 @@ export class WinModal extends LitElement implements Controller {
     if (winUpdates.length > 0) {
       void this.updateXp(true);
       void this.updateFfaRating();
+      void this.updateScenarioVote();
+    }
+  }
+
+  /**
+   * Asks the player to rate the published scenario or map they played on.
+   * The panel itself stays empty for a signed-out player or the author.
+   * Decided once per game, at its end or the player's death; spectators and
+   * replays aren't asked. Any failure shows nothing.
+   */
+  private async updateScenarioVote(): Promise<void> {
+    if (this.scenarioVoteChecked) return;
+    this.scenarioVoteChecked = true;
+    try {
+      const target = rateableScenario(
+        this.game.config().gameConfig(),
+        this.game.scenario(),
+      );
+      if (target === null || this.game.myPlayer() === null) return;
+      await loadScenarioVotePanel();
+      this.scenarioVote = target;
+    } catch (err) {
+      console.warn("WinModal: no scenario vote panel", err);
     }
   }
 

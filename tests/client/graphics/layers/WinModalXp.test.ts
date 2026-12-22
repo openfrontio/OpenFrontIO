@@ -1,12 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getUserMe, invalidateUserMe, fetchProgressionConfig, isLoggedIn } =
-  vi.hoisted(() => ({
-    getUserMe: vi.fn(),
-    invalidateUserMe: vi.fn(),
-    fetchProgressionConfig: vi.fn(),
-    isLoggedIn: vi.fn(),
-  }));
+const {
+  getUserMe,
+  invalidateUserMe,
+  fetchProgressionConfig,
+  isLoggedIn,
+  currentSessionSub,
+  currentPublicId,
+  sessionUncertain,
+} = vi.hoisted(() => ({
+  getUserMe: vi.fn(),
+  invalidateUserMe: vi.fn(),
+  fetchProgressionConfig: vi.fn(),
+  isLoggedIn: vi.fn(),
+  currentSessionSub: vi.fn(),
+  currentPublicId: vi.fn(),
+  sessionUncertain: vi.fn(),
+}));
 
 vi.mock("../../../../src/client/Utils", () => ({
   translateText: (key: string, params?: Record<string, string | number>) =>
@@ -26,7 +36,11 @@ vi.mock("../../../../src/client/Api", () => ({ getUserMe, invalidateUserMe }));
 
 vi.mock("../../../../src/client/Auth", () => ({
   getAuthHeader: vi.fn(async () => "Bearer test-token"),
+  currentSessionSub,
+  currentPublicId,
   isLoggedIn,
+  knownSignedOut: () => false,
+  sessionUncertain,
   // The end screen's "Get the look" asks the session itself (userAuth)
   // when /users/@me fails; it follows the same mocked session.
   userAuth: vi.fn(async () =>
@@ -71,10 +85,12 @@ import { EventBus } from "@openfront/shared/EventBus";
 // The game fetches the XP section when it starts and the Legend ceremony
 // ahead of its moment; here both are loaded up front, as they are by the
 // time a game ends.
+import "../../../../src/client/components/FeedbackPollCard";
 import "../../../../src/client/components/GameXpPanel";
 import type { GameXpPanel } from "../../../../src/client/components/GameXpPanel";
 import "../../../../src/client/components/LegendCeremony";
 import "../../../../src/client/hud/layers/WinModal";
+import { closeFeedbackPoll } from "../../../../src/client/FeedbackPollApi";
 import type { WinModal } from "../../../../src/client/hud/layers/WinModal";
 import { stopProvisionalProgress } from "../../../../src/client/ProvisionalProgress";
 import { playerProfileUrl } from "../../../../src/client/utilities/PlayerProfileUrl";
@@ -207,6 +223,9 @@ describe("WinModal XP section", () => {
     vi.useFakeTimers();
     getUserMe.mockResolvedValue(signedIn);
     isLoggedIn.mockResolvedValue(true);
+    currentSessionSub.mockReturnValue("sub-me");
+    currentPublicId.mockReturnValue("me");
+    sessionUncertain.mockReturnValue(false);
     fetchProgressionConfig.mockResolvedValue({
       version: 1,
       maxLevel: 100,
@@ -300,6 +319,183 @@ describe("WinModal XP section", () => {
     );
     expect(panel()!.querySelector("[data-xp-levelup]")).toBeNull();
     expect(panel()!.querySelector("[data-xp-left-early]")).toBeNull();
+  });
+
+  describe("feedback poll", () => {
+    const round = { id: "7", extraQuestion: null, rewardGames: 10 };
+    // Each test its own round: closing one is remembered for the page.
+    let rounds = 100;
+    beforeEach(() => {
+      round.id = String(++rounds);
+    });
+    const withPoll = (over: object = {}, base: object = signedIn) => ({
+      ...base,
+      player: {
+        ...(base as typeof signedIn).player,
+        feedbackPoll: { round, answered: false, dismissed: false, ...over },
+      },
+    });
+    const card = () => modal.querySelector("feedback-poll-card");
+    async function finishGame(me: object): Promise<void> {
+      getUserMe.mockResolvedValue(me);
+      stubXpEndpoint([() => json(eligible())]);
+      await mount(makeGame({ ended: true }));
+      await settle(3_000);
+    }
+
+    it("comes once the XP has been shown in full", async () => {
+      await finishGame(withPoll());
+      expect(card()).toBeNull();
+      await finishReveal();
+      await settle();
+      expect(card()).not.toBeNull();
+    });
+
+    it.each([
+      ["answered", withPoll({ answered: true })],
+      ["dismissed", withPoll({ dismissed: true })],
+      ["no round", withPoll({ round: null })],
+      ["no poll", signedIn],
+    ])("stays away: %s", async (_why, me) => {
+      await finishGame(me);
+      await finishReveal();
+      await settle();
+      expect(xpState()).toBe("result");
+      expect(card()).toBeNull();
+    });
+
+    it.each([
+      ["home", false],
+      ["lobby", false],
+      ["off", true],
+    ])("placement test arm %s: shown is %s", async (arm, shown) => {
+      sessionStorage.setItem("experimentsForced", `feedback_placement:${arm}`);
+      try {
+        await finishGame(withPoll());
+        await finishReveal();
+        await settle();
+        expect(card() !== null).toBe(shown);
+      } finally {
+        sessionStorage.removeItem("experimentsForced");
+      }
+    });
+
+    it("stays away after Not now in the menu, with the old profile cached", async () => {
+      closeFeedbackPoll("me", round.id);
+      await finishGame(withPoll());
+      await finishReveal();
+      await settle();
+      expect(card()).toBeNull();
+    });
+
+    it("stays up to say thanks once the profile reads answered", async () => {
+      await finishGame(withPoll());
+      await finishReveal();
+      await settle();
+      const shown = card();
+      expect(shown).not.toBeNull();
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", {
+          detail: withPoll({ answered: true }),
+        }),
+      );
+      await settle();
+      expect(card()).toBe(shown);
+    });
+
+    it.each([
+      ["signs out", false],
+      ["switches", { ...signedIn, player: { publicId: "other" } }],
+    ])("stays away when the player %s while it looks", async (_why, now) => {
+      await finishGame(withPoll());
+      let answer = (_me: unknown) => {};
+      getUserMe.mockReturnValue(new Promise((done) => (answer = done)));
+      await finishReveal();
+      await settle();
+      isLoggedIn.mockResolvedValue(now !== false);
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: now }),
+      );
+      await settle();
+      answer(withPoll());
+      await settle();
+      expect(card()).toBeNull();
+    });
+
+    // A token refresh can change the account with no userMeResponse.
+    it.each([
+      ["another account", "sub-other", "other", false],
+      ["an account not known yet", "sub-other", null, false],
+      ["the same account", "sub-me", "me", true],
+      ["no token for now", null, null, true],
+    ])(
+      "looks at the live session before it comes: %s",
+      async (_why, sub, publicId, shown) => {
+        await finishGame(withPoll());
+        let answer = (_me: unknown) => {};
+        getUserMe.mockReturnValue(new Promise((done) => (answer = done)));
+        await finishReveal();
+        await settle();
+        currentSessionSub.mockReturnValue(sub);
+        currentPublicId.mockReturnValue(publicId);
+        answer(withPoll());
+        await settle();
+        expect(card() !== null).toBe(shown);
+      },
+    );
+
+    it.each([
+      ["goes once a sign-out is confirmed", false, false],
+      ["stays when the refresh couldn't tell", true, true],
+    ])(
+      "shown while a refresh is under way, %s",
+      async (_why, uncertain, stays) => {
+        await finishGame(withPoll());
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", { detail: withPoll() }),
+        );
+        let answer = (_me: unknown) => {};
+        getUserMe.mockReturnValue(new Promise((done) => (answer = done)));
+        await finishReveal();
+        await settle();
+        let refreshed = (_session: boolean) => {};
+        isLoggedIn.mockReturnValue(new Promise((done) => (refreshed = done)));
+        document.dispatchEvent(
+          new CustomEvent("userMeResponse", { detail: false }),
+        );
+        answer(withPoll());
+        await settle();
+        expect(card()).not.toBeNull();
+
+        sessionUncertain.mockReturnValue(uncertain);
+        currentSessionSub.mockReturnValue(null);
+        currentPublicId.mockReturnValue(null);
+        refreshed(false);
+        await settle();
+        expect(card() !== null).toBe(stays);
+      },
+    );
+
+    it("goes when closed, or when another account signs in", async () => {
+      await finishGame(withPoll());
+      await finishReveal();
+      await settle();
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", {
+          detail: { ...signedIn, player: { publicId: "other" } },
+        }),
+      );
+      await settle();
+      expect(card()).toBeNull();
+      modal.remove();
+
+      await finishGame(withPoll());
+      await finishReveal();
+      await settle();
+      card()!.dispatchEvent(new CustomEvent("feedback-closed"));
+      await settle();
+      expect(card()).toBeNull();
+    });
   });
 
   it("hides the section when the game is never processed in time", async () => {

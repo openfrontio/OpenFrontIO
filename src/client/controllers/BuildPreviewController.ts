@@ -21,6 +21,10 @@ import {
   classifyNukeAllianceWarning,
   listNukeBreakAlliance,
 } from "@openfront/engine-lib/execution/NukeAlliance";
+import {
+  LaunchCandidate,
+  pickLaunchSilo,
+} from "@openfront/engine-lib/game/SiloLaunch";
 import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
 import {
@@ -182,28 +186,35 @@ function isGhostDataEqual(
   );
 }
 
+// The silo the engine will launch from (PlayerImpl.nukeSpawn).
 function findBestSilo(
   myPlayer: NonNullable<ReturnType<GameView["myPlayer"]>>,
   game: GameView,
-  dstX: number,
-  dstY: number,
+  target: TileRef,
+  nukeType: UnitType,
 ) {
   const silos = myPlayer.units(UnitType.MissileSilo);
-  let bestSilo: (typeof silos)[number] | null = null;
-  let minDistance = Infinity;
+  const candidates: (LaunchCandidate & { silo: (typeof silos)[number] })[] = [];
   for (let i = 0; i < silos.length; i++) {
     const u = silos[i];
     if (!u.isActive() || u.isInCooldown() || u.isUnderConstruction()) {
       continue;
     }
-    const dist =
-      Math.abs(game.x(u.tile()) - dstX) + Math.abs(game.y(u.tile()) - dstY);
-    if (dist < minDistance) {
-      minDistance = dist;
-      bestSilo = u;
-    }
+    candidates.push({
+      silo: u,
+      tile: u.tile(),
+      lastDeparture: u.lastDeparture(),
+    });
   }
-  return bestSilo;
+  return (
+    pickLaunchSilo(
+      game,
+      candidates,
+      target,
+      game.ticks(),
+      game.config().nukeSpeed(nukeType),
+    )?.silo ?? null
+  );
 }
 
 function samThreatens(
@@ -375,9 +386,10 @@ export class BuildPreviewController implements Controller {
 
     const rafLoop = () => {
       this.cursorLoop();
-      requestAnimationFrame(rafLoop);
+      frame = requestAnimationFrame(rafLoop);
     };
-    requestAnimationFrame(rafLoop);
+    let frame = requestAnimationFrame(rafLoop);
+    return () => cancelAnimationFrame(frame);
   }
 
   private resetRangeWarningCache(): void {
@@ -981,8 +993,8 @@ export class BuildPreviewController implements Controller {
     const bestSilo = findBestSilo(
       myPlayer,
       this.game,
-      this.game.x(tileRef!),
-      this.game.y(tileRef!),
+      tileRef!,
+      this.ghostUnit!.buildableUnit.type,
     );
     if (!bestSilo) {
       this.clearNukeTrajectory();

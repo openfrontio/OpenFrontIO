@@ -12,6 +12,8 @@ const redeemSteamLinkCodeMock = vi.hoisted(() => vi.fn());
 const answerSteamLinkConflictMock = vi.hoisted(() => vi.fn());
 const getUserMeMock = vi.hoisted(() => vi.fn());
 const invalidateUserMeMock = vi.hoisted(() => vi.fn());
+const showToastMock = vi.hoisted(() => vi.fn());
+const loadGameClientMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../src/client/Auth", () => ({
   isLoggedIn: isLoggedInMock,
@@ -43,7 +45,14 @@ vi.mock("../../src/client/Api", () => ({
   invalidateUserMe: invalidateUserMeMock,
 }));
 
+// The real loader imports the whole game client. The toast only needs it for
+// its side effect of defining <heads-up-message>, which the tests stub below.
+vi.mock("../../src/client/GameClientLoader", () => ({
+  loadGameClient: loadGameClientMock,
+}));
+
 vi.mock("../../src/client/Utils", () => ({
+  showToast: showToastMock,
   translateText: vi.fn((key: string, params?: Record<string, unknown>) =>
     params ? `${key}:${JSON.stringify(params)}` : key,
   ),
@@ -64,6 +73,7 @@ function makeUserMe(
     steamLicenceSince: null,
     noticesSeen: [],
     pendingMessages: [],
+    pendingWarnings: [],
     player: {
       publicId: "p1",
       adfree: false,
@@ -92,6 +102,10 @@ describe("SteamLinkModal", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    loadGameClientMock.mockResolvedValue({});
+    if (!customElements.get("heads-up-message")) {
+      customElements.define("heads-up-message", class extends HTMLElement {});
+    }
     history.replaceState(null, "", "/");
     if (!customElements.get("steam-link-modal")) {
       customElements.define("steam-link-modal", SteamLinkModal);
@@ -116,6 +130,12 @@ describe("SteamLinkModal", () => {
     await modal.updateComplete;
 
     expect(stashPendingLinkMock).toHaveBeenCalledWith("tok-abc");
+    await vi.waitFor(() =>
+      expect(showToastMock).toHaveBeenCalledWith(
+        "steam_link_modal.login_required",
+        "red",
+      ),
+    );
     // "Trigger the login flow" = route to the account modal, which shows the
     // login options for a logged-out visitor (see AccountModal).
     expect(window.location.hash).toBe("#modal=account");
@@ -123,6 +143,29 @@ describe("SteamLinkModal", () => {
     expect(fetchSteamLinkTicketMock).not.toHaveBeenCalled();
     expect(getUserMeMock).not.toHaveBeenCalled();
     expect(redeemSteamLinkMock).not.toHaveBeenCalled();
+  });
+
+  // On a cold `#steam-link` landing the game-client chunk, which defines the
+  // toast host, hasn't loaded yet; a toast fired then has no listener and is
+  // lost, leaving the redirect as unexplained as before.
+  it("holds the login toast until the game client has loaded the toast host", async () => {
+    isLoggedInMock.mockResolvedValue(false);
+    const load = deferred<object>();
+    loadGameClientMock.mockReturnValue(load.promise);
+
+    await modal.openWithToken("tok-abc");
+
+    expect(loadGameClientMock).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe("#modal=account");
+    expect(showToastMock).not.toHaveBeenCalled();
+
+    load.resolve({});
+    await vi.waitFor(() =>
+      expect(showToastMock).toHaveBeenCalledWith(
+        "steam_link_modal.login_required",
+        "red",
+      ),
+    );
   });
 
   // The site hands every visitor a session: POST /auth/refresh with no cookie
@@ -142,6 +185,12 @@ describe("SteamLinkModal", () => {
       await modal.updateComplete;
 
       expect(stashPendingLinkMock).toHaveBeenCalledWith("tok-abc");
+      await vi.waitFor(() =>
+        expect(showToastMock).toHaveBeenCalledWith(
+          "steam_link_modal.login_required",
+          "red",
+        ),
+      );
       expect(window.location.hash).toBe("#modal=account");
       expect(modal.isOpen()).toBe(false);
       expect(fetchSteamLinkTicketMock).not.toHaveBeenCalled();
@@ -157,6 +206,12 @@ describe("SteamLinkModal", () => {
 
       expect(stashPendingCodeEntryMock).toHaveBeenCalledTimes(1);
       expect(stashPendingLinkMock).not.toHaveBeenCalled();
+      await vi.waitFor(() =>
+        expect(showToastMock).toHaveBeenCalledWith(
+          "steam_link_modal.login_required",
+          "red",
+        ),
+      );
       expect(window.location.hash).toBe("#modal=account");
       expect(modal.isOpen()).toBe(false);
       expect(redeemSteamLinkCodeMock).not.toHaveBeenCalled();

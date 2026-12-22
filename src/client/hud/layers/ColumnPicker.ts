@@ -10,6 +10,7 @@ import { repeat } from "lit/directives/repeat.js";
 import "../../components/OfIcon";
 import { renderColumnVisual, TABLE_NAME } from "../../components/StatsTable";
 import { matchHudZoom } from "../../HudScale";
+import { all, on, whileConnected } from "../../Lifecycle";
 import type { ColumnId, StatsTableKind } from "../../StatsConstants";
 import {
   LEADERBOARD_ROWS_MAX,
@@ -241,29 +242,20 @@ export class ColumnPicker extends LitElement {
     }
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("pointerdown", this.onDocumentPointerDown, true);
-    document.addEventListener("pointerup", this.onDocumentPointerUp, true);
-    document.addEventListener("pointercancel", this.onDocumentPointerUp, true);
-    window.addEventListener("resize", this.onViewportChange);
-    window.addEventListener("scroll", this.onViewportChange, true);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "pointerdown", this.onDocumentPointerDown, true),
+        on(document, "pointerup", this.onDocumentPointerUp, true),
+        on(document, "pointercancel", this.onDocumentPointerUp, true),
+        on(window, "resize", this.onViewportChange),
+        on(window, "scroll", this.onViewportChange, true),
+      ),
+    );
   }
 
   disconnectedCallback() {
-    document.removeEventListener(
-      "pointerdown",
-      this.onDocumentPointerDown,
-      true,
-    );
-    document.removeEventListener("pointerup", this.onDocumentPointerUp, true);
-    document.removeEventListener(
-      "pointercancel",
-      this.onDocumentPointerUp,
-      true,
-    );
-    window.removeEventListener("resize", this.onViewportChange);
-    window.removeEventListener("scroll", this.onViewportChange, true);
     // Closed, not only taken down: put back, it must open on the first press.
     this.close();
     this.removePortal();

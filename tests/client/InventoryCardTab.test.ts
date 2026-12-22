@@ -329,6 +329,29 @@ describe("<inventory-card-tab> owner layout and picker", () => {
     expect(values.some((v) => v.includes("—"))).toBe(true);
   });
 
+  it("a tracker that isn't sold (Cases, granted to staff) is offered only to its owner", async () => {
+    const withCases = structuredClone(COSMETICS) as Cosmetics;
+    (withCases.cardTrackers as Record<string, unknown>).cases_reviewed = {
+      ...item,
+      name: "cases_reviewed",
+      stat: "cases_reviewed",
+    };
+    for (const filter of ["all", "notOwned"]) {
+      await render(userMe(OWNER), withCases);
+      await click(row(0).querySelector("[data-card-row-open]"));
+      await click(q(`[data-card-filter='${filter}']`));
+      expect(q("[data-card-pick='cardTracker:cases_reviewed']")).toBeNull();
+      // A sold one the player lacks is still offered.
+      if (filter === "all") {
+        expect(q("[data-card-pick='cardTracker:conquests']")).not.toBeNull();
+      }
+      tab.remove();
+    }
+    await render(userMe([...OWNER, "cardTracker:cases_reviewed"]), withCases);
+    await click(row(0).querySelector("[data-card-row-open]"));
+    expect(q("[data-card-pick='cardTracker:cases_reviewed']")).not.toBeNull();
+  });
+
   it("the tracker picker always offers the free three first, owned with no flare or catalogue entry", async () => {
     const noFree = structuredClone(COSMETICS) as Cosmetics;
     const trackers = noFree.cardTrackers as Record<string, unknown>;
@@ -698,29 +721,87 @@ describe("<inventory-card-tab> save bar", () => {
 });
 
 describe("<inventory-card-tab> with only a background", () => {
-  it("a background is the card: the editor opens with it selected and nothing to save", async () => {
+  it("a background owner with no saved background opens with None selected and nothing to save", async () => {
     await render(userMe(["cardBackground:bg_neon"], null));
     expect(q("[data-card-get-card]")).toBeNull();
-    expect(q("[data-card-slot='background']")!.textContent).toContain("Neon");
-    expect(editor.draft.background).toBe("bg_neon");
+    expect(q("[data-card-slot='background']")!.textContent).toContain(
+      "inventory_card.background_none",
+    );
+    expect(editor.draft.background).toBeNull();
     expect(editor.changeCount()).toBe(0);
     expect(q("[data-card-save-bar]")).toBeNull();
-    const view = (
-      q("[data-card-preview] player-card") as unknown as {
-        view: { background: { name: string } | null };
-      }
-    ).view;
-    expect(view.background?.name).toBe("bg_neon");
+    expect(q("[data-card-preview] player-card")).toBeNull();
+    expect(q("[data-card-none]")).not.toBeNull();
   });
 
-  it("the background picker has no way back to a card without one", async () => {
-    await render(userMe(["cardBackground:bg_neon"], null));
+  it("None previews as no card, and picking a background brings the rest back", async () => {
+    await render(userMe(OWNER));
+    expect(q("[data-card-none]")).toBeNull();
+    await click(q("[data-card-slot='background']"));
+    await click(q("[data-card-clear-slot]"));
+    expect(q("[data-card-none]")).not.toBeNull();
+    expect(q("[data-card-preview] player-card")).toBeNull();
+    // Only the background changes: the title and trackers stay saved.
+    expect(editor.changeCount()).toBe(1);
+    expect(editor.draft.title).toBe("warmonger");
+    expect(editor.draft.rows.tracker).toEqual([
+      "wins",
+      "nukes_launched",
+      "best_elo",
+    ]);
+    // The Saved view still shows the card.
+    await click(q("[data-card-view='saved']"));
+    expect(q("[data-card-preview] player-card")).not.toBeNull();
+    await pickTile("cardBackground:bg_pacific");
+    expect(q("[data-card-none]")).toBeNull();
+    expect(editor.changeCount()).toBe(0);
+  });
+
+  it("None shows the changes, even from the Saved view", async () => {
+    await render(userMe(OWNER));
+    await click(row(0).querySelector("[data-card-row-down]"));
+    await click(q("[data-card-view='saved']"));
+    await click(q("[data-card-slot='background']"));
+    await click(q("[data-card-clear-slot]"));
+    expect(q("[data-card-preview]")!.dataset.showing).toBe("changes");
+    expect(q("[data-card-none]")).not.toBeNull();
+  });
+
+  it("saving None sends no background with the title and trackers kept, and it stays None", async () => {
+    api.save.mockImplementation(async (body: unknown) => ({
+      ok: true,
+      loadout: body,
+    }));
+    await render(userMe(OWNER));
+    await click(q("[data-card-slot='background']"));
+    await click(q("[data-card-clear-slot]"));
+    await click(q("[data-card-save]"));
+    expect(api.save.mock.calls[0][0]).toEqual({
+      background: null,
+      title: "warmonger",
+      taunt: "salute",
+      trackers: ["wins", "nukes_launched", "best_elo"],
+    });
+    expect(editor.saved.background).toBeNull();
+    expect(editor.changeCount()).toBe(0);
+    expect(q("[data-card-none]")).not.toBeNull();
+  });
+
+  it("the background picker lets an owner with only 1 background unequip it", async () => {
+    await render(
+      userMe(["cardBackground:bg_neon"], {
+        background: "bg_neon",
+        trackers: [],
+      }),
+    );
     await click(q("[data-card-slot='background']"));
     expect(q("[data-card-picker='background']")).not.toBeNull();
-    expect(q("[data-card-clear-slot]")).toBeNull();
-    await click(q("[data-card-slot='background']"));
-    await click(qa("[data-card-row-open]")[0]);
-    expect(q("[data-card-clear-slot]")).not.toBeNull();
+    const clear = q<HTMLButtonElement>("[data-card-clear-slot]")!;
+    expect(clear).not.toBeNull();
+    expect(clear.disabled).toBe(false);
+    await click(clear);
+    expect(editor.draft.background).toBeNull();
+    expect(clear.disabled).toBe(true);
   });
 });
 

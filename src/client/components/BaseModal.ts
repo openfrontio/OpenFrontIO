@@ -1,5 +1,6 @@
 import { html, LitElement, type PropertyValues, TemplateResult } from "lit";
 import { property, query, state } from "lit/decorators.js";
+import { type Cleanup, on } from "../Lifecycle";
 import { modalRouter } from "../ModalRouter";
 import "./baseComponents/Modal";
 import type { OModal, OModalTab } from "./baseComponents/Modal";
@@ -125,7 +126,7 @@ export abstract class BaseModal extends LitElement {
 
   // ---- Rendering ----
 
-  createRenderRoot() {
+  createRenderRoot(): HTMLElement {
     return this;
   }
 
@@ -303,6 +304,7 @@ export abstract class BaseModal extends LitElement {
   }
 
   private static escapeStack: BaseModal[] = [];
+  private stopEscapeKey: Cleanup | null = null;
 
   private handleKeyDown = async (e: KeyboardEvent) => {
     if (
@@ -324,13 +326,15 @@ export abstract class BaseModal extends LitElement {
     this.isModalOpen = true;
     BaseModal.escapeStack = BaseModal.escapeStack.filter((m) => m !== this);
     BaseModal.escapeStack.push(this);
-    window.addEventListener("keydown", this.handleKeyDown);
+    this.stopEscapeKey?.();
+    this.stopEscapeKey = on(window, "keydown", this.handleKeyDown);
   }
 
   protected unregisterEscapeHandler() {
     this.isModalOpen = false;
     BaseModal.escapeStack = BaseModal.escapeStack.filter((m) => m !== this);
-    window.removeEventListener("keydown", this.handleKeyDown);
+    this.stopEscapeKey?.();
+    this.stopEscapeKey = null;
   }
 
   protected renderLoadingSpinner(

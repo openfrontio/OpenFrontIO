@@ -14,6 +14,7 @@ import {
 } from "./CosmeticSchemas";
 import type { GameEvent } from "./EventBus";
 import { PlayerCardSchema } from "./PlayerCardSchemas";
+import { type StaffRole, StaffRoleSchema } from "./StaffTag";
 
 import {
   AllPlayersStatsSchema,
@@ -249,6 +250,13 @@ export const ClientInfoSchema = z.object({
   // so old frames need not decode. Any further optional field will spill into
   // a second header byte; tests/zbin/golden.test.ts pins the layout.
   cardBackground: z.string().optional(),
+  // The player's staff role, shown as a coloured tag where the clan tag goes
+  // (display only: clanTag stays the real clan). Copied from the cosmetics the
+  // game server set at join from its own /users/@me lookup, never from the
+  // client. Absent on anonymized entries and on a teammate-only reveal, like
+  // clanTag, but kept when the lobby disables clan tags. Its presence bit is
+  // the first bit of the second header byte.
+  staff: StaffRoleSchema.optional(),
 });
 
 export const GameInfoSchema = z.object({
@@ -390,6 +398,9 @@ export interface ClientInfo {
   // Server-stamped equipped card background (cosmetic name). Display-only;
   // never set on anonymized entries.
   cardBackground?: string;
+  // Server-stamped staff role for the staff tag. Display-only; never set on
+  // anonymized entries or a teammate-only reveal.
+  staff?: StaffRole;
 }
 
 export enum LogSeverity {
@@ -525,6 +536,10 @@ export const PlayerCosmeticsSchema = z.object({
   effects: z.record(z.string(), PlayerEffectSchema).optional(),
   // Plays under the verified account username — renders the blue check.
   verified: z.boolean().optional(),
+  // The player's staff role (the staff tag). Set by the game server from its
+  // own /users/@me lookup at join, never from the join message's refs; absent
+  // when the player hides the tag or plays anonymized. Last, for zbin.
+  staff: StaffRoleSchema.optional(),
 });
 
 // A player as the server sends and records it: what the engine reads

@@ -76,6 +76,7 @@ function player(
   return {
     id: () => clientID ?? "bot",
     displayName: () => `name-${clientID}`,
+    staffRole: () => null,
     type: () => type,
     clientID: () => clientID,
     cosmetics: { flag: "/flags/gb.svg" },

@@ -24,9 +24,11 @@ import { PlayerLike } from "@openfront/engine-api/game/ReadViews";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { PatternDecoder } from "@openfront/shared/PatternDecoder";
 import { createRandomName } from "@openfront/shared/SharedUtil";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import { PlayerCosmetics } from "@openfront/shared/WireSchemas";
 import { Colord, colord } from "colord";
 import { base64url } from "jose";
+import { staffTagText } from "../components/StaffTag";
 import { PlayerState, PlayerStatic, PlayerTypeEnum } from "../render/types";
 import { themeProvider } from "../theme/ThemeProvider";
 import { UserSettings } from "../UserSettings";
@@ -395,10 +397,30 @@ export class PlayerView implements PlayerLike {
       ? this.anonymousName
       : this.static.name;
   }
+  /**
+   * The name as shown: `[CLAN] name`, or `[STAFF TAG] name` for staff (the
+   * staff tag takes the clan tag's place on screen; clanTag() stays the real
+   * clan for grouping).
+   */
   displayName(): string {
-    return this.anonymousName !== null && userSettings.anonymousNames()
-      ? this.anonymousName
-      : this.static.displayName;
+    if (this.anonymousName !== null && userSettings.anonymousNames()) {
+      return this.anonymousName;
+    }
+    const staff = this.staffRole();
+    return staff === null
+      ? this.static.displayName
+      : `${staffTagText(staff)} ${this.static.name}`;
+  }
+  /**
+   * The staff role shown as this player's staff tag, or null: not staff, the
+   * tag is hidden, or anonymous names hide this player (like clanTag()).
+   * Display only.
+   */
+  staffRole(): StaffRole | null {
+    if (this.anonymousName !== null && userSettings.anonymousNames()) {
+      return null;
+    }
+    return this.cosmetics.staff ?? null;
   }
   clanTag(): string | null {
     return this.anonymousName !== null && userSettings.anonymousNames()

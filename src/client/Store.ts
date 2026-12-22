@@ -14,6 +14,7 @@ import {
   Cosmetics,
   Pattern,
   Product,
+  type SeasonalSeason,
   type SeasonBlock,
   Subscription,
 } from "@openfront/shared/CosmeticSchemas";
@@ -21,17 +22,17 @@ import type { LevelBadge } from "@openfront/shared/LevelBadgeWire";
 import type { LitElement, PropertyValues, TemplateResult } from "lit";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { keyed } from "lit/directives/keyed.js";
 import { CATALOG_END_JITTER_MS, CatalogEndRefetch } from "./CatalogEndRefetch";
 import { BaseModal } from "./components/BaseModal";
-import { isCardItemType } from "./components/card/CardItems";
-import {
-  type CardStoreGrid,
-  cardStoreItems,
-} from "./components/card/CardStoreGrid";
+import { cardStoreItems, isCardItemType } from "./components/card/CardItems";
+import "./components/card/CardStoreGrid";
+import type { CardStoreGrid } from "./components/card/CardStoreGrid";
 import "./components/ColourSetOfferBadge";
 import "./components/CosmeticCard";
 import type { CosmeticCard } from "./components/CosmeticCard";
 import {
+  cosmeticDisplayName,
   cosmeticRarity,
   cosmeticSelectionLabel,
 } from "./components/CosmeticPresentation";
@@ -53,6 +54,10 @@ import {
   salesPlayerCanBuy,
   visibleBannerSales,
 } from "./components/SaleBanner";
+import {
+  type StarterPackCard,
+  starterPackCardView,
+} from "./components/StarterPackCard";
 import "./components/TribesPanel";
 import { modalHeader } from "./components/ui/ModalHeader";
 import {
@@ -66,6 +71,7 @@ import {
   refreshStaleCosmetics,
   findPackItem,
   groupCosmeticVariants,
+  isStarterPack,
   ownedPackItems,
   purchaseCosmetic,
   resolveCosmetics,
@@ -88,6 +94,7 @@ import {
   saleFirst,
   type TodayLists,
 } from "./FeaturedPicks";
+import { all, on, whileConnected } from "./Lifecycle";
 import { modalRouter } from "./ModalRouter";
 import {
   fetchPlayPrices,
@@ -95,12 +102,14 @@ import {
   reportPendingSteamAuthorizations,
   sellsOnlyThroughPlay,
 } from "./Payments";
+import { PURCHASE_REFUSED } from "./PurchaseRefused";
 import {
   serverClockMovedFrom,
   serverClockOffset,
   serverNow,
 } from "./ServerClock";
 import { type PricedItem, shownPrice } from "./ShownPrice";
+import { starterPackView, type StarterPackView } from "./StarterPack";
 import {
   availableAt,
   catalogInstants,
@@ -110,6 +119,12 @@ import {
   seasonPeriodKey,
   seasonRunning,
 } from "./StoreAvailability";
+import { markStoreNewSeen } from "./StoreNewBadge";
+import {
+  seasonalGroups,
+  seasonalHeadingKey,
+  seasonalOf,
+} from "./StoreSeasonal";
 import {
   playPrice,
   playProductIds,
@@ -134,6 +149,7 @@ import {
   storeOpenSource,
 } from "./StoreTracking";
 import { lastUserMeResponse } from "./UserMeBroadcast";
+import type { UsernameInput } from "./UsernameInput";
 import { translateText } from "./Utils";
 
 // Matches the API's formatting of `product.price`, so a tier priced from its
@@ -157,6 +173,12 @@ const NEW_COLUMNS = 3;
 const SALE_TILES = 4;
 
 /** The keys of every item in some groups. */
+/** Featured's sections as the store draws them: with the running season. */
+type StoreFeaturedSections = FeaturedSections & {
+  season: SeasonalSeason | null;
+  seasonalAll: Group[];
+};
+
 function keysIn(groups: readonly Group[]): Set<string> {
   return new Set(groups.flatMap((group) => group.map((item) => item.key)));
 }
@@ -338,6 +360,12 @@ export class StoreModal extends BaseModal {
   private requestedItem: string | null = null;
   private inspected: ResolvedCosmetic | null = null;
   private previewingCosmetic: ResolvedCosmetic | null = null;
+  /**
+   * The open preview came from the starter pack, so it offers no purchase:
+   * buying one of the pack's items on its own would block the pack, which is
+   * sold once and only to a player who owns none of them.
+   */
+  private previewFromStarterPack = false;
   private visibleGroups: readonly (readonly ResolvedCosmetic[])[] = [];
   /** The bundle whose contents dialog is open, if any. */
   private openedPack: ResolvedCosmetic | null = null;
@@ -350,7 +378,6 @@ export class StoreModal extends BaseModal {
   private featuredVisible = false;
   /** Cards per Featured row at the current width; see featuredRowLength. */
   private featuredRowLength = 4;
-  private rowQueries: MediaQueryList[] = [];
   /** Set as the store opens; the first onOpen of that open consumes it. */
   private firstOnOpen = false;
   /**
@@ -529,6 +556,23 @@ export class StoreModal extends BaseModal {
     super.open(args);
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this.onUserMeEvent),
+        on(document, PURCHASE_REFUSED, this.onPurchaseRefused),
+        on(document, COSMETICS_CHANGED, this.onCosmeticsChanged),
+        on(this, "open-cosmetic-preview", this.onOpenCosmeticPreview),
+        ...(typeof window.matchMedia === "function"
+          ? [FEATURED_ROW_SM, FEATURED_ROW_XL].map((query) =>
+              on(window.matchMedia(query), "change", this.onRowLengthChange),
+            )
+          : []),
+      ),
+    );
+  }
+
   /**
    * Season shows while the season runs (from its start to its
    * lastChanceFrom) and has an item the player can buy or owns. Last chance
@@ -550,24 +594,13 @@ export class StoreModal extends BaseModal {
 
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMeEvent);
-    document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     // The store loads on demand, usually after Main's broadcast went out.
     const last = lastUserMeResponse();
     if (last !== null) void this.onUserMe(last.response);
-    this.addEventListener("open-cosmetic-preview", this.onOpenCosmeticPreview);
     // Rows re-wrap on resize, so which currencies share a row changes with it.
     if (typeof ResizeObserver !== "undefined") {
       this.rowObserver ??= new ResizeObserver(() => alignPurchaseRows(this));
       this.rowObserver.observe(this);
-    }
-    if (typeof window.matchMedia === "function") {
-      this.rowQueries = [FEATURED_ROW_SM, FEATURED_ROW_XL].map((query) =>
-        window.matchMedia(query),
-      );
-      for (const query of this.rowQueries) {
-        query.addEventListener("change", this.onRowLengthChange);
-      }
     }
   }
 
@@ -583,17 +616,7 @@ export class StoreModal extends BaseModal {
   };
 
   disconnectedCallback() {
-    document.removeEventListener("userMeResponse", this.onUserMeEvent);
-    document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
-    this.removeEventListener(
-      "open-cosmetic-preview",
-      this.onOpenCosmeticPreview,
-    );
     this.rowObserver?.disconnect();
-    for (const query of this.rowQueries) {
-      query.removeEventListener("change", this.onRowLengthChange);
-    }
-    this.rowQueries = [];
     this.tracker?.dispose();
     this.tracker = null;
     if (this.alignFrame !== null) cancelAnimationFrame(this.alignFrame);
@@ -732,15 +755,24 @@ export class StoreModal extends BaseModal {
     void this.onUserMe(customEvent.detail);
   };
 
+  /** A starter pack refused as used is hidden from the next render on. */
+  private onPurchaseRefused = () => this.requestUpdate();
+
   private onOpenCosmeticPreview = (event: Event) => {
     const customEvent = event as CustomEvent<ResolvedCosmetic>;
     const target = event.target as Element | null;
     // A preview from inside a bundle's contents is not a click on a store
     // card: the item has no card on that tab, and counting it would also hide
     // a real click on the item's own card later in the visit.
-    if (!target?.closest?.("pack-contents-dialog")) {
+    const starter = target?.closest?.<StarterPackCard>("starter-pack-card");
+    if (starter) {
+      // Likewise an item in the starter pack, but there the pack is the card
+      // on show, so it is the pack's click.
+      this.trackClick(starter.view.resolved, starter);
+    } else if (!target?.closest?.("pack-contents-dialog")) {
       this.trackClick(customEvent.detail, target);
     }
+    this.previewFromStarterPack = Boolean(starter);
     this.previewingCosmetic = customEvent.detail;
     this.requestUpdate();
   };
@@ -892,13 +924,30 @@ export class StoreModal extends BaseModal {
     return swapEnded(this.swap(), serverNow());
   }
 
-  /** The Featured tab's sections, from the catalog, the player and the clock. */
-  private featuredSections(): FeaturedSections {
-    return featuredSections(
-      this.resolvedPurchasables(),
-      this.featuredRowLength,
-      this.todayLists(),
-    );
+  /**
+   * The Featured tab's sections, from the catalog, the player and the clock,
+   * with the running calendar season (its row's title) and every one of its
+   * cards (New skips them all, the tiled layout's included).
+   */
+  private featuredSections(): StoreFeaturedSections {
+    const items = this.resolvedPurchasables();
+    const block = this.seasonal();
+    const seasonalAll = seasonalGroups(items, block);
+    return {
+      ...featuredSections(
+        items,
+        this.featuredRowLength,
+        this.todayLists(),
+        seasonalAll,
+      ),
+      season: block?.season ?? null,
+      seasonalAll,
+    };
+  }
+
+  /** The calendar season's block while it runs, or null (no row). */
+  private seasonal() {
+    return seasonalOf(this.cosmetics, serverNow());
   }
 
   /**
@@ -924,12 +973,33 @@ export class StoreModal extends BaseModal {
     };
   }
 
+  /**
+   * The starter pack to show, or null. Resolves the whole catalog, so a
+   * render calls it once. An owned one has nothing to show.
+   */
+  private starterPack(): StarterPackView | null {
+    const view = starterPackView(
+      this.cosmetics,
+      this.userMeResponse,
+      this.affiliateCode,
+    );
+    return view?.state === "owned" ? null : view;
+  }
+
+  /** The starter pack for Featured, which shows it only while it can be bought. */
+  private featuredStarterPack(): StarterPackView | null {
+    const view = this.starterPack();
+    return view?.state === "buyable" ? view : null;
+  }
+
   /** Something to buy on Featured. The owned-deal strip doesn't count. */
   private featuredHasContent(): boolean {
     const sections = this.featuredSections();
     return (
+      this.featuredStarterPack() !== null ||
       sections.deal !== undefined ||
       sections.new.length > 0 ||
+      sections.seasonal.length > 0 ||
       sections.leaving.length > 0 ||
       sections.lastChance.length > 0 ||
       sections.sale.length > 0
@@ -1014,6 +1084,7 @@ export class StoreModal extends BaseModal {
       return [
         ...(sections.deal ? [sections.deal] : []),
         ...sections.new,
+        ...sections.seasonal,
         ...sections.leaving,
         ...sections.lastChance,
         ...sections.sale,
@@ -1137,7 +1208,10 @@ export class StoreModal extends BaseModal {
   private activate(resolved: ResolvedCosmetic): void {
     this.trackClick(resolved, this.productFor(resolved));
     if (resolved.type === "cosmeticPack") this.openedPack = resolved;
-    if (isPreviewableCosmetic(resolved)) this.previewingCosmetic = resolved;
+    if (isPreviewableCosmetic(resolved)) {
+      this.previewFromStarterPack = false;
+      this.previewingCosmetic = resolved;
+    }
     this.inspect(resolved);
   }
 
@@ -1549,7 +1623,9 @@ export class StoreModal extends BaseModal {
               packName: priced!.name!,
             },
             amountCents,
-            successMessageKey: "store.currency_pack_purchase_success",
+            successMessageKey: isStarterPack(resolved)
+              ? "store.starter_pack_purchase_success"
+              : "store.currency_pack_purchase_success",
             placement,
           }
         : null;
@@ -1943,6 +2019,53 @@ export class StoreModal extends BaseModal {
     </section>`;
   }
 
+  /** The starter pack's card: `featured` places it in its Featured section. */
+  private renderStarterPack(
+    view: StarterPackView | null,
+    featured: boolean,
+  ): TemplateResult | typeof nothing {
+    if (view === null) return nothing;
+    const account =
+      this.userMeResponse === false
+        ? undefined
+        : this.userMeResponse.player.username;
+    // Without an account name, the one the player typed on the homepage.
+    const typed = document.querySelector<UsernameInput>("username-input");
+    // Keyed by what is sold and to whom: if either changes, an open card form
+    // closes with the old card instead of going on to charge for another pack,
+    // or to retry a payment that was started for another account.
+    const card = html`<starter-pack-card
+      data-store-product
+      data-cosmetic-key=${view.resolved.key}
+      data-featured-section=${featured ? "starter" : nothing}
+      class="block"
+      .view=${view}
+      .cardView=${starterPackCardView(
+        view,
+        this.cosmetics,
+        account ?? typed?.getUsername?.() ?? "",
+        this.cardBadge(),
+      )}
+      .actionContent=${
+        view.state === "blocked"
+          ? this.renderStatus(
+              translateText("store.pack_partially_owned", {
+                // Without colours, as on the tiles. The set's items can
+                // share a name: say it once.
+                items: [
+                  ...new Set(view.ownedItems.map(cosmeticDisplayName)),
+                ].join(", "),
+              }),
+              true,
+            )
+          : this.renderPurchaseAction(view.resolved, false)
+      }
+    ></starter-pack-card>`;
+    const buyer =
+      this.userMeResponse === false ? "" : this.userMeResponse.player.publicId;
+    return html`${keyed(`${buyer}:${view.pack.name}`, card)}`;
+  }
+
   /** The Featured tab: loading, error, empty, or its sections in order. */
   private renderFeatured(): TemplateResult {
     if (this.cosmetics === null) {
@@ -1952,13 +2075,16 @@ export class StoreModal extends BaseModal {
       return failed ? this.renderFeaturedError() : this.renderFeaturedLoading();
     }
     const sections = this.featuredSections();
+    const starter = this.featuredStarterPack();
     const deal = this.renderFeaturedDeal(sections.deal);
     // The swap has passed: New this week holds the placeholder meanwhile.
     const swapEnded = this.swap() !== null && this.swapSurfacesEnded();
     if (
+      starter === null &&
       deal === nothing &&
       !swapEnded &&
       sections.new.length === 0 &&
+      sections.seasonal.length === 0 &&
       sections.leaving.length === 0 &&
       sections.lastChance.length === 0 &&
       sections.sale.length === 0
@@ -1978,9 +2104,17 @@ export class StoreModal extends BaseModal {
         ${translateText("store.featured_empty")}
       </div>`;
     }
-    if (this.showsTiledFeatured()) return this.renderTiledFeatured(sections);
+    const starterCard = this.renderStarterPack(starter, true);
+    if (this.showsTiledFeatured()) {
+      return this.renderTiledFeatured(sections, starterCard);
+    }
     return html`<div data-featured class="pb-3">
-        ${deal} ${this.renderFeaturedNew(sections.new)}
+        ${starterCard} ${deal} ${this.renderFeaturedNew(sections.new)}
+        ${this.renderFeaturedRow(
+          "seasonal",
+          sections.seasonal,
+          sections.season,
+        )}
         ${this.renderFeaturedRow("leaving", sections.leaving)}
         ${this.renderFeaturedRow("last_chance", sections.lastChance)}
         ${this.renderFeaturedRow("sale", sections.sale)}
@@ -2086,30 +2220,43 @@ export class StoreModal extends BaseModal {
    * this open shows. The swap's sections and Last chance title in an h2.
    */
   private renderFeaturedHeading(
-    section: "new" | "arrived" | "leaving" | "last_chance" | "sale",
+    section:
+      | "new"
+      | "arrived"
+      | "seasonal"
+      | "leaving"
+      | "last_chance"
+      | "sale",
+    season: SeasonalSeason | null = null,
   ): TemplateResult {
     const headingId = `store-featured-${section}-heading`;
     const title = translateText(
-      section === "new"
-        ? "store.new_tab"
-        : section === "arrived"
-          ? "store.new_this_week"
-          : section === "leaving"
-            ? "store.leaving_soon"
-            : section === "last_chance"
-              ? "store.last_chance"
-              : "store.on_sale",
+      season
+        ? seasonalHeadingKey(season)
+        : section === "new"
+          ? "store.new_tab"
+          : section === "arrived"
+            ? "store.new_this_week"
+            : section === "leaving"
+              ? "store.leaving_soon"
+              : section === "last_chance"
+                ? "store.last_chance"
+                : "store.on_sale",
     );
     const titleClass =
       "text-sm font-black uppercase tracking-wider text-white/70";
+    // The season's row has no list of its own to lead to.
     const seeAll: (() => void) | null =
-      section === "leaving"
-        ? this.leavingVisible
-          ? () => this.openCosmeticsSubTab("leaving")
-          : null
-        : section === "last_chance"
-          ? () => this.setActiveTab("last_chance")
-          : () => this.openCosmeticsSubTab(section === "sale" ? "sale" : "new");
+      section === "seasonal"
+        ? null
+        : section === "leaving"
+          ? this.leavingVisible
+            ? () => this.openCosmeticsSubTab("leaving")
+            : null
+          : section === "last_chance"
+            ? () => this.setActiveTab("last_chance")
+            : () =>
+                this.openCosmeticsSubTab(section === "sale" ? "sale" : "new");
     // New and On sale keep the heading row they had before the swap.
     const plain = section === "new" || section === "sale";
     return html`<div
@@ -2157,8 +2304,9 @@ export class StoreModal extends BaseModal {
    * no foot (its heading has the clock); Last chance's keep theirs.
    */
   private renderFeaturedRow(
-    section: "new" | "leaving" | "last_chance" | "sale",
+    section: "new" | "seasonal" | "leaving" | "last_chance" | "sale",
     groups: readonly Group[],
+    season: SeasonalSeason | null = null,
   ): TemplateResult | typeof nothing {
     if (groups.length === 0) return nothing;
     const placed = section === "new" ? this.featuredNewSection() : section;
@@ -2183,7 +2331,7 @@ export class StoreModal extends BaseModal {
     // New this week is a swap surface: its body is what the placeholder
     // measures and takes focus from.
     return html`<div data-featured-section=${placed}>
-      ${this.renderFeaturedHeading(placed)}
+      ${this.renderFeaturedHeading(placed, season)}
       ${
         placed === "arrived"
           ? html`<div data-store-swap-body>${grid}</div>`
@@ -2325,11 +2473,15 @@ export class StoreModal extends BaseModal {
   }
 
   /**
-   * The treatment's Featured tab: the deal (or the newest pattern), Daily
-   * picks, New, On sale, then Plutonium packs. Every card is a tile. On phones
-   * Daily picks and New scroll sideways; from lg up they're grids.
+   * The treatment's Featured tab: the starter pack, the deal (or the newest
+   * pattern), Daily picks, New, On sale, then Plutonium packs. Every card but
+   * the starter pack's is a tile. On phones Daily picks and New scroll
+   * sideways; from lg up they're grids.
    */
-  private renderTiledFeatured(sections: FeaturedSections): TemplateResult {
+  private renderTiledFeatured(
+    sections: StoreFeaturedSections,
+    starterCard: TemplateResult | typeof nothing,
+  ): TemplateResult {
     // Every new item, not one row's worth: the New row scrolls on phones.
     const dealKeys = keysIn(sections.deal ? [sections.deal] : []);
     const touches = (group: Group, keys: Set<string>) =>
@@ -2338,10 +2490,17 @@ export class StoreModal extends BaseModal {
     // taken from the control layout (which leaves out what its own, shorter
     // New row shows): an item in it is shown there and kept out of this
     // New, so it shows once at every width.
+    // The season's row as on the control layout. It keeps an item that is
+    // new too: New below skips every seasonal item, shown in the row or not.
+    const seasonalKeys = keysIn(sections.seasonal);
+    const allSeasonalKeys = keysIn(sections.seasonalAll);
     const leavingKeys = keysIn(sections.leaving);
     const lastChance = (this.todayLists()?.lastChance ?? [])
       .filter(
-        (group) => !touches(group, dealKeys) && !touches(group, leavingKeys),
+        (group) =>
+          !touches(group, dealKeys) &&
+          !touches(group, seasonalKeys) &&
+          !touches(group, leavingKeys),
       )
       .slice(0, this.featuredRowLength);
     const lastChanceKeys = keysIn(lastChance);
@@ -2350,9 +2509,12 @@ export class StoreModal extends BaseModal {
       this.todayLists()?.new ??
       newOrSaleGroups(this.resolvedPurchasables(), "new")
     ).filter(
-      (group) => !touches(group, dealKeys) && !touches(group, lastChanceKeys),
+      (group) =>
+        !touches(group, dealKeys) &&
+        !touches(group, allSeasonalKeys) &&
+        !touches(group, lastChanceKeys),
     );
-    const swapRows = [...sections.leaving, ...lastChance];
+    const swapRows = [...sections.seasonal, ...sections.leaving, ...lastChance];
     // While an ended deal's placeholder holds the banner slot (until the
     // refetch brings the next deal), it keeps the slot's height and no new
     // item is taken out of New to fill it.
@@ -2431,7 +2593,7 @@ export class StoreModal extends BaseModal {
         ),
       );
     return html`<div data-featured data-featured-layout="tiles" class="pb-3">
-        ${hero}
+        ${starterCard} ${hero}
         ${
           picks.length > 0
             ? html`<div data-featured-section="picks">
@@ -2482,6 +2644,11 @@ export class StoreModal extends BaseModal {
               </div>`
             : nothing
         }
+        ${this.renderFeaturedRow(
+          "seasonal",
+          sections.seasonal,
+          sections.season,
+        )}
         ${this.renderFeaturedRow("leaving", sections.leaving)}
         ${this.renderFeaturedRow("last_chance", lastChance)}
         ${
@@ -2613,7 +2780,7 @@ export class StoreModal extends BaseModal {
     // the Android app, though, where Play sells only its fixed packs; there a
     // Play that could not price them says so instead.
     const playOnly = sellsOnlyThroughPlay();
-    return this.renderBrowser(this.visibleGroups, {
+    const grid = this.renderBrowser(this.visibleGroups, {
       emptyTranslationKey: "store.no_packs",
       trailingContent: !playOnly
         ? html`<custom-currency-card
@@ -2637,6 +2804,7 @@ export class StoreModal extends BaseModal {
       emptyClass:
         "w-full py-8 text-center text-sm font-bold uppercase tracking-wider text-white/40",
     });
+    return html`${this.renderStarterPack(this.starterPack(), false)}${grid}`;
   }
 
   private renderBundleGrid(): TemplateResult {
@@ -2875,7 +3043,11 @@ export class StoreModal extends BaseModal {
     const now = serverNow();
     const { redraw, refetch } = catalogInstants(
       affiliate ? null : this.cosmetics.season,
-      this.listedPurchasables().map((resolved) => resolved.cosmetic),
+      [
+        ...this.listedPurchasables().map((resolved) => resolved.cosmetic),
+        // Not a listed purchasable: it has its own catalog section.
+        ...(affiliate ? [] : Object.values(this.cosmetics.starterPacks ?? {})),
+      ],
       affiliate ? undefined : this.cosmetics.nextChangeAt,
     );
     // The swap: its surfaces end, and the catalog moves to the next week.
@@ -2883,6 +3055,12 @@ export class StoreModal extends BaseModal {
       ? NaN
       : Date.parse(this.swap()?.nextSwapAt ?? "");
     if (Number.isFinite(nextSwap)) refetch.push(nextSwap);
+    // The calendar season's row goes when its season ends: display only, so
+    // a redraw is enough.
+    const seasonalUntil = affiliate
+      ? NaN
+      : Date.parse(this.cosmetics.seasonal?.until ?? "");
+    if (Number.isFinite(seasonalUntil)) redraw.push(seasonalUntil);
     const next = Math.min(...[...redraw, ...refetch].filter((at) => at > now));
     if (!Number.isFinite(next)) {
       this.clearCatalogEnd();
@@ -3048,7 +3226,8 @@ export class StoreModal extends BaseModal {
 
   /**
    * The refetch's "done" test: no ended season, no purchasable item past its
-   * availableUntil, and no nextChangeAt passed in the catalog in hand.
+   * availableUntil (a starter pack included), and no nextChangeAt passed in
+   * the catalog in hand.
    */
   private catalogUpToDate(): boolean {
     const cosmetics = this.cosmetics;
@@ -3059,6 +3238,14 @@ export class StoreModal extends BaseModal {
     if (
       this.listedPurchasables().some(
         (resolved) => !availableAt(resolved.cosmetic, now),
+      )
+    ) {
+      return false;
+    }
+    if (
+      this.affiliateCode === null &&
+      Object.values(cosmetics.starterPacks ?? {}).some(
+        (pack) => !availableAt(pack, now),
       )
     ) {
       return false;
@@ -3129,6 +3316,10 @@ export class StoreModal extends BaseModal {
     if (request === this.catalogRequest) {
       this.cosmetics = fresh ?? this.cosmetics;
       this.playPrices = playPrices;
+      // A catalog that lands while the store is up is seen as it shows.
+      if (fresh !== null && this.isOpen() && this.affiliateCode === null) {
+        markStoreNewSeen(fresh);
+      }
       // A cold open whose own fetch failed decides its Season and Last
       // chance tabs on the first one that succeeds (a sign-in's, say).
       // While onOpen is still settling, it decides itself.
@@ -3206,7 +3397,11 @@ export class StoreModal extends BaseModal {
       this.previewingCosmetic
         ? html`<cosmetic-preview-modal
             .resolved=${this.previewingCosmetic}
-            .action=${this.renderPreviewAction(this.previewingCosmetic.key)}
+            .action=${
+              this.previewFromStarterPack
+                ? undefined
+                : this.renderPreviewAction(this.previewingCosmetic.key)
+            }
             @close-preview=${() => {
               this.previewingCosmetic = null;
               this.requestUpdate();
@@ -3535,6 +3730,14 @@ export class StoreModal extends BaseModal {
     if (wantsLeaving) this.cosmeticsSubTab = "leaving";
     // `sub=card`: the Inventory's Player card tab ("More … in the Store").
     if (args?.sub === "card") this.cosmeticsSubTab = "card";
+    // The Inventory's "Get more flags in the Store" and the like.
+    if (
+      args?.sub === "patterns" ||
+      args?.sub === "flags" ||
+      args?.sub === "crowns"
+    ) {
+      this.cosmeticsSubTab = args.sub;
+    }
     // A Season or Last chance link this cold open can't land on yet (the
     // router's second open call may carry it while the first one's fetch is
     // still on its way).
@@ -3570,6 +3773,12 @@ export class StoreModal extends BaseModal {
     this.startOverdueRefetch();
     this.land(() => this.decideLeavingTab(wantsLeaving));
     this.selectVisible(this.groupsForTab(this.activeTab));
+    // What is new or seasonal now has been seen: the nav's NEW goes. Not if
+    // the store was closed while its catalog settled, nor on an affiliate
+    // page, which shows only that creator's items.
+    if (this.isOpen() && this.affiliateCode === null) {
+      markStoreNewSeen(this.cosmetics);
+    }
     await this.refresh();
   }
 

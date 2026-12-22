@@ -23,11 +23,21 @@ const API_ERRORS: Record<ScenarioApiError, string> = {
   nation_not_allowed: "scenario_editor.error_nation_not_allowed",
   map_name_not_allowed: "scenario_editor.error_map_name_not_allowed",
   unpublished: "scenario_editor.error_unpublished",
+  published: "scenario_editor.error_published",
   not_found: "scenario_editor.draft_not_found",
   request_failed: "scenario_editor.error_request_failed",
 };
 
-export function apiErrorText(error: ScenarioApiError): string {
+/** The error's message, naming the nation the API refused if it said. */
+export function apiErrorText(
+  error: ScenarioApiError,
+  refused: string | null = null,
+): string {
+  if (error === "nation_not_allowed" && refused !== null) {
+    return translateText("scenario_editor.error_nation_named_not_allowed", {
+      name: refused,
+    });
+  }
   return translateText(API_ERRORS[error]);
 }
 
@@ -45,6 +55,11 @@ const handedOff = new Map<string, NewDraft>();
 /** Keeps a new draft for the editor that opens it. */
 export function handOffNewDraft(draft: NewDraft): void {
   handedOff.set(draft.id, draft);
+}
+
+/** The new draft handed off for this id, which stays for the editor. */
+export function peekNewDraft(id: string): NewDraft | null {
+  return handedOff.get(id) ?? null;
 }
 
 /**

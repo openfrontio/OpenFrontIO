@@ -1,4 +1,6 @@
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import {
@@ -15,6 +17,8 @@ import "./components/baseComponents/setting/SettingNumber";
 // This type is erased at runtime; retain the import to register the setting.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/baseComponents/setting/SettingSelect";
+import { setStaffTagVisibility } from "./Api";
+import { currentPublicId } from "./Auth";
 import { SettingSelect } from "./components/baseComponents/setting/SettingSelect";
 import "./components/baseComponents/setting/SettingSlider";
 import "./components/baseComponents/setting/SettingToggle";
@@ -30,6 +34,7 @@ import {
 } from "./components/ui/HudScaleSetting";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { reduceMotionSetting } from "./components/ui/ReduceMotionSetting";
+import { broadcastFreshUserMe } from "./Cosmetics";
 import {
   desktopDisplay,
   DISPLAY_SETTLE_TIMEOUT_MS,
@@ -42,14 +47,24 @@ import {
   type DesktopDisplaySnapshot,
 } from "./DesktopDisplay";
 import { isDesktopShell } from "./DesktopShell";
+import { showInGameAlert } from "./InGameModal";
 import { KeyboardLayoutController } from "./KeyboardLayout";
+import { all, type Cleanup, on, whileConnected } from "./Lifecycle";
 import { pushMapLayerState } from "./MapLayerSettings";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
 import type { AudioControls } from "./sound/CuePlayer";
 import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
+import {
+  announceStaffTagSaved,
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+  staffTagConfirmations,
+  withLatestStaffTag,
+} from "./StaffTagEvents";
 import { canHandOffToSteam } from "./SteamHandoff";
 import type { UIState } from "./UIState";
+import { lastUserMeResponse } from "./UserMeBroadcast";
 import {
   type AnonymizeCosmeticsMode,
   AudioCategory,
@@ -150,6 +165,14 @@ export class UserSettingModal extends BaseModal {
   @state() private keySequence: string[] = [];
   @state() private graphicsAdvancedOpen = false;
   @state() private showEasterEggSettings = false;
+  // "Show staff tag": the signed-in player's staff role and their choice,
+  // from /users/@me (null role: not staff, so no switch).
+  @state() private staffTag: {
+    publicId: string | null;
+    role: StaffRole | null;
+    show: boolean;
+  } = { publicId: null, role: null, show: true };
+  @state() private staffTagBusy = false;
 
   @state() private userKeybinds: Record<
     string,
@@ -171,6 +194,7 @@ export class UserSettingModal extends BaseModal {
   // The bridge's own unsubscribe. Called on close, on leaving the tab, and
   // before every subscribe — so repeated opens cannot stack listeners.
   private displayUnsubscribe: (() => void) | null = null;
+  private stopEasterEggKey: Cleanup | null = null;
 
   // Bumped on every write and on every leave. A bridge response carrying a
   // stale id is dropped, so a slow first patch cannot overwrite what a later
@@ -184,8 +208,38 @@ export class UserSettingModal extends BaseModal {
     this.requestUpdate();
   };
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, KEYBOARD_DETECTED_EVENT, this.handleKeyboardDetected),
+        on(document, "userMeResponse", this.onUserMeResponse),
+        on(document, STAFF_TAG_SAVED_EVENT, this.onStaffTagSaved),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
+          this.onGraphicsChanged,
+        ),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
+          this.onGraphicsChanged,
+        ),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${PERFORMANCE_OVERLAY_KEY}`,
+          this.onPerformanceOverlayChanged,
+        ),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
+    // Settings loads after Main's first userMeResponse broadcast.
+    this.readStaffTag(
+      withLatestStaffTag(lastUserMeResponse()?.response ?? false),
+    );
     // Only the inline page instance owns the #modal=settings URL state. The
     // in-game instance must not touch the hash: Main's popstate handler treats
     // a hash change during a match as a request to leave the game.
@@ -193,42 +247,11 @@ export class UserSettingModal extends BaseModal {
       this.routerName = undefined;
     }
     this.loadKeybindsFromStorage();
-    window.addEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${PERFORMANCE_OVERLAY_KEY}`,
-      this.onPerformanceOverlayChanged,
-    );
   }
 
   disconnectedCallback() {
-    window.removeEventListener(
-      KEYBOARD_DETECTED_EVENT,
-      this.handleKeyboardDetected,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${MAP_LAYERS_KEY}`,
-      this.onGraphicsChanged,
-    );
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${PERFORMANCE_OVERLAY_KEY}`,
-      this.onPerformanceOverlayChanged,
-    );
-    window.removeEventListener("keydown", this.handleEasterEggKey);
+    this.stopEasterEggKey?.();
+    this.stopEasterEggKey = null;
     // An element torn down without close() being called (the in-game instance
     // when the match ends) would otherwise leave the bridge holding a
     // callback into a dead component.
@@ -481,6 +504,98 @@ export class UserSettingModal extends BaseModal {
     }
   }
 
+  // A save confirmed here or in the other settings instance.
+  private onStaffTagSaved = (event: Event) => {
+    const saved = (event as CustomEvent<StaffTagSaved>).detail;
+    if (saved.publicId !== this.staffTag.publicId) return;
+    this.staffTag = { ...this.staffTag, show: saved.showStaffTag };
+  };
+
+  private onUserMeResponse = (event: Event) => {
+    this.readStaffTag((event as CustomEvent<UserMeResponse | false>).detail);
+  };
+
+  private readStaffTag(userMe: UserMeResponse | false): void {
+    const player = userMe === false ? null : userMe.player;
+    this.staffTag = {
+      publicId: player?.publicId ?? null,
+      role: player?.staffRole ?? null,
+      show: player?.showStaffTag !== false,
+    };
+  }
+
+  // Saves the choice; the switch goes back if the save fails. It takes
+  // effect from the next game joined.
+  private async toggleShowStaffTag(e: Event) {
+    const show = (e.target as HTMLInputElement).checked;
+    const confirmedBefore = staffTagConfirmations();
+    // The account the choice is for. A refresh of the same account's profile
+    // while the save is out doesn't change it; a sign-out or another
+    // account's sign-in does, and then neither gets this choice.
+    const account = this.staffTag.publicId;
+    const before = this.staffTag.show;
+    const forAccount = () =>
+      account !== null && this.staffTag.publicId === account;
+    this.staffTag = { ...this.staffTag, show };
+    this.staffTagBusy = true;
+    // Rendered before the request: a broadcast that sets the switch back
+    // while it's out then reaches the box too.
+    await this.updateComplete;
+    const result = await setStaffTagVisibility(
+      show,
+      () => forAccount() && currentPublicId() === account,
+    );
+    this.staffTagBusy = false;
+    if (result.ok) {
+      if (forAccount()) {
+        this.staffTag = { ...this.staffTag, show: result.showStaffTag };
+      }
+      // Every screen that shows the choice applies it now, whether or not
+      // the profile re-read below works; that read refreshes the rest.
+      if (account !== null && currentPublicId() === account) {
+        announceStaffTagSaved({
+          publicId: account,
+          showStaffTag: result.showStaffTag,
+        });
+      }
+      void broadcastFreshUserMe().catch(() => false);
+      return;
+    }
+    // Signed out, or another account now (its broadcast may not have come
+    // yet): their own broadcast sets the switch.
+    const signedInAs = currentPublicId();
+    if (
+      result.code === "logged_out" ||
+      !forAccount() ||
+      (signedInAs !== null && signedInAs !== account)
+    ) {
+      return;
+    }
+    // Same account, not saved (an error, or the token couldn't be read). A
+    // newer save confirmed meanwhile (the other settings instance) has set
+    // the switch already.
+    if (staffTagConfirmations() === confirmedBefore) {
+      this.staffTag = { ...this.staffTag, show: before };
+    }
+    void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
+    // The answer may be lost after the API stored the choice: re-read the
+    // profile, whose broadcast sets the switch to what is stored.
+    void broadcastFreshUserMe().catch(() => false);
+  }
+
+  // Staff only: hide the staff tag and show the clan tag instead.
+  private renderStaffTagSetting() {
+    if (this.staffTag.role === null) return nothing;
+    return html`<setting-toggle
+      label="${translateText("user_setting.show_staff_tag_label")}"
+      description="${translateText("user_setting.show_staff_tag_desc")}"
+      id="show-staff-tag-toggle"
+      .checked=${this.staffTag.show}
+      ?disabled=${this.staffTagBusy}
+      @change=${this.toggleShowStaffTag}
+    ></setting-toggle>`;
+  }
+
   private toggleAnonymousNames() {
     this.userSettings.toggleRandomName();
 
@@ -608,12 +723,24 @@ export class UserSettingModal extends BaseModal {
     );
   }
 
+  private syncSeasonalThemeClasses() {
+    const halloweenActive =
+      isHalloweenSeason() && this.userSettings.halloweenTheme();
+    document.body.classList.toggle("halloween-theme", halloweenActive);
+    document.body.classList.toggle(
+      "christmas-theme",
+      !halloweenActive && this.userSettings.christmasTheme(),
+    );
+  }
+
   private toggleHalloweenTheme() {
     this.userSettings.toggleHalloweenTheme();
-    document.body.classList.toggle(
-      "halloween-theme",
-      isHalloweenSeason() && this.userSettings.halloweenTheme(),
-    );
+    this.syncSeasonalThemeClasses();
+  }
+
+  private toggleChristmasTheme() {
+    this.userSettings.toggleChristmasTheme();
+    this.syncSeasonalThemeClasses();
   }
 
   private togglePerformanceOverlay() {
@@ -977,7 +1104,8 @@ export class UserSettingModal extends BaseModal {
       },
     );
     this.leaveDisplayTab();
-    window.removeEventListener("keydown", this.handleEasterEggKey);
+    this.stopEasterEggKey?.();
+    this.stopEasterEggKey = null;
     // Fire once: a caller that reopens us on return would otherwise inherit
     // the previous caller's callback.
     const onReturn = this.onReturn;
@@ -2163,6 +2291,8 @@ export class UserSettingModal extends BaseModal {
         }}
       ></setting-toggle>
 
+      ${this.renderStaffTagSetting()}
+
       <!-- 🙈 Anonymous Names -->
       <setting-toggle
         label="${translateText("user_setting.anonymous_names_label")}"
@@ -2242,6 +2372,14 @@ export class UserSettingModal extends BaseModal {
             ></setting-toggle>`
           : null
       }
+
+      <setting-toggle
+        label="${translateText("user_setting.christmas_theme_label")}"
+        description="${translateText("user_setting.christmas_theme_desc")}"
+        id="christmas-theme-toggle"
+        .checked=${this.userSettings.christmasTheme()}
+        @change=${this.toggleChristmasTheme}
+      ></setting-toggle>
 
       <!-- Help messages (moved here from the in-game menu) -->
       <setting-toggle
@@ -2354,7 +2492,8 @@ export class UserSettingModal extends BaseModal {
   }
 
   protected onOpen(args?: Record<string, unknown>): void {
-    window.addEventListener("keydown", this.handleEasterEggKey);
+    this.stopEasterEggKey?.();
+    this.stopEasterEggKey = on(window, "keydown", this.handleEasterEggKey);
     // Keybinds are editable from either instance and were only read in
     // connectedCallback, so re-read them or the other one renders stale.
     this.loadKeybindsFromStorage();

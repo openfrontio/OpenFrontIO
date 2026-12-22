@@ -7,7 +7,8 @@ import {
 } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import type { PlayerCardRefs } from "@openfront/shared/PlayerCardSchemas";
-import { html, nothing } from "lit";
+import type { StaffRole } from "@openfront/shared/StaffTag";
+import { html, nothing, type PropertyValues } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
 import { fetchPublicPlayerProfile } from "./Api";
@@ -38,8 +39,10 @@ import { verifiedBadge } from "./components/ui/VerifiedBadge";
 import { fetchCosmetics } from "./Cosmetics";
 import "./GameStatsModal";
 import "./LeaderboardModal";
+import { on, whileConnected } from "./Lifecycle";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
+import { trackProgressionView } from "./ProgressionTracking";
 import {
   isOwnAccount,
   PROVISIONAL_PROGRESS_CHANGED,
@@ -69,6 +72,8 @@ export class PlayerProfileModal extends BaseModal {
   @state() private statsTree: PlayerStatsTree | null = null;
   @state() private clans: NonNullable<PlayerProfile["clans"]> = [];
   @state() private displayClanTag: string | null = null;
+  // The staff tag, shown in place of the clan tag (null when none or hidden).
+  @state() private staffRole: StaffRole | null = null;
   @state() private ffaRating: FfaRatingSummaryData | null = null;
   // The player's saved card (null without one), and the catalogue its items
   // are looked up in (null until it loads: the card then shows without art).
@@ -94,23 +99,20 @@ export class PlayerProfileModal extends BaseModal {
   // last left on) before this player's progress arrived. The tab only exists
   // for a player with progress, so it's selected once that lands.
   private wantsProgressionTab = false;
+  // The Progression tab's progression_view went out: once each time the tab
+  // shows (an opening, or the tab picked again), when the progress is in.
+  private progressionViewSent = false;
+  // This opening's link named the Progression tab: its first view is the
+  // link's.
+  private progressionFromLink = false;
   // Counts fresh openings, to key the profile card's once-per-open flourish.
   private openCount = 0;
 
-  connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, PROVISIONAL_PROGRESS_CHANGED, this.handleProvisionalChanged),
     );
-  }
-
-  disconnectedCallback(): void {
-    document.removeEventListener(
-      PROVISIONAL_PROGRESS_CHANGED,
-      this.handleProvisionalChanged,
-    );
-    super.disconnectedCallback();
   }
 
   // Bumped by every read of the progress, so the last one started wins.
@@ -138,6 +140,32 @@ export class PlayerProfileModal extends BaseModal {
       if (progress === null || this.publicId !== publicId) return;
       this.progress = progress;
     });
+  }
+
+  protected onTabEnter(key: string): void {
+    if (key === "progression") this.progressionViewSent = false;
+  }
+
+  protected updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    this.trackProgressionTab();
+  }
+
+  // Sends the Progression tab's view once the progress shows. Another
+  // player's level and prestige, but never who they are.
+  private trackProgressionTab(): void {
+    if (this.progressionViewSent || this.activeTab !== "progression") return;
+    if (!this.isOpen()) return;
+    const view = this.progressView();
+    if (view === null) return;
+    this.progressionViewSent = true;
+    trackProgressionView({
+      source: this.progressionFromLink ? "link" : "profile",
+      own: isOwnAccount(this.publicId),
+      level: view.progress.level,
+      prestige: view.progress.prestige,
+    });
+    this.progressionFromLink = false;
   }
 
   private progressView() {
@@ -361,6 +389,7 @@ export class PlayerProfileModal extends BaseModal {
               class="mb-4 block"
               .username=${this.username ?? this.publicId ?? ""}
               .clanTag=${this.displayClanTag}
+              .staffRole=${this.staffRole}
               .progress=${view.progress}
               .provisional=${view.provisional}
               .ffaRating=${this.ffaRating}
@@ -396,17 +425,26 @@ export class PlayerProfileModal extends BaseModal {
     ></profile-progression>`;
   }
 
-  // The header's player card, or null for a player without one: their saved
-  // items looked up in the catalogue (one it no longer has shows the slot's
-  // default), with their name, clan tag and level badge.
+  // The header's player card, or null for a player without one or with none
+  // equipped (no background, or one the catalogue no longer has, as the game
+  // server decides it): their saved items looked up in the catalogue, with
+  // their name, clan tag and level badge.
   private cardView(
     progress: { level: number; prestige: number; legend: boolean } | null,
   ): PlayerCardView | null {
-    if (this.card === null) return null;
+    const background = this.card?.background;
+    if (this.card === null || background === undefined) return null;
+    if (
+      this.cardCosmetics !== null &&
+      this.cardCosmetics.cardBackgrounds?.[background] === undefined
+    ) {
+      return null;
+    }
     return buildPlayerCardView(
       {
         username: this.username ?? this.publicId ?? "",
         clanTag: this.displayClanTag,
+        staff: this.staffRole ?? undefined,
         badge:
           progress === null
             ? null
@@ -553,6 +591,8 @@ export class PlayerProfileModal extends BaseModal {
       typeof args?.tab === "string"
         ? args.tab === "progression"
         : this.activeTab === "progression";
+    this.progressionViewSent = false;
+    this.progressionFromLink = args?.tab === "progression";
     if (this.wantsProgressionTab || this.activeTab === "progression") {
       this.activeTab = "stats";
     }
@@ -569,6 +609,7 @@ export class PlayerProfileModal extends BaseModal {
     this.statsTree = null;
     this.clans = [];
     this.displayClanTag = null;
+    this.staffRole = null;
     this.ffaRating = null;
     this.card = null;
     this.seasonResults = [];
@@ -616,6 +657,9 @@ export class PlayerProfileModal extends BaseModal {
         this.isOpen()
       ) {
         this.setActiveTab("progression");
+      } else {
+        // The link's tab never showed: a later pick of it is the viewer's.
+        this.progressionFromLink = false;
       }
     });
     const profile = await fetchPublicPlayerProfile(publicId);
@@ -626,6 +670,7 @@ export class PlayerProfileModal extends BaseModal {
     this.clans = profile === false ? [] : (profile.clans ?? []);
     this.displayClanTag =
       profile === false ? null : (profile.displayClanTag ?? null);
+    this.staffRole = profile === false ? null : (profile.staffRole ?? null);
     this.ffaRating =
       profile === false ? null : ffaSummaryFromProfile(profile.ffaRating);
     this.card = profile === false ? null : (profile.card ?? null);

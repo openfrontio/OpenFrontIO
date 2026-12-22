@@ -62,6 +62,7 @@ import {
   TribeStatsResponseSchema,
   UserMeResponse,
   UserMeResponseSchema,
+  StaffTagResponseSchema,
   VisibilityResponseSchema,
 } from "@openfront/shared/ApiSchemas";
 import {
@@ -81,6 +82,7 @@ import {
   isSessionActive,
   logOut,
   rememberPublicId,
+  sessionSubOf,
   userAuth,
 } from "./Auth";
 import {
@@ -545,6 +547,63 @@ async function putVisibility(
     return { ok: true, hidden: parsed.data.hidden };
   } catch (e) {
     console.error(`PUT ${setting}: request failed`, e);
+    return { ok: false, code: "failed" };
+  }
+}
+
+export type SetStaffTagResult =
+  | { ok: true; showStaffTag: boolean }
+  | { ok: false; code: "logged_out" }
+  // The account changed before the request went out (stillWanted false).
+  | { ok: false; code: "cancelled" }
+  | { ok: false; code: "failed" };
+
+// PUT /users/@me/staff_tag { show }: "Show staff tag", staff only (403 for
+// anyone else). Idempotent: the body is the desired state. Invalidates the
+// cached /users/@me on success; the game server reads the new value at the
+// next join.
+//
+// `stillWanted` is asked once the bearer token is in hand, just before the
+// PUT, and again on a 401, as saveCardLoadout does: reading the token can
+// wait on a refresh, and a sign-out or another account's sign-in meanwhile
+// must neither get this choice nor be signed out by this request's 401.
+export async function setStaffTagVisibility(
+  show: boolean,
+  stillWanted: () => boolean = () => true,
+): Promise<SetStaffTagResult> {
+  try {
+    const authorization = await getAuthHeader();
+    if (!stillWanted()) return { ok: false, code: "cancelled" };
+    const response = await fetch(`${getApiBase()}/users/@me/staff_tag`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: authorization,
+      },
+      body: JSON.stringify({ show }),
+    });
+    if (response.status === 401) {
+      if (!stillWanted()) return { ok: false, code: "cancelled" };
+      await logOut();
+      return { ok: false, code: "logged_out" };
+    }
+    if (!response.ok) {
+      console.error(
+        "PUT staff_tag: request failed",
+        response.status,
+        response.statusText,
+      );
+      return { ok: false, code: "failed" };
+    }
+    const parsed = StaffTagResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      console.error("PUT staff_tag: Zod validation failed", parsed.error);
+      return { ok: false, code: "failed" };
+    }
+    invalidateUserMe();
+    return { ok: true, showStaffTag: parsed.data.showStaffTag };
+  } catch (e) {
+    console.error("PUT staff_tag: request failed", e);
     return { ok: false, code: "failed" };
   }
 }
@@ -2050,6 +2109,16 @@ export type PaymentsCheckoutResult =
   // The recovery is fixing the card in the billing portal, which admits a
   // past_due subscription even though /users/@me does not return it.
   | { ok: false; code: "subscription_past_due" }
+  // 409 starter_pack_used: the once-per-player starter pack was already
+  // bought. Refused before any payment, so nothing was charged. `sentAs` is
+  // the session (its subject) whose token the checkout carried: the account
+  // that was refused, which may be neither the one shown nor the one signed
+  // in by now.
+  | { ok: false; code: "starter_pack_used"; sentAs: string | null }
+  // 409 starter_pack_item_owned: the player already owns something in the
+  // starter pack. Also before any payment. The server's list of owned items
+  // is not passed on; the message does not need it.
+  | { ok: false; code: "starter_pack_item_owned" }
   // 409 tier_change_unavailable_on_provider: a Steam subscriber tried to
   // change tier and Steam refused a second agreement while one is live, or
   // tier changes are switched off on that rail. `message` is the server's
@@ -2113,11 +2182,17 @@ export async function createPaymentsCheckout(
   request: PaymentsCheckoutRequest,
 ): Promise<PaymentsCheckoutResult> {
   try {
+    const authorization = await getAuthHeader();
+    // From the token itself: getAuthHeader can refresh into another tab's
+    // sign-in, and the session can have changed again since.
+    const sentAs = authorization.startsWith("Bearer ")
+      ? sessionSubOf(authorization.slice("Bearer ".length))
+      : null;
     const response = await fetch(`${getApiBase()}/payments/checkout`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: await getAuthHeader(),
+        Authorization: authorization,
       },
       body: JSON.stringify({
         ...request,
@@ -2196,6 +2271,12 @@ export async function createPaymentsCheckout(
         }
         if (reason === "subscription_past_due") {
           return { ok: false, code: "subscription_past_due" };
+        }
+        if (reason === "starter_pack_used") {
+          return { ok: false, code: "starter_pack_used", sentAs };
+        }
+        if (reason === "starter_pack_item_owned") {
+          return { ok: false, code: "starter_pack_item_owned" };
         }
         if (reason === "already_subscribed") {
           return {
@@ -2327,6 +2408,122 @@ export async function finalizeSteamOrder(
   }
 }
 
+/**
+ * What started a check, for the server's metrics: the manual button, the
+ * return from the store, or the Steam app's local ownership flip. A retry
+ * is labelled "<trigger>_retry", so it doesn't inflate the main counts.
+ */
+export type SteamRefreshTrigger =
+  | "button"
+  | "return"
+  | "local"
+  | "return_retry"
+  | "local_retry";
+
+export type SteamRefreshResult =
+  // `answered`: Steam replied. `gained`: something new was granted.
+  // `scenarioEditor`: the account now holds the Scenario Editor DLC.
+  | {
+      ok: true;
+      answered: boolean;
+      gained: boolean;
+      scenarioEditor: boolean;
+    }
+  // 400 steam_not_linked: the account has no Steam identity to check.
+  | { ok: false; code: "steam_not_linked" }
+  // `retryAfterSeconds`: the server's Retry-After, or 120 when it's missing.
+  | { ok: false; code: "rate_limited"; retryAfterSeconds: number }
+  | { ok: false; code: "unauthorized" }
+  // No request went out (no usable session): nothing was spent, and the
+  // caller may owe the same check again.
+  | { ok: false; code: "not_sent" }
+  | { ok: false; code: "failed" };
+
+const STEAM_REFRESH_DEFAULT_RETRY_SECONDS = 120;
+// A bound on what the header may ask for: setTimeout fires at once past
+// 2^31 ms (24 days); the server's daily cap asks for up to a day.
+const STEAM_REFRESH_MAX_RETRY_SECONDS = 86_400;
+
+const SteamRefreshResponseSchema = z.object({
+  answered: z.boolean(),
+  gained: z.boolean(),
+  scenarioEditor: z.boolean(),
+});
+
+// POST /users/@me/steam/refresh — asks the server to re-read the account's
+// Steam entitlements now. Otherwise ownership is only re-read at login, at
+// most once an hour per account (so up to ~75 minutes after a purchase).
+export async function refreshSteamEntitlements(
+  trigger: SteamRefreshTrigger,
+): Promise<SteamRefreshResult> {
+  try {
+    const auth = await getAuthHeader();
+    // No usable session (signed out, or a refresh that failed for now): there
+    // is nothing to check for, and a 401 must not end a session that may well
+    // still be valid. A retryable failure, as requestUserMe treats it.
+    if (auth === "") return { ok: false, code: "not_sent" };
+    // The account this request is for, so a late 401 can be told from one for
+    // the current session (the same guard requestUserMe applies).
+    const sub = sessionSubOf(auth.slice("Bearer ".length));
+    const response = await fetch(`${getApiBase()}/users/@me/steam/refresh`, {
+      method: "POST",
+      headers: { Authorization: auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ trigger }),
+      // Covers the body read too, so a stalled server fails the call (a
+      // retryable "failed") instead of leaving the check pending for good.
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 401) {
+      // logOut() revokes whatever session is live *now*: only when the 401 is
+      // for the account still signed in, not one that replaced it meanwhile.
+      if (sub !== null && isSessionActive(sub)) await logOut();
+      return { ok: false, code: "unauthorized" };
+    }
+    if (response.status === 429) {
+      const retry = Number(response.headers.get("Retry-After"));
+      return {
+        ok: false,
+        code: "rate_limited",
+        retryAfterSeconds:
+          Number.isFinite(retry) && retry > 0
+            ? Math.min(Math.ceil(retry), STEAM_REFRESH_MAX_RETRY_SECONDS)
+            : STEAM_REFRESH_DEFAULT_RETRY_SECONDS,
+      };
+    }
+    if (response.status === 400) {
+      const body: unknown = await response.json().catch(() => null);
+      if (
+        typeof body === "object" &&
+        body !== null &&
+        "reason" in body &&
+        body.reason === "steam_not_linked"
+      ) {
+        return { ok: false, code: "steam_not_linked" };
+      }
+      return { ok: false, code: "failed" };
+    }
+    if (!response.ok) {
+      console.error(
+        "refreshSteamEntitlements: request failed",
+        response.status,
+      );
+      return { ok: false, code: "failed" };
+    }
+    const parsed = SteamRefreshResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      console.error(
+        "refreshSteamEntitlements: Zod validation failed",
+        z.prettifyError(parsed.error),
+      );
+      return { ok: false, code: "failed" };
+    }
+    return { ok: true, ...parsed.data };
+  } catch (e) {
+    console.error("refreshSteamEntitlements: request failed", e);
+    return { ok: false, code: "failed" };
+  }
+}
+
 export type FinalizeGooglePurchaseResult =
   // "settled": credited. "pending": Play has not taken the money yet; the
   // server credits it when the purchase completes.
@@ -2447,6 +2644,36 @@ export async function markNoticeSeen(notice: string): Promise<boolean> {
     return true;
   } catch (e) {
     console.error("markNoticeSeen: request failed", e);
+    return false;
+  }
+}
+
+/**
+ * Acknowledges a staff warning. True also when the API no longer knows it:
+ * there is nothing left to acknowledge.
+ */
+export async function acknowledgeWarning(id: string): Promise<boolean> {
+  try {
+    const response = await fetch(
+      `${getApiBase()}/users/@me/warnings/${encodeURIComponent(id)}/acknowledge`,
+      {
+        method: "POST",
+        headers: { Authorization: await getAuthHeader() },
+        // The button is off while this runs, and it's the only way on.
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!response.ok && response.status !== 404) {
+      console.error(
+        "acknowledgeWarning: request failed",
+        response.status,
+        response.statusText,
+      );
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error("acknowledgeWarning: request failed", e);
     return false;
   }
 }
@@ -2869,15 +3096,15 @@ export async function fetchSeasonStandings(
   }
 }
 
-// The ranked season running today (every ladder shares one calendar), from
-// GET /public/ffa-rating/seasons. Null between seasons or when unreadable.
-export async function fetchCurrentSeason(): Promise<{
+// The 1v1/2v2 season running today, from GET /public/ranked/seasons (the FFA
+// rating has its own seasons). Null between seasons or when unreadable.
+export async function fetchRankedSeason(): Promise<{
   number: number;
   startDate: string;
   endDate: string | null;
 } | null> {
   try {
-    const res = await fetch(`${getApiBase()}/public/ffa-rating/seasons`, {
+    const res = await fetch(`${getApiBase()}/public/ranked/seasons`, {
       headers: { Accept: "application/json" },
     });
     if (!res.ok) return null;
@@ -2899,7 +3126,7 @@ export async function fetchCurrentSeason(): Promise<{
     );
     return running[running.length - 1] ?? null;
   } catch (error) {
-    console.warn("fetchCurrentSeason failed", error);
+    console.warn("fetchRankedSeason failed", error);
     return null;
   }
 }

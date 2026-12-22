@@ -1,5 +1,6 @@
 import { html, LitElement, PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { all, type Cleanup, on } from "../Lifecycle";
 import { LobbyPreset, MAX_PRESET_NAME_LENGTH } from "../LobbyPresets";
 import { translateText } from "../Utils";
 import "./baseComponents/Button";
@@ -20,6 +21,7 @@ export class LobbyPresetControls extends LitElement {
   // Where the popover sits, relative to the button, and how wide it is.
   @state() private popoverLeft = 0;
   @state() private popoverWidth = POPOVER_WIDTH_PX;
+  private stopListening: Cleanup | null = null;
 
   createRenderRoot() {
     return this;
@@ -33,17 +35,16 @@ export class LobbyPresetControls extends LitElement {
   private setOpen(open: boolean) {
     if (open) this.place();
     this.open = open;
-    if (open) {
-      window.addEventListener("resize", this.onResize);
-      document.addEventListener("pointerdown", this.onOutside, true);
-      // Capture on window runs before BaseModal's own Escape listener there,
-      // wherever focus has moved since the popover opened.
-      window.addEventListener("keydown", this.onKeyDown, true);
-    } else {
-      window.removeEventListener("resize", this.onResize);
-      document.removeEventListener("pointerdown", this.onOutside, true);
-      window.removeEventListener("keydown", this.onKeyDown, true);
-    }
+    this.stopListening?.();
+    this.stopListening = open
+      ? all(
+          on(window, "resize", this.onResize),
+          on(document, "pointerdown", this.onOutside, true),
+          // Capture on window runs before BaseModal's own Escape listener
+          // there, wherever focus has moved since the popover opened.
+          on(window, "keydown", this.onKeyDown, true),
+        )
+      : null;
   }
 
   // Right-aligned under the button, shifted sideways to stay inside the modal

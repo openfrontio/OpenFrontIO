@@ -41,6 +41,7 @@ import { gamePortal } from "./GamePortal";
 import { GameStartingModal } from "./GameStartingModal";
 import { showInGameAlert } from "./InGameModal";
 import { whenModalLoaded } from "./LazyModals";
+import { on, whileConnected } from "./Lifecycle";
 import {
   deleteLobbyPreset,
   LobbyPreset,
@@ -82,6 +83,7 @@ import {
   toOptionalNumber,
 } from "./utilities/GameConfigHelpers";
 
+import { openSignIn } from "./LoginTracking";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 
 /**
@@ -296,16 +298,19 @@ export class SinglePlayerModal extends BaseModal {
   @state() private lobbyPresets: LobbyPreset[] = [];
   @state() private selectedPresetName: string = "";
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, "userMeResponse", this.handleUserMeResponse),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.stopWatchingCrowdControl = crowdControl().onChange(() => {
       this.crowdControlConnected = crowdControl().isConnected();
     });
     this.lobbyPresets = this.userSettings.getLobbyPresets();
-    document.addEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
     // It loads on demand (see LazyModals), usually after Main's broadcast
     // went out.
     const last = lastUserMeResponse();
@@ -319,10 +324,6 @@ export class SinglePlayerModal extends BaseModal {
   disconnectedCallback() {
     this.stopWatchingCrowdControl?.();
     this.stopWatchingCrowdControl = null;
-    document.removeEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
     super.disconnectedCallback();
   }
 
@@ -380,7 +381,7 @@ export class SinglePlayerModal extends BaseModal {
       class="px-3 py-2 text-xs font-bold uppercase tracking-wider transition-colors duration-200 rounded-lg bg-yellow-500/20 text-yellow-400 border border-yellow-500/30 whitespace-nowrap shrink-0 cursor-pointer hover:bg-yellow-500/30"
       @click=${() => {
         this.close();
-        window.showPage?.("page-account");
+        openSignIn("singleplayer");
       }}
     >
       ${translateText("single_modal.sign_in_for_achievements")}
@@ -507,7 +508,7 @@ export class SinglePlayerModal extends BaseModal {
   }
 
   render(): TemplateResult {
-    // Outside the inline o-modal, so its overlay covers the whole screen.
+    // The picker renders its overlay under <body>, so it covers the whole screen.
     return html`${super.render()}
       <scenario-browser-picker
         @browser-pick=${this.handleBrowserPick}

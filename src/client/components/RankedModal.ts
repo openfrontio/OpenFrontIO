@@ -5,11 +5,13 @@ import { responseHasLinkedIdentity } from "../AccountIdentity";
 import {
   type CasualHours,
   fetchCasualHours,
-  fetchCurrentSeason,
+  fetchRankedSeason,
   getUserMe,
 } from "../Api";
 import { userAuth } from "../Auth";
 import { gamePortal } from "../GamePortal";
+import { on, whileConnected } from "../Lifecycle";
+import { openSignIn } from "../LoginTracking";
 import type { MatchmakingMode } from "../Matchmaking";
 import { translateText } from "../Utils";
 import { BaseModal } from "./BaseModal";
@@ -19,6 +21,7 @@ import {
   trustRequiredDialog,
   viewerIsTrusted,
 } from "./LobbyCard";
+import { seasonName } from "./SeasonName";
 import { modalHeader } from "./ui/ModalHeader";
 
 @customElement("ranked-modal")
@@ -39,9 +42,8 @@ export class RankedModal extends BaseModal {
   // The casual queues' opening hours; null until read, or when unreadable
   // (treated as closed).
   @state() private casualHours: CasualHours | null = null;
-  // The season every ladder is in, for the line above the cards.
-  @state() private season: Awaited<ReturnType<typeof fetchCurrentSeason>> =
-    null;
+  // The 1v1/2v2 season, for the line above the cards.
+  @state() private season: Awaited<ReturnType<typeof fetchRankedSeason>> = null;
   // Re-renders the "opens in" countdown once a minute while open.
   private casualTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -55,22 +57,13 @@ export class RankedModal extends BaseModal {
   constructor() {
     super();
     this.id = "page-ranked";
-  }
-
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
+    whileConnected(this, () =>
+      on(document, "userMeResponse", this.handleUserMeResponse),
     );
   }
 
   disconnectedCallback() {
     this.stopCasualTimer();
-    document.removeEventListener(
-      "userMeResponse",
-      this.handleUserMeResponse as EventListener,
-    );
     super.disconnectedCallback();
   }
 
@@ -123,7 +116,7 @@ export class RankedModal extends BaseModal {
 
   protected override async onOpen(): Promise<void> {
     void this.loadCasualHours();
-    void fetchCurrentSeason().then((season) => (this.season = season));
+    void fetchRankedSeason().then((season) => (this.season = season));
     this.stopCasualTimer();
     // Refetches as well as re-rendering, so the cards flip when the window
     // opens or closes while the menu is up.
@@ -185,13 +178,6 @@ export class RankedModal extends BaseModal {
                 : translateText("mode_selector.ranked_title")),
             () => this.handleRanked("2v2"),
           )}
-          ${this.renderCard(
-            translateText("mode_selector.ranked_clanwars_title"),
-            this.errorMessage ??
-              translateText("mode_selector.ranked_clanwars_subtitle"),
-            () => this.handleRanked("clanwars"),
-            true,
-          )}
         </div>
         <p class="mt-6 text-xs text-white/60 leading-relaxed text-center">
           ${translateText("mode_selector.ranked_pairing_note")}
@@ -213,15 +199,17 @@ export class RankedModal extends BaseModal {
   private renderSeasonLine() {
     if (this.season === null) return nothing;
     const { number, startDate, endDate } = this.season;
+    // Both ladders share one schedule, so either names it.
+    const name = seasonName("1v1", number);
     return html`<p
       data-season-line
       class="mb-4 text-center text-sm font-bold uppercase tracking-wider text-aquarius"
     >
       ${
         endDate === null
-          ? translateText("ranked_modal.season_running", { n: number })
-          : translateText("ranked_modal.season_days_left", {
-              n: number,
+          ? name
+          : translateText("ranked_modal.season_time_left", {
+              season: name,
               days: seasonTiming(startDate, endDate, new Date()).daysLeft,
             })
       }
@@ -253,14 +241,12 @@ export class RankedModal extends BaseModal {
           translateText("ranked_modal.casual_1v1"),
           subtitle,
           () => this.handleRanked("casual1v1"),
-          false,
           !open,
         )}
         ${this.renderCard(
           translateText("ranked_modal.casual_2v2"),
           subtitle,
           () => this.handleRanked("casual2v2"),
-          false,
           !open,
         )}
       </div>
@@ -271,7 +257,6 @@ export class RankedModal extends BaseModal {
     title: string,
     subtitle: string,
     onClick: () => void,
-    wide = false,
     // Set on a casual card: disables it while its queue is closed.
     casualClosed?: boolean,
   ) {
@@ -289,9 +274,7 @@ export class RankedModal extends BaseModal {
         @click=${onClick}
         ?disabled=${casualClosed === true}
         data-casual=${casualClosed === undefined ? nothing : ""}
-        class="${
-          wide ? "sm:col-span-2 " : ""
-        }disabled:opacity-50 disabled:pointer-events-none relative flex flex-col w-full h-28 sm:h-32 rounded-2xl bg-malibu-blue border-0 transition-all duration-200 hover:bg-aquarius hover:scale-[1.03] hover:shadow-[var(--shadow-action-card-hover)] active:bg-malibu-blue/80 active:scale-[0.98] p-6 items-center justify-center gap-3"
+        class="disabled:opacity-50 disabled:pointer-events-none relative flex flex-col w-full h-28 sm:h-32 rounded-2xl bg-malibu-blue border-0 transition-all duration-200 hover:bg-aquarius hover:scale-[1.03] hover:shadow-[var(--shadow-action-card-hover)] active:bg-malibu-blue/80 active:scale-[0.98] p-6 items-center justify-center gap-3"
       >
         <div class="flex flex-col items-center gap-1 text-center">
           <h3
@@ -324,7 +307,7 @@ export class RankedModal extends BaseModal {
     }
     if ((await userAuth()) === false) {
       this.close();
-      window.showPage?.("page-account");
+      openSignIn("ranked");
       return;
     }
 

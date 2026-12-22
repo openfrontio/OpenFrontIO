@@ -17,6 +17,7 @@ import {
   LEVEL_BADGE_MAX_PRESTIGE,
 } from "./LevelBadgeWire";
 import { UserMeCardSchema } from "./PlayerCardSchemas";
+import { StaffRoleSchema } from "./StaffTag";
 
 const RequiredClanTagSchema = ClanTagSchema.unwrap();
 
@@ -229,6 +230,28 @@ export const ActivateXpBoosterResponseSchema = z.object({
 export type ActivateXpBoosterResponse = z.infer<
   typeof ActivateXpBoosterResponseSchema
 >;
+
+// The feedback round open now (/users/@me `feedbackPoll`): answering it pays an
+// XP booster lasting `rewardGames` matches.
+export const FeedbackRoundSchema = z.object({
+  id: z.string(),
+  // Written by staff, shown as it is.
+  extraQuestion: z.string().nullable(),
+  rewardGames: z.number(),
+});
+export type FeedbackRound = z.infer<typeof FeedbackRoundSchema>;
+
+export const FeedbackPollSchema = z.object({
+  round: FeedbackRoundSchema.nullable(),
+  answered: z.boolean(),
+  dismissed: z.boolean(),
+});
+
+// POST /users/@me/feedback_poll/answer.
+export const FeedbackAnswerResponseSchema = z.object({
+  booster: z.enum(["active", "queued"]),
+  games: z.number(),
+});
 
 // POST /users/@me/prestige — the player's progress after prestiging, and the
 // rewards it granted (unclaimed, like every reward; a Caps bonus at least).
@@ -713,6 +736,18 @@ export type SeasonStandingsResponse = z.infer<
   typeof SeasonStandingsResponseSchema
 >;
 
+/** A staff warning the player has to acknowledge before they can play. */
+export const PendingWarningSchema = z.object({
+  id: z.string(),
+  // A ban category, kept as a string for the same reason as `ban` below.
+  category: z.string(),
+  message: z.string().nullable(),
+  // The player's map or scenario that was deleted with the warning, if any.
+  scenarioName: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type PendingWarning = z.infer<typeof PendingWarningSchema>;
+
 export const UserMeResponseSchema = z.object({
   user: z.object({
     discord: DiscordUserSchema.optional(),
@@ -734,6 +769,10 @@ export const UserMeResponseSchema = z.object({
     })
     .nullable()
     .optional(),
+  // Warnings not yet acknowledged, oldest first. The game server refuses a
+  // join while there is one (POST /users/@me/warnings/:id/acknowledge clears
+  // it). Defaulted so an API that predates the field reads as none.
+  pendingWarnings: z.array(PendingWarningSchema).optional().default([]),
   // Owns OpenFront on Steam. A licence is not a subscription: it confers
   // custom lobbies and the verified name with `subscription` null, so a
   // licence holder with no subscription has not lapsed.
@@ -791,6 +830,14 @@ export const UserMeResponseSchema = z.object({
     // null both mean a rename is allowed.
     nextUsernameChangeAt: z.iso.datetime().nullable().optional(),
     flares: z.string().array().optional(),
+    // The player's staff role, the shown one ("mod" is a panel reviewer), or
+    // null when not staff. Always the real role, even when the player hides
+    // the tag (showStaffTag false), so the client can offer the switch.
+    // Absent on an API that predates it; an unknown role reads as absent,
+    // since the game server parses this response at join.
+    staffRole: StaffRoleSchema.nullish().catch(undefined),
+    // The game server sets cosmetics.staff only while this isn't false.
+    showStaffTag: z.boolean().nullish().catch(undefined),
     // The scenario editor entitlement (docs/ScenarioEditor.md, "Entitlement"),
     // computed live by the API with the same rule it gates create and publish
     // on. Absent on an API that predates it; a malformed value reads as
@@ -854,6 +901,9 @@ export const UserMeResponseSchema = z.object({
     // (or on an API that predates them): then every booster UI hides itself.
     // A malformed list reads as absent, never failing /users/@me.
     xpBoosters: z.array(XpBoosterSchema).optional().catch(undefined),
+    // The open feedback round and what the player did about it. Absent while
+    // boosters are off; a malformed one reads as absent.
+    feedbackPoll: FeedbackPollSchema.optional().catch(undefined),
     // The player card loadout. Null without the card; a malformed one reads
     // as absent (the game server parses this at join, so it must never fail
     // the whole parse).
@@ -953,6 +1003,10 @@ export type UserMeResponse = z.infer<typeof UserMeResponseSchema>;
 // — the stored setting, echoed.
 export const VisibilityResponseSchema = z.object({
   hidden: z.boolean(),
+});
+// PUT /users/@me/staff_tag's answer.
+export const StaffTagResponseSchema = z.object({
+  showStaffTag: z.boolean(),
 });
 export type UserSubscription = NonNullable<
   NonNullable<UserMeResponse["player"]["subscription"]>
@@ -1473,6 +1527,10 @@ export const PlayerProfileSchema = z.object({
   // games has one. Optional so responses from an API without the field still
   // parse (→ no tag shown).
   displayClanTag: z.string().nullable().optional(),
+  // The staff tag shown in place of displayClanTag (the shown role); null
+  // when not staff, hidden by the player, or while banned. Absent on an older
+  // API; an unknown role reads as absent.
+  staffRole: StaffRoleSchema.nullish().catch(undefined),
   // null = unrated (calibrating or never played FFA).
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
@@ -1560,6 +1618,9 @@ export const PlayerLeaderboardEntrySchema = z.object({
   // Account username (null = never set). The leaderboard displays this or
   // the playerId.
   accountUsername: z.string().nullable(),
+  // The staff tag (shown role), null when not staff or hidden by the player.
+  // Absent on an older API; an unknown role reads as absent.
+  staffRole: StaffRoleSchema.nullish().catch(undefined),
   flag: z.string().optional(),
   elo: z.number(),
   games: z.number(),
@@ -1590,6 +1651,9 @@ export const RankedLeaderboardEntrySchema = z.object({
   // Account username (null = never set). The client displays
   // `accountUsername ?? public_id`.
   accountUsername: z.string().nullable(),
+  // The staff tag (shown role), null when not staff or hidden by the player.
+  // Absent on an older API; an unknown role reads as absent.
+  staffRole: StaffRoleSchema.nullish().catch(undefined),
   // Absent until the API serves the FFA rating (FFA_RATING=live); a malformed
   // value reads as absent.
   uncertainty: z.number().optional().catch(undefined),
@@ -1600,6 +1664,15 @@ export type RankedLeaderboardEntry = z.infer<
   typeof RankedLeaderboardEntrySchema
 >;
 
+// A ladder's season, for its board's label.
+const LeaderboardSeasonSchema = z.object({
+  number: z.number().int().positive(),
+  startDate: z.iso.date(),
+  // Null until the next season is scheduled; absent on an older API.
+  endDate: z.iso.date().nullable().optional(),
+});
+export type LeaderboardSeason = z.infer<typeof LeaderboardSeasonSchema>;
+
 export const RankedLeaderboardResponseSchema = z.object({
   [RankedType.OneVOne]: RankedLeaderboardEntrySchema.array(),
   // Each ranked type is its own ladder, ranked independently: a player can
@@ -1608,17 +1681,13 @@ export const RankedLeaderboardResponseSchema = z.object({
   [RankedType.TwoVTwo]: RankedLeaderboardEntrySchema.array().default([]),
   // Defaulted for the same reason: older APIs have no FFA ladder.
   [RankedType.FreeForAll]: RankedLeaderboardEntrySchema.array().default([]),
-  // The season today falls in, for the FFA board's label. Absent before the
-  // first season and until the API serves the rating; malformed reads as absent.
-  ffaSeason: z
-    .object({
-      number: z.number().int().positive(),
-      startDate: z.iso.date(),
-      // Null until the next season is scheduled; absent on an older API.
-      endDate: z.iso.date().nullable().optional(),
-    })
-    .optional()
-    .catch(undefined),
+  // The FFA season today falls in. Absent between seasons and until the API
+  // serves the rating; malformed reads as absent.
+  ffaSeason: LeaderboardSeasonSchema.optional().catch(undefined),
+  // The 1v1/2v2 season today falls in: those ladders' seasons have their own
+  // numbers and dates. Absent between seasons and on an older API; malformed
+  // reads as absent.
+  rankedSeason: LeaderboardSeasonSchema.optional().catch(undefined),
 });
 export type RankedLeaderboardResponse = z.infer<
   typeof RankedLeaderboardResponseSchema
@@ -2027,6 +2096,8 @@ export const StorePlacementFeaturedSectionSchema = z.enum([
   "arrived",
   "leaving",
   "last_chance",
+  // The calendar season's row (Christmas, Halloween, Valentine's Day).
+  "seasonal",
 ]);
 export type StorePlacementFeaturedSection = z.infer<
   typeof StorePlacementFeaturedSectionSchema
@@ -2075,6 +2146,8 @@ export const StoreOpenSourceSchema = z.enum([
   "matchmaking",
   "clan",
   "affiliate_link",
+  "starter_offer_win",
+  "starter_offer_home",
   "link",
   "other",
 ]);
