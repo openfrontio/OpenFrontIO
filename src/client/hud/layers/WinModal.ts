@@ -28,7 +28,6 @@ import {
   translateText,
   TUTORIAL_VIDEO_URL,
 } from "../../../client/Utils";
-import { analytics } from "../../Analytics";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
 import {
   currentPublicId,
@@ -65,8 +64,8 @@ import {
 import type { GameXpPanelState } from "../../components/GameXpPanel";
 import type { LegendCeremony } from "../../components/LegendCeremony";
 import type { OfIconName } from "../../components/OfIcon";
-import { STEAM_CTA_BUTTON, steamLogo } from "../../components/SteamLogo";
-import { steamDeluxeUrl } from "../../components/SteamWishlist";
+import "../../components/deluxe/DeluxeOffer";
+import "../../components/SteamWishlist";
 import { Controller } from "../../Controller";
 import {
   broadcastFreshUserMe,
@@ -1165,49 +1164,15 @@ export class WinModal extends LitElement implements Controller {
     `;
   }
 
-  // Counted once a game, when the slot is first on screen with it.
-  private deluxeSeen = false;
-
+  // The Deluxe offer, in the slot the base game's widget would take. It
+  // counts itself seen once it is on screen (DeluxeOffer).
   deluxePromo(): TemplateResult {
-    const track = (event: "editor_cta_impression" | "editor_cta_click") =>
-      analytics().track({
-        event,
-        placement: "end_promo",
-        variant: "deluxe_store",
-      });
-    if (this.isVisible && !this.deluxeSeen) {
-      this.deluxeSeen = true;
-      track("editor_cta_impression");
-    }
-    return html`
-      <div
-        data-win-promo="deluxe"
-        class="flex flex-wrap items-center gap-3 rounded-lg bg-white/6 p-3"
-      >
-        <span
-          class="grid size-10 shrink-0 place-items-center rounded-xl bg-[linear-gradient(to_bottom,#8ec72e,#4c7a17)] text-white"
-        >
-          ${steamLogo("h-5 w-5")}
-        </span>
-        <div class="flex min-w-0 flex-[1_1_14rem] flex-col">
-          <h3 class="m-0 text-sm font-bold text-white">
-            ${translateText("win_modal.deluxe_title")}
-          </h3>
-          <p class="m-0 text-xs text-white/70">
-            ${translateText("win_modal.deluxe_description")}
-          </p>
-        </div>
-        <a
-          href=${steamDeluxeUrl("win_modal_deluxe")}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="${STEAM_CTA_BUTTON} inline-flex min-h-10 shrink-0 px-4 text-sm uppercase tracking-widest no-underline max-sm:basis-full"
-          @click=${() => track("editor_cta_click")}
-        >
-          ${translateText("make_your_own.view_on_steam")}
-        </a>
-      </div>
-    `;
+    return html`<deluxe-offer
+      data-win-promo="deluxe"
+      variant="compact"
+      campaign="win_modal_deluxe"
+      placement="end_promo"
+    ></deluxe-offer>`;
   }
 
   steamWishlist(): TemplateResult {

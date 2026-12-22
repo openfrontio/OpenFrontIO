@@ -419,7 +419,7 @@ export class MakeYourOwnCta extends LitElement {
       : `${base} rounded-lg border border-white/15 bg-[var(--color-surface)] ${
           variant === "open_editor"
             ? "border-t-2 border-t-[var(--color-aquarius)]"
-            : "border-t-2 border-t-[#8ec72e]"
+            : "border-t-2 border-t-steam-green"
         }`;
   }
 
@@ -436,7 +436,7 @@ export class MakeYourOwnCta extends LitElement {
       : this.below
         ? variant === "open_editor"
           ? "bg-[var(--color-surface)] border-[var(--color-aquarius)]"
-          : "bg-[var(--color-surface)] border-[#8ec72e]"
+          : "bg-[var(--color-surface)] border-steam-green"
         : "bg-[var(--color-surface)] border-white/15";
     return html`<span
       aria-hidden="true"

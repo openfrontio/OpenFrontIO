@@ -25,7 +25,7 @@ vi.mock("../../../../src/client/Utils", () => ({
 
 const track = vi.hoisted(() => vi.fn());
 vi.mock("../../../../src/client/Analytics", () => ({
-  analytics: () => ({ track }),
+  analytics: () => ({ track, flush: vi.fn() }),
 }));
 
 vi.mock("../../../../src/client/Api", () => ({
@@ -533,12 +533,29 @@ describe("WinModal title and stats", () => {
       player: { scenarioEditor: false, flares: [] },
       steamLicence: true,
     });
+    // jsdom has no IntersectionObserver: this one sees everything at once.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private readonly seen: IntersectionObserverCallback) {}
+        observe() {
+          queueMicrotask(() =>
+            this.seen(
+              [{ intersectionRatio: 1 } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver,
+            ),
+          );
+        }
+        disconnect() {}
+      },
+    );
     try {
       await open(makeGame({ winner: ["team", "Red"] }), 0.1);
 
       const promo = modal!.querySelector('[data-win-promo="deluxe"]');
       expect(promo).not.toBeNull();
       expect(promo!.querySelector("a")!.href).toContain("/app/5037540/");
+      await Promise.resolve();
       expect(modal!.querySelector('[data-win-promo="steam"]')).toBeNull();
       expect(track).toHaveBeenCalledWith({
         event: "editor_cta_impression",

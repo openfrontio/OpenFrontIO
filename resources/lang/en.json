@@ -1127,8 +1127,20 @@
     "workshop_empty": "No subscribed Workshop maps to show."
   },
   "deluxe_early_access": {
-    "in_alpha": "{features} {count, plural, one {is} other {are}} in alpha.",
     "thirty_days": "Deluxe owners get new alpha features 30 days before everyone else on Steam."
+  },
+  "deluxe_offer": {
+    "boosters": "{count, plural, one {# Booster} other {# Boosters}}",
+    "caps_tip": "{count} usable boosters giving double the Caps for {wins} wins.",
+    "caps_title": "{multiplier}× Caps",
+    "cosmetics_detail": "Cosmetics",
+    "cosmetics_tip": "Exclusive territory patterns, cosmetics, and an animated gold Deluxe player card.",
+    "cosmetics_title": "Exclusive",
+    "editor_body": "Make your own maps and scenarios in the editor. Deluxe owners get new alpha features {days} days before everyone else on Steam.",
+    "editor_body_compact": "Make maps in the editor and get new alpha features {days} days early on Steam.",
+    "title": "OpenFront Deluxe",
+    "xp_tip": "{count} usable boosters giving double the XP for {matches} matches.",
+    "xp_title": "{multiplier}× XP"
   },
   "desktop_gate": {
     "back_to_game": "Back to Game",
@@ -2257,6 +2269,16 @@
     "user_avatar_alt": "{username}'s avatar",
     "wiki": "Wiki"
   },
+  "make_your_own": {
+    "leave_confirm": "Leave this lobby to open the editor?",
+    "made_anon": "Made in the scenario editor.",
+    "made_map": "Map made by {author} in the scenario editor.",
+    "made_scenario": "Scenario made by {author} in the scenario editor.",
+    "open_editor": "Open the editor here",
+    "open_on_steam": "Open the editor in OpenFront on Steam",
+    "title": "Want to make your own?",
+    "view_on_steam": "View on Steam"
+  },
   "map": {
     "achiran": "Achiran",
     "aegean": "Aegean",
@@ -3316,16 +3338,6 @@
     "title": "Saved games",
     "unshare": "Unshare"
   },
-  "make_your_own": {
-    "title": "Want to make your own?",
-    "open_editor": "Open the editor here",
-    "open_on_steam": "Open the editor in OpenFront on Steam",
-    "view_on_steam": "View on Steam",
-    "leave_confirm": "Leave this lobby to open the editor?",
-    "made_map": "Map made by {author} in the scenario editor.",
-    "made_scenario": "Scenario made by {author} in the scenario editor.",
-    "made_anon": "Made in the scenario editor."
-  },
   "scenario_browser": {
     "alpha": "Alpha",
     "badge_map": "Map",
@@ -3339,7 +3351,6 @@
     "dlc_rate_limited_daily": "You've checked a lot today. Please try again later.",
     "dlc_unreachable": "Couldn't reach Steam. Please try again shortly.",
     "empty": "Nothing matches. Try another search or filter.",
-    "feature_community_content": "Community scenarios and maps",
     "get_dlc": "View on Steam",
     "host": "Host",
     "lobby_free": "Joining a friend's lobby is free.",
@@ -4411,8 +4422,6 @@
     "title": "You have received a warning"
   },
   "win_modal": {
-    "deluxe_description": "New alpha features 30 days before everyone else, starting with the map and scenario editors. Plus XP and Caps boosters.",
-    "deluxe_title": "OpenFront Deluxe Edition",
     "died": "You died",
     "discord_description": "Connect with players, discover new features, and win prizes!",
     "edit_card": "Edit my card",

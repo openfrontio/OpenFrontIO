@@ -4,6 +4,7 @@ import type {
 } from "@openfront/shared/ApiSchemas";
 import { getApiBase } from "./ApiBase";
 import { peekAuthHeader } from "./Auth";
+import type { DeluxePlacement } from "./components/deluxe/DeluxeOffer";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { currentGameVersion } from "./GameVersion";
@@ -59,9 +60,14 @@ export type AnalyticsEvent =
     }
   | {
       // The "Want to make your own?" button (scenario/MakeYourOwnCta), and
-      // the end screen's Deluxe promo (end_promo).
+      // the Deluxe offer (components/deluxe/DeluxeOffer): the scenario
+      // detail, the scenario browser's header and the end screen's promo.
       event: "editor_cta_impression" | "editor_cta_click";
-      placement: "lobby_map" | "lobby_scenario" | "end_screen" | "end_promo";
+      placement:
+        | "lobby_map"
+        | "lobby_scenario"
+        | "end_screen"
+        | DeluxePlacement;
       variant: Exclude<CtaVariant, "hidden">;
     }
   | { event: "shop_tab"; tab: string; sub_tab?: string }
