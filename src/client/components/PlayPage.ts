@@ -2,6 +2,7 @@ import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
 import "./CosmeticBackground";
+import "./FeedbackPollSpot";
 import "./HomeXpBooster";
 import "./JingleJamBanner";
 import "./NavAccountMenu";
@@ -147,6 +148,11 @@ export class PlayPage extends LitElement {
           variant="column"
           class="hidden sm:flex sm:empty:hidden justify-end"
         ></home-xp-booster>
+        <!-- The feedback poll, for players the placement test asks here. -->
+        <feedback-poll-spot
+          place="home"
+          class="block empty:hidden px-2 sm:px-0"
+        ></feedback-poll-spot>
 
         <!-- Desktop gets the compact footer button instead. -->
         <steam-wishlist

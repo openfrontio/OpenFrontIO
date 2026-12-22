@@ -195,6 +195,7 @@ import {
 } from "./TurnstileToken";
 // Before the first userMeResponse, for the modals that load after it.
 import { loadExperiments } from "./Experiments";
+import { startFeedbackPlacement } from "./FeedbackPlacement";
 import { classicReplayHref } from "./replay/ReplayEntry";
 import {
   parseReplayViewerFollow,
@@ -1298,6 +1299,7 @@ class Client {
     const initialAuth = await userAuth();
     // The player's store experiment groups, in parallel with the profile.
     // Signed out (or on Steam) this settles at once with no request.
+    startFeedbackPlacement();
     void loadExperiments().catch(() => undefined);
     if (initialAuth === false) {
       // Not logged in: apply the signed-out profile directly.

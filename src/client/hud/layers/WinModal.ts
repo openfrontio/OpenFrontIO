@@ -7,7 +7,6 @@ import type {
 } from "@openfront/engine-api/Schemas";
 import type {
   CapsBoosterBonus,
-  FeedbackRound,
   GameXpEligible,
   GameXpResponse,
   Progress,
@@ -77,7 +76,8 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
-import { closedFeedbackPoll, openFeedbackPoll } from "../../FeedbackPollApi";
+import { promptPlace } from "../../FeedbackPlacement";
+import { type FeedbackPrompt, feedbackPrompt } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
@@ -343,7 +343,7 @@ export class WinModal extends LitElement implements Controller {
   // the account it was read for. Kept until the player closes it: their own
   // answer must not take the thanks away.
   @state()
-  private feedback: { round: FeedbackRound; account: string } | null = null;
+  private feedback: FeedbackPrompt | null = null;
   // Asked at most once per game.
   private feedbackChecked = false;
   // The provisional figure shown at death (or, for a player still in the
@@ -1322,17 +1322,17 @@ export class WinModal extends LitElement implements Controller {
   private userMeCall = 0;
 
   // The server's XP result has been shown in full, so the game is over for
-  // good: ask for feedback, unless the player answered or closed this round.
+  // good: ask for feedback, unless the player answered or closed this round, or
+  // is asked somewhere else.
   private async offerFeedbackPoll(): Promise<void> {
     if (this.feedbackChecked) return;
     this.feedbackChecked = true;
     const call = this.userMeCall;
     const account = await resolveXpAccount();
     if (account.kind !== "signed_in") return;
-    const { publicId, feedbackPoll } = account.me.player;
-    const round = openFeedbackPoll(account.me);
-    if (!publicId || round === null || feedbackPoll?.dismissed) return;
-    if (closedFeedbackPoll(publicId, round.id)) return;
+    const prompt = feedbackPrompt(account.me);
+    if (prompt === null || promptPlace() !== "end_screen") return;
+    const publicId = prompt.account;
     // Signed out, or someone else signed in, while this was looked up.
     const now = this.viewerAccount;
     const left = !this.signedIn || (now !== null && now !== publicId);
@@ -1341,7 +1341,7 @@ export class WinModal extends LitElement implements Controller {
     // token for now isn't another account; one not known yet is (as in
     // FeedbackPollCard).
     if (currentSessionSub() !== null && currentPublicId() !== publicId) return;
-    this.feedback = { round, account: publicId };
+    this.feedback = prompt;
   }
 
   // The finished game is left for the Inventory's Player card tab.

@@ -20,6 +20,8 @@ import {
   closedFeedbackPoll,
   closeFeedbackPoll,
   dismissFeedbackPoll,
+  FEEDBACK_POLL_CLOSED,
+  feedbackPrompt,
   openFeedbackPoll,
   submitFeedbackAnswer,
 } from "../../src/client/FeedbackPollApi";
@@ -55,6 +57,24 @@ describe("openFeedbackPoll", () => {
   });
 });
 
+describe("feedbackPrompt", () => {
+  const poll = { round, answered: false, dismissed: false };
+  it("is the round to ask about, until it's answered or closed", () => {
+    expect(feedbackPrompt(me(poll))).toEqual({ round, account: "me" });
+    expect(feedbackPrompt(me({ ...poll, answered: true }))).toBeNull();
+    expect(feedbackPrompt(me({ ...poll, dismissed: true }))).toBeNull();
+    expect(feedbackPrompt(me({ ...poll, round: null }))).toBeNull();
+    expect(feedbackPrompt(false)).toBeNull();
+    const closed = vi.fn();
+    document.addEventListener(FEEDBACK_POLL_CLOSED, closed, { once: true });
+    closeFeedbackPoll("me", "60");
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(
+      feedbackPrompt(me({ ...poll, round: { ...round, id: "60" } })),
+    ).toBeNull();
+  });
+});
+
 describe("closeFeedbackPoll", () => {
   // A reload: the page's own memory is gone.
   async function reloaded() {
@@ -85,7 +105,12 @@ describe("closeFeedbackPoll", () => {
 
 describe("submitFeedbackAnswer", () => {
   afterEach(() => vi.unstubAllGlobals());
-  const answer = { roundId: "7", score: 8, reason: "Fun" };
+  const answer = {
+    roundId: "7",
+    score: 8,
+    reason: "Fun",
+    source: "home" as const,
+  };
   const reply = (status: number, body: object) => {
     const fetchMock = vi.fn(
       async (_url: string, _init: RequestInit) =>
@@ -114,6 +139,15 @@ describe("submitFeedbackAnswer", () => {
     });
   });
 
+  it("says where the player closed it", async () => {
+    const fetchMock = reply(200, {});
+    expect(await dismissFeedbackPoll("7", "me", "lobby")).toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({
+      roundId: "7",
+      source: "lobby",
+    });
+  });
+
   it.each([
     ["another account", "other"],
     // Another tab's sign-in can arrive with this very token refresh.
@@ -124,7 +158,7 @@ describe("submitFeedbackAnswer", () => {
     expect(await submitFeedbackAnswer(answer, "me")).toEqual({
       status: "other_account",
     });
-    expect(await dismissFeedbackPoll("7", "me")).toBe(false);
+    expect(await dismissFeedbackPoll("7", "me", "home")).toBe(false);
     auth.id = "me";
     expect(fetchMock).not.toHaveBeenCalled();
   });
