@@ -1,6 +1,6 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
-import { currentPublicId } from "./Auth";
+import { currentPublicId, currentSessionSub, userAuth } from "./Auth";
 import type { StarterOfferSource } from "./components/StarterPackOfferModal";
 import { fetchCosmetics } from "./Cosmetics";
 import { loadExperiments, recordExposure, uiAssignment } from "./Experiments";
@@ -177,9 +177,14 @@ export function starterOfferDeps(): OfferDeps {
     inIframe: isInIframe,
     onGamePortal: () => gamePortal.isOnGamePortal(),
     stillWanted: () => true,
-    // Loaded once per account and shared, so this usually has the answer.
+    // Loaded once per account and shared, so this usually has the answer. The
+    // token is refreshed first: loadExperiments takes an expired one for a
+    // sign-out, and would drop every group the player is in. With no token, or
+    // one that can't be refreshed, the groups are left as they are.
     arm: async () => {
-      await loadExperiments();
+      if (currentSessionSub() !== null && (await userAuth()) !== false) {
+        await loadExperiments();
+      }
       return uiAssignment(STARTER_OFFER_TEST)?.variant ?? null;
     },
     expose: () => void recordExposure(STARTER_OFFER_TEST, "ui"),
