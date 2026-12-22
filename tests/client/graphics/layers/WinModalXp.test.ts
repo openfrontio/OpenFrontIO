@@ -430,21 +430,6 @@ describe("WinModal XP section", () => {
       expect(card()).not.toBeNull();
     });
 
-    it("waits for the server's result, not a provisional figure", async () => {
-      await finishGame(withPoll());
-      modal.querySelector("game-xp-panel")!.dispatchEvent(
-        new CustomEvent("xp-reveal-settled", {
-          detail: { kind: "provisional", confirming: false },
-          bubbles: true,
-        }),
-      );
-      await settle();
-      expect(card()).toBeNull();
-      await finishReveal();
-      await settle();
-      expect(card()).not.toBeNull();
-    });
-
     it.each([
       ["answered", withPoll({ answered: true })],
       ["dismissed", withPoll({ dismissed: true })],

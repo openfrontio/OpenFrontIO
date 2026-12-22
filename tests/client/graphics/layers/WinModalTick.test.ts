@@ -573,8 +573,9 @@ describe("WinModal title and stats", () => {
       modal.tick();
       await modal.updateComplete;
 
-      const promo = modal.querySelector('[data-win-promo="make_your_own"]');
+      const promo = modal.querySelector("[data-win-make-your-own]");
       expect(promo).not.toBeNull();
+      expect(promo!.querySelector('[data-win-promo="patterns"]')).toBeNull();
       // Once the map's author is in.
       await vi.waitFor(() =>
         expect(promo!.querySelector("[data-cta-made]")).not.toBeNull(),
@@ -598,6 +599,71 @@ describe("WinModal title and stats", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  // A player who has the editor (Deluxe, on the web): the credit's own link,
+  // and the usual promo under it, never an empty slot. Nor the base game's
+  // wishlist widget: they own it.
+  it.each([
+    ["the map's author is in", 200],
+    ["the API no longer has the map", 404],
+  ])(
+    "gives an editor owner the usual promo on a custom map when %s",
+    async (_name, status) => {
+      // Its own map: the names are cached for the page.
+      const id = `editor-${status}`;
+      const broadcast = (detail: unknown) =>
+        document.dispatchEvent(new CustomEvent("userMeResponse", { detail }));
+      broadcast({
+        player: { scenarioEditor: true, flares: [] },
+        steamLicence: true,
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          status === 200 && String(url).endsWith(`/scenarios/${id}`)
+            ? new Response(JSON.stringify({ name: "New World", author: null }))
+            : new Response("", { status: 404 }),
+        ),
+      );
+      try {
+        modal = document.createElement("win-modal") as WinModal;
+        modal.game = makeGame({ winner: ["team", "Red"] });
+        modal.eventBus = new EventBus();
+        Object.assign(modal as unknown as Record<string, unknown>, {
+          // The Steam turn: no wishlist widget for them, the next promo.
+          rand: 0.1,
+          isWin: true,
+          makeYourOwn: { id, kind: "map" },
+        });
+        document.body.appendChild(modal);
+        modal.tick();
+        await modal.updateComplete;
+        await new Promise((r) => setTimeout(r, 0));
+        await modal.updateComplete;
+
+        const promo = modal.querySelector("[data-win-make-your-own]")!;
+        expect(promo.querySelector("deluxe-offer")).toBeNull();
+        expect(modal.querySelector('[data-win-promo="steam"]')).toBeNull();
+        expect(
+          promo.querySelector('[data-win-promo="discord"]'),
+        ).not.toBeNull();
+        if (status === 200) {
+          await vi.waitFor(() =>
+            expect(
+              promo.querySelector<HTMLElement>("[data-cta-trigger]")?.dataset
+                .ctaVariant,
+            ).toBe("web_access"),
+          );
+        } else {
+          expect(promo.querySelector("[data-make-your-own]")).toBeNull();
+        }
+      } finally {
+        modal?.remove();
+        broadcast(false);
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("sells Deluxe, not the game, in the Steam turn to a player who owns the game", async () => {
     const broadcast = (detail: unknown) =>

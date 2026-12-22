@@ -128,6 +128,7 @@ import {
   rateableScenario,
   type RateableScenario,
 } from "../../scenario/RateableScenario";
+import { canUseScenarioEditor } from "../../scenario/ScenarioEditorRoute";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { WIN_OFFER_DELAY_MS } from "../../StarterPackOffer";
 import {
@@ -465,9 +466,7 @@ export class WinModal extends LitElement implements Controller {
               .onScreen=${this.isVisible}
               @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) => {
                 this.xpSettled = e.detail;
-                // A provisional figure settles too, but the game may still be
-                // on: the poll waits for the server's result.
-                if (e.detail.kind === "result") void this.offerFeedbackPoll();
+                void this.offerFeedbackPoll();
               }}
               .gameType=${this.game?.config().gameConfig().gameType ?? null}
               @xp-legend=${this.onXpLegend}
@@ -876,7 +875,8 @@ export class WinModal extends LitElement implements Controller {
       // The Steam desktop build has nothing to wishlist, and the Android app
       // must not send the player to another store — fall through to the
       // other promos so the box is never empty.
-      canWishlist: !isDesktopShell(),
+      // A player with the editor owns Deluxe, so the game too.
+      canWishlist: !isDesktopShell() && !this.hasEditor(),
       deluxe: this.sellsDeluxe(),
       rand: this.rand,
       hasLooks: looks.length > 0,
@@ -901,6 +901,14 @@ export class WinModal extends LitElement implements Controller {
     }
   }
 
+  private hasEditor(): boolean {
+    try {
+      return canUseScenarioEditor(lastUserMeResponse()?.response ?? false);
+    } catch {
+      return false;
+    }
+  }
+
   // The "make your own" promo is on this end screen: a custom map or
   // scenario game, and a player it is for (not a portal, a mobile app, or a
   // Steam player with promotions off). Where it isn't, the usual promotion
@@ -919,9 +927,14 @@ export class WinModal extends LitElement implements Controller {
     // Poki doesn't allow promoting other platforms (see SteamWishlist), and
     // an outbound Discord link is the same kind of thing.
     if (gamePortal.name() === "poki") return nothing;
-    // A game on a map or scenario a player made: the slot is theirs.
+    // A game on a map or scenario a player made: its credit, over the Deluxe
+    // offer or, for a player who has the editor, today's promo.
     if (this.ctaShown()) return this.makeYourOwnPromo();
+    return this.turnPromo();
+  }
 
+  // Today's promo: the looks, or the random turn.
+  private turnPromo() {
     switch (this.promo()) {
       case "steam":
         return this.steamWishlist();
@@ -1127,14 +1140,16 @@ export class WinModal extends LitElement implements Controller {
 
   // Who made the map, and the Deluxe offer to make one, every time: the
   // moment the offer makes the most sense. A player who already has the
-  // editor gets the credit's own link to it instead.
+  // editor gets the credit's own link to it, and today's promo under it. The
+  // credit shows once the map's author is known, and not at all for a map
+  // the API no longer has: the slot is never left empty for it.
   makeYourOwnPromo(): TemplateResult {
     const variant = currentCtaVariant(
       lastUserMeResponse()?.response ?? false,
       this.userSettings,
     );
     const store = variant === "deluxe_store" || variant === "game_store";
-    return html`<div data-win-promo="make_your_own" class="flex flex-col gap-2">
+    return html`<div data-win-make-your-own class="flex flex-col gap-2">
       <make-your-own-cta
         class="block text-center"
         .placement=${"end_screen"}
@@ -1145,12 +1160,13 @@ export class WinModal extends LitElement implements Controller {
       ${
         store
           ? html`<deluxe-offer
+              data-win-promo="make_your_own"
               variant="compact"
               campaign="make_your_own_end_screen"
               placement="end_screen"
               audience=${variant}
             ></deluxe-offer>`
-          : nothing
+          : this.turnPromo()
       }
     </div>`;
   }

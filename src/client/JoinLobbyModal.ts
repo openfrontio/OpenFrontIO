@@ -74,6 +74,7 @@ import {
 import { loadLobbyMap, type LobbyScenarioRef } from "./scenario/LobbyScenario";
 import { currentCtaVariant } from "./scenario/MakeYourOwnEnv";
 import {
+  publishedScenarioAuthor,
   publishedScenarioName,
   scenarioThumbnailUrl,
 } from "./scenario/ScenarioName";
@@ -1184,10 +1185,14 @@ export class JoinLobbyModal extends BaseModal {
     const mapInfo = maps.find((m) => m.type === c.gameMap);
     const showDetails = hasMapDetails(mapInfo);
     // The credit takes the column's last row; with it hidden (a portal, the
-    // mobile apps) a custom map has no column.
+    // mobile apps) a custom map has no column. It waits for the map's details,
+    // which bring the author, and there is none for a map the API no longer
+    // has: no column left empty for it.
     const showCta =
       customMap !== undefined &&
-      currentCtaVariant(this.userMe, this.ctaSettings) !== "hidden";
+      currentCtaVariant(this.userMe, this.ctaSettings) !== "hidden" &&
+      publishedScenarioName(customMap.id, () => this.requestUpdate()) !==
+        undefined;
 
     // object-contain, not object-cover: the preview is here to be studied
     // while waiting, so a wide or tall map must show whole rather than cropped
@@ -1247,6 +1252,7 @@ export class JoinLobbyModal extends BaseModal {
                         .placement=${"lobby_map"}
                         .kind=${"map"}
                         .scenarioId=${customMap.id}
+                        .author=${publishedScenarioAuthor(customMap.id) ?? null}
                       ></make-your-own-cta>`
                     : html``
                 }

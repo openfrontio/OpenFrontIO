@@ -329,6 +329,15 @@ export class ScenarioBrowserModal extends BaseModal {
     this.clearSearchTimer();
   }
 
+  protected willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    // The drawer went with its pitch (Deluxe bought, a sign-out): it isn't
+    // open any more, so Escape mustn't be spent closing it.
+    if (this.editorDrawer && this.editorPitch() === null) {
+      this.editorDrawer = false;
+    }
+  }
+
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
     this.syncLocalPoll();
@@ -339,7 +348,8 @@ export class ScenarioBrowserModal extends BaseModal {
   private offerShown(): boolean {
     const inDetail =
       this.detail !== null &&
-      (this.detail.kind === "scenario" || this.detail.kind === "map");
+      (this.detail.kind === "scenario" || this.detail.kind === "map") &&
+      currentCtaVariant(this.userMe, this.settings) !== "hidden";
     const inDrawer = this.editorDrawer && this.editorPitch() === "offer";
     return (
       this.isModalOpen &&
@@ -1564,6 +1574,17 @@ export class ScenarioBrowserModal extends BaseModal {
 
   private renderPlay(card: Card, kind: BrowserPick["kind"]): TemplateResult {
     if (!canUseScenarioEditor(this.userMe)) {
+      const lobbyFree = html`<p
+        class="text-center text-xs text-white/50"
+        data-lobby-free
+      >
+        ${translateText("scenario_browser.lobby_free")}
+      </p>`;
+      // No offer where purchases aren't shown (portals, the mobile apps, the
+      // Steam app with promotions off), as in the header.
+      if (currentCtaVariant(this.userMe, this.settings) === "hidden") {
+        return lobbyFree;
+      }
       const shell = isSteamShell();
       // Joining a friend's lobby stays free: said under the offer, not in it.
       return html`<div class="flex flex-col gap-2" data-dlc-offer>
@@ -1577,9 +1598,7 @@ export class ScenarioBrowserModal extends BaseModal {
           .actions=${shell ? this.renderDlcBought() : nothing}
           .notice=${shell ? this.renderDlcCheck() : null}
         ></deluxe-offer>
-        <p class="text-center text-xs text-white/50" data-lobby-free>
-          ${translateText("scenario_browser.lobby_free")}
-        </p>
+        ${lobbyFree}
       </div>`;
     }
     const pick: BrowserPick = {

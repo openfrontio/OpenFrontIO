@@ -753,14 +753,12 @@ export class GameXpPanel extends LitElement {
     });
   }
 
-  // Tells the host once a result (or provisional figure) is showing in full: its reveal has ended or
+  // Tells the host once a result is showing in full: its reveal has ended or
   // been skipped, or there was none. Once per result (`detail` is the view).
   private announceSettled(): void {
     const view = this.view;
-    // A provisional figure (an early death, an XP wait that timed out) is
-    // shown in full and reveals like a result, so it settles too.
-    if (view.kind !== "result" && view.kind !== "provisional") return;
-    if (this.reveal !== null || this.settledView === view) return;
+    if (view.kind !== "result" || this.reveal !== null) return;
+    if (this.settledView === view) return;
     this.settledView = view;
     this.dispatchEvent(
       new CustomEvent<GameXpPanelState>("xp-reveal-settled", {

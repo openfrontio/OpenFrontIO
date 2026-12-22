@@ -572,92 +572,111 @@ describe("<scenario-browser-modal>", () => {
       expect(link.target).toBe("_blank");
     });
 
-    // The web and the Android shell must behave exactly as before the
-    // purchase check existed: the plain store link and nothing else.
-    describe.each([
-      ["the web", undefined],
-      ["an Android-style shell", {}],
-    ])("the DLC offer on %s", (_name, shell) => {
-      beforeEach(() => {
-        if (shell === undefined) {
-          delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
-        } else {
-          (window as { openfrontDesktop?: unknown }).openfrontDesktop = shell;
-        }
-        vi.useFakeTimers({
-          toFake: [
-            "setInterval",
-            "clearInterval",
-            "setTimeout",
-            "clearTimeout",
-          ],
+    // The web must behave exactly as before the purchase check existed: the
+    // plain store link and nothing else.
+    describe.each([["the web", undefined]])(
+      "the DLC offer on %s",
+      (_name, shell) => {
+        beforeEach(() => {
+          if (shell === undefined) {
+            delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+          } else {
+            (window as { openfrontDesktop?: unknown }).openfrontDesktop = shell;
+          }
+          vi.useFakeTimers({
+            toFake: [
+              "setInterval",
+              "clearInterval",
+              "setTimeout",
+              "clearTimeout",
+            ],
+          });
+          vi.stubGlobal("fetch", vi.fn());
+          userMe.last = notEntitled;
         });
-        vi.stubGlobal("fetch", vi.fn());
+        afterEach(() => vi.unstubAllGlobals());
+
+        async function offerHere() {
+          const el = document.createElement(
+            "scenario-browser-modal",
+          ) as ScenarioBrowserModal;
+          document.body.replaceChildren(el);
+          await el.updateComplete;
+          el.open();
+          for (let i = 0; i < 5; i++) {
+            await vi.advanceTimersByTimeAsync(10);
+            await el.updateComplete;
+          }
+          (el.querySelector("[data-scenario-id]") as HTMLElement).click();
+          for (let i = 0; i < 5; i++) {
+            await vi.advanceTimersByTimeAsync(10);
+            await el.updateComplete;
+          }
+          return el;
+        }
+
+        it("is the Deluxe offer and its store link, nothing more", async () => {
+          const el = await offerHere();
+          const offer = el.querySelector("[data-dlc-offer]")!;
+          const text = (selector: string) =>
+            offer
+              .querySelector(selector)
+              ?.textContent?.replace(/\s+/g, " ")
+              .trim();
+          expect(offer.querySelector("deluxe-offer")!.variant).toBe("card");
+          expect(text(".deluxe-offer__copy")).toBe("deluxe_offer.editor_body");
+          expect(
+            [...offer.querySelectorAll<HTMLElement>("[data-deluxe-bonus]")].map(
+              (b) => b.dataset.deluxeBonus,
+            ),
+          ).toEqual(["xp", "caps", "cosmetics"]);
+          // Joining a friend's lobby is free: under the offer, not in it.
+          expect(text("[data-lobby-free]")).toBe("scenario_browser.lobby_free");
+          expect(text("deluxe-offer [data-lobby-free]")).toBeUndefined();
+          // The one link: Deluxe's store page.
+          const links = offer.querySelectorAll("a");
+          expect(links).toHaveLength(1);
+          expect(links[0].getAttribute("href")).toBe(
+            offerUrl("scenario_offer"),
+          );
+          expect(links[0].target).toBe("_blank");
+          expect(links[0].textContent?.trim()).toBe("scenario_browser.get_dlc");
+          expect(el.querySelector("[data-dlc-bought]")).toBeNull();
+          expect(el.querySelector("[data-dlc-status]")).toBeNull();
+        });
+
+        it("makes no call and creates no timer, whatever the player does", async () => {
+          const el = await offerHere();
+          const link =
+            el.querySelector<HTMLAnchorElement>("[data-dlc-offer] a")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          document.dispatchEvent(new Event("visibilitychange"));
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(steam.refresh).not.toHaveBeenCalled();
+          expect(steam.broadcast).not.toHaveBeenCalled();
+          expect(fetch).not.toHaveBeenCalled();
+          expect(vi.getTimerCount()).toBe(0);
+          expect(el.querySelector("[data-dlc-status]")).toBeNull();
+        });
+      },
+    );
+
+    // The Android app must not send the player to another store: no offer,
+    // as in the header, only that joining a lobby is free.
+    it("offers nothing to buy in an Android-style shell", async () => {
+      (window as { openfrontDesktop?: unknown }).openfrontDesktop = {};
+      try {
         userMe.last = notEntitled;
-      });
-      afterEach(() => vi.unstubAllGlobals());
-
-      async function offerHere() {
-        const el = document.createElement(
-          "scenario-browser-modal",
-        ) as ScenarioBrowserModal;
-        document.body.replaceChildren(el);
-        await el.updateComplete;
-        el.open();
-        for (let i = 0; i < 5; i++) {
-          await vi.advanceTimersByTimeAsync(10);
-          await el.updateComplete;
-        }
-        (el.querySelector("[data-scenario-id]") as HTMLElement).click();
-        for (let i = 0; i < 5; i++) {
-          await vi.advanceTimersByTimeAsync(10);
-          await el.updateComplete;
-        }
-        return el;
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        expect(el.querySelector("[data-dlc-offer]")).toBeNull();
+        expect(el.querySelector("[data-lobby-free]")).not.toBeNull();
+        expect(el.querySelector('a[href*="steampowered"]')).toBeNull();
+      } finally {
+        delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
       }
-
-      it("is the Deluxe offer and its store link, nothing more", async () => {
-        const el = await offerHere();
-        const offer = el.querySelector("[data-dlc-offer]")!;
-        const text = (selector: string) =>
-          offer
-            .querySelector(selector)
-            ?.textContent?.replace(/\s+/g, " ")
-            .trim();
-        expect(offer.querySelector("deluxe-offer")!.variant).toBe("card");
-        expect(text(".deluxe-offer__copy")).toBe("deluxe_offer.editor_body");
-        expect(
-          [...offer.querySelectorAll<HTMLElement>("[data-deluxe-bonus]")].map(
-            (b) => b.dataset.deluxeBonus,
-          ),
-        ).toEqual(["xp", "caps", "cosmetics"]);
-        // Joining a friend's lobby is free: under the offer, not in it.
-        expect(text("[data-lobby-free]")).toBe("scenario_browser.lobby_free");
-        expect(text("deluxe-offer [data-lobby-free]")).toBeUndefined();
-        // The one link: Deluxe's store page.
-        const links = offer.querySelectorAll("a");
-        expect(links).toHaveLength(1);
-        expect(links[0].getAttribute("href")).toBe(offerUrl("scenario_offer"));
-        expect(links[0].target).toBe("_blank");
-        expect(links[0].textContent?.trim()).toBe("scenario_browser.get_dlc");
-        expect(el.querySelector("[data-dlc-bought]")).toBeNull();
-        expect(el.querySelector("[data-dlc-status]")).toBeNull();
-      });
-
-      it("makes no call and creates no timer, whatever the player does", async () => {
-        const el = await offerHere();
-        const link = el.querySelector<HTMLAnchorElement>("[data-dlc-offer] a")!;
-        link.addEventListener("click", (e) => e.preventDefault());
-        link.click();
-        window.dispatchEvent(new Event("focus"));
-        document.dispatchEvent(new Event("visibilitychange"));
-        await vi.advanceTimersByTimeAsync(60_000);
-        expect(steam.refresh).not.toHaveBeenCalled();
-        expect(steam.broadcast).not.toHaveBeenCalled();
-        expect(fetch).not.toHaveBeenCalled();
-        expect(vi.getTimerCount()).toBe(0);
-        expect(el.querySelector("[data-dlc-status]")).toBeNull();
-      });
     });
 
     describe("DLC purchase check", () => {
