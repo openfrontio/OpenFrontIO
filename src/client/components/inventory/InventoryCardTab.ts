@@ -539,8 +539,9 @@ export class InventoryCardTab extends LitElement {
         continue;
       }
       const resolved = this.resolve(type, item);
-      // A tracker that isn't sold is granted (Cases, linked to staff roles):
-      // only its owners see it, as there is nothing to buy.
+      // A tracker that isn't sold is granted (Cases and Players banned,
+      // linked to staff roles): only its owners see it, as there is nothing
+      // to buy.
       if (
         type === "cardTracker" &&
         resolved.relationship !== "owned" &&

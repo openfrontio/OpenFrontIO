@@ -63,7 +63,7 @@ import {
   queueListedLobby,
 } from "./LobbyQueuePayment";
 import { logger } from "./Logger";
-import { withoutStaffTrackers } from "./NameVisibility";
+import { cardForJoin } from "./NameVisibility";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
 import { resolveVerifiedJoin, staffRoleForJoin } from "./Privilege";
 
@@ -1123,11 +1123,9 @@ export async function startWorker() {
           clientMsg.platform,
           clientMsg.device,
           levelBadge,
-          // The Cases tracker goes wherever the tag goes: hidden when the
+          // The staff trackers go wherever the tag goes: hidden when the
           // player plays anonymised or has turned "Show staff tag" off.
-          anonymized || staffRole === null
-            ? withoutStaffTrackers(resolvedCard)
-            : resolvedCard,
+          cardForJoin(resolvedCard, { anonymized, staffRole }),
           scenarioEditor,
           anonymized,
           hideClanTagInTeams,
