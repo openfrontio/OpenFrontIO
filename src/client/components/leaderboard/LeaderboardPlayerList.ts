@@ -24,6 +24,7 @@ import { isRealAccount } from "../../ProgressionAccount";
 import {
   STAFF_TAG_SAVED_EVENT,
   type StaffTagSaved,
+  withLatestStaffTag,
 } from "../../StaffTagEvents";
 import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { translateText } from "../../Utils";
@@ -186,7 +187,7 @@ export class LeaderboardPlayerList extends LitElement {
     // later one, and each save Settings confirms.
     whileConnected(this, () => {
       const last = lastUserMeResponse();
-      if (last) this.followProfile(last.response);
+      if (last) this.followProfile(withLatestStaffTag(last.response));
       return all(
         on(document, "userMeResponse", (event: Event) =>
           this.followProfile(
@@ -206,17 +207,18 @@ export class LeaderboardPlayerList extends LitElement {
 
   // The signed-in player as their own rows need them: the real role and
   // whether it may show (not hidden by the switch, not banned).
-  private ownProfile: {
+  @state() private ownProfile: {
     publicId: string;
     role: StaffRole | null;
     show: boolean;
     banned: boolean;
   } | null = null;
 
-  // The signed-in player's publicId while their tag is hidden. Checked when
-  // rows are drawn, so a page that was loading when they hid it can't bring
-  // it back. It only ever hides: a tag the board leaves off stays off.
-  @state() private ownTagHiddenFor: string | null = null;
+  // Accounts that hid their tag while this list was open, until they show
+  // it again. Checked when rows are drawn, so a page that was loading, or
+  // the board's cached rows, can't bring the tag back, even after signing
+  // out. It only ever hides: a tag the board leaves off stays off.
+  @state() private tagHiddenFor: ReadonlySet<string> = new Set();
 
   private followProfile(me: UserMeResponse | false): void {
     this.ownProfile =
@@ -233,14 +235,13 @@ export class LeaderboardPlayerList extends LitElement {
 
   private applyOwnStaffTag(): void {
     const own = this.ownProfile;
-    if (own === null) {
-      // Signed out: later rows come from the board as it is. Rows already
-      // here keep what they were drawn with (a hidden tag stays hidden).
-      this.ownTagHiddenFor = null;
-      return;
-    }
+    // Signed out: an account that hid its tag stays hidden here.
+    if (own === null) return;
     const shown = own.show && !own.banned ? own.role : null;
-    this.ownTagHiddenFor = shown === null ? own.publicId : null;
+    const hidden = new Set(this.tagHiddenFor);
+    if (shown === null) hidden.add(own.publicId);
+    else hidden.delete(own.publicId);
+    this.tagHiddenFor = hidden;
     // Rows taken from the board: hiding clears their tag, so it can't come
     // back once the mask lifts; showing waits for the board. Rows built from
     // your own profile take the shown tag either way.
@@ -277,6 +278,8 @@ export class LeaderboardPlayerList extends LitElement {
     if (this.ffaCalibration?.publicId === own.publicId) {
       this.ffaCalibration = { ...this.ffaCalibration, staffRole: shown };
     }
+    // ffaOwnRow is a plain field; the FFA board can draw from it directly.
+    this.requestUpdate();
   }
 
   // The staff tag to draw for a row of `publicId`.
@@ -284,7 +287,7 @@ export class LeaderboardPlayerList extends LitElement {
     publicId: string,
     staffRole: StaffRole | null | undefined,
   ): StaffRole | null {
-    if (publicId === this.ownTagHiddenFor) return null;
+    if (this.tagHiddenFor.has(publicId)) return null;
     return staffRole ?? null;
   }
 

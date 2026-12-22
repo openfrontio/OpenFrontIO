@@ -54,6 +54,10 @@ const tagOf = (id: string) =>
 describe("leaderboard staff tags", () => {
   beforeEach(async () => {
     document.body.innerHTML = "";
+    // Each test starts signed out: the last profile is module state.
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", { detail: false }),
+    );
     vi.mocked(fetchPlayerLeaderboard).mockResolvedValue({
       "1v1": [
         row(1, "me", "mod"),
@@ -191,6 +195,45 @@ describe("leaderboard staff tags", () => {
     document.dispatchEvent(
       new CustomEvent("userMeResponse", { detail: false }),
     );
+    await settle();
+    expect(tagOf("me")).toBeNull();
+  });
+
+  it("keeps the tag off rows loaded while it was hidden, even after signing out", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: false },
+        },
+      }),
+    );
+    // The board's cached rows still carry the tag.
+    await list.loadPlayerLeaderboard(true);
+    await settle();
+    expect(tagOf("me")).toBeNull();
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", { detail: false }),
+    );
+    await settle();
+    expect(tagOf("me")).toBeNull();
+  });
+
+  it("knows a save confirmed before it connected, when the re-read failed", async () => {
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: { publicId: "me", staffRole: "mod", showStaffTag: true },
+        },
+      }),
+    );
+    announceStaffTagSaved({ publicId: "me", showStaffTag: false });
+    list.remove();
+    list = document.createElement(
+      "leaderboard-player-list",
+    ) as LeaderboardPlayerList;
+    list.rankedType = RankedType.OneVOne as LeaderboardPlayerList["rankedType"];
+    document.body.appendChild(list);
+    await list.loadPlayerLeaderboard(true);
     await settle();
     expect(tagOf("me")).toBeNull();
   });

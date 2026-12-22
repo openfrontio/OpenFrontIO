@@ -172,6 +172,17 @@ describe("settings: Show staff tag", () => {
     expect(toggle(el)?.checked).toBe(false);
   });
 
+  it("opens on a save confirmed after the last profile broadcast", async () => {
+    // Saved in the other instance; its profile re-read failed.
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    announceStaffTagSaved({ publicId: "pub", showStaffTag: false });
+    expect(toggle(await mount())?.checked).toBe(false);
+    document.body.innerHTML = "";
+    // A later profile broadcast is newer and wins.
+    broadcast({ staffRole: "mod", showStaffTag: true });
+    expect(toggle(await mount())?.checked).toBe(true);
+  });
+
   it("a failed save doesn't undo a newer save confirmed meanwhile", async () => {
     broadcast({ staffRole: "mod", showStaffTag: true });
     const el = await mount();

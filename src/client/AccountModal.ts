@@ -14,8 +14,8 @@ import {
 import { shownStaffRole } from "@openfront/shared/StaffTag";
 import { html, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { ClientEnv } from "src/client/ClientEnv";
 import "./components/card/PlayerCard";
+import { ClientEnv } from "src/client/ClientEnv";
 import {
   hasLinkedIdentity,
   responseHasLinkedIdentity,
@@ -47,26 +47,26 @@ import { EDIT_CARD_HASH } from "./components/card/CardLinks";
 import { buildPlayerCardView } from "./components/card/PlayerCardModel";
 import { xpBarTemplate } from "./components/card/ProfileIdentity";
 import type { CreatorChangedDetail } from "./components/CreatorCodePanel";
-import { ffaSummaryFromMe } from "./components/ffaRating/FfaRatingSummary";
 import "./components/baseComponents/stats/DiscordUserHeader";
 import "./components/baseComponents/stats/PlayerGameHistoryView";
-import type { PrestigeFlow } from "./components/PrestigeFlow";
+import { ffaSummaryFromMe } from "./components/ffaRating/FfaRatingSummary";
 import "./components/baseComponents/stats/PlayerStatsTable";
 import "./components/baseComponents/stats/PlayerStatsTree";
 import "./components/baseComponents/stats/SteamUserHeader";
-import type { RewardsChangedDetail } from "./components/RewardsPanel";
+import type { PrestigeFlow } from "./components/PrestigeFlow";
 import "./components/CopyButton";
 import "./components/CreatorCodePanel";
-import { renderSeasonResults } from "./components/SeasonResults";
+import type { RewardsChangedDetail } from "./components/RewardsPanel";
 import "./components/CurrencyDisplay";
 import "./components/Difficulties";
-import { appleButton, appleGlyph } from "./components/ui/AppleButton";
+import { renderSeasonResults } from "./components/SeasonResults";
 import "./components/FriendsList";
-import { googleLinkButton } from "./components/ui/GoogleLinkButton";
+import { appleButton, appleGlyph } from "./components/ui/AppleButton";
 import "./components/ProfileCard";
-import { modalHeader } from "./components/ui/ModalHeader";
+import { googleLinkButton } from "./components/ui/GoogleLinkButton";
 import "./components/ProfileProgression";
 import "./components/RewardsPanel";
+import { modalHeader } from "./components/ui/ModalHeader";
 import { steamGlyph, steamLinkButton } from "./components/ui/SteamLinkButton";
 import { xpProgressText } from "./components/XpBar";
 import { fetchCosmetics } from "./Cosmetics";
@@ -74,8 +74,8 @@ import { desktopLinkGate, isSteamShell } from "./DesktopShell";
 import { gamePortal, type PortalUser } from "./GamePortal";
 import { showInGameAlert } from "./InGameModal";
 import { consumeLinkResult } from "./LinkResult";
-import { consumeLoginResult, LoginResult } from "./LoginResult";
 import "./GameStatsModal";
+import { consumeLoginResult, LoginResult } from "./LoginResult";
 import {
   forgetLoginTrigger,
   trackEmailLoginFail,
@@ -84,8 +84,8 @@ import {
 } from "./LoginTracking";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
-import { levelFraction } from "./Progression";
 import "./PlayerProfileModal";
+import { levelFraction } from "./Progression";
 import { trackProgressionView } from "./ProgressionTracking";
 import {
   PROVISIONAL_PROGRESS_CHANGED,

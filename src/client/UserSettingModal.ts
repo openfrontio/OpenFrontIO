@@ -60,6 +60,7 @@ import {
   STAFF_TAG_SAVED_EVENT,
   type StaffTagSaved,
   staffTagConfirmations,
+  withLatestStaffTag,
 } from "./StaffTagEvents";
 import { canHandOffToSteam } from "./SteamHandoff";
 import type { UIState } from "./UIState";
@@ -236,7 +237,9 @@ export class UserSettingModal extends BaseModal {
   connectedCallback() {
     super.connectedCallback();
     // Settings loads after Main's first userMeResponse broadcast.
-    this.readStaffTag(lastUserMeResponse()?.response ?? false);
+    this.readStaffTag(
+      withLatestStaffTag(lastUserMeResponse()?.response ?? false),
+    );
     // Only the inline page instance owns the #modal=settings URL state. The
     // in-game instance must not touch the hash: Main's popstate handler treats
     // a hash change during a match as a request to leave the game.
