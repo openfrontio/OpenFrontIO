@@ -19,11 +19,17 @@ const buyable = { state: "buyable" } as unknown as StarterPackView;
 let show = vi.fn();
 
 function deps(over: Partial<Deps> = {}): Deps {
+  const userMe = over.userMe ?? (() => false as const);
   return {
     now: () => 1_800_000_000_000,
     gamesPlayed: () => 3,
     cosmetics: async () => catalogue,
-    userMe: () => false,
+    userMe,
+    // The session is the profile's own unless a test says otherwise.
+    sessionPublicId: () => {
+      const me = userMe();
+      return me === false ? null : (me.player.publicId ?? null);
+    },
     promotionsHidden: () => false,
     inIframe: () => false,
     onGamePortal: () => false,
@@ -305,6 +311,27 @@ describe("maybeOfferStarterPack", () => {
       expect(d.expose).not.toHaveBeenCalled();
     });
 
+    test.each(["treatment", "control"])(
+      "%s: a token refreshed into another account during the load counts and shows nothing",
+      async (arm) => {
+        // Signed in as bob in another tab: no userMeResponse here, same arm.
+        let session = "alice";
+        const d = deps({
+          arm: async () => arm,
+          userMe: () => alice,
+          sessionPublicId: () => session,
+          prepare: async () => {
+            session = "bob";
+            return show;
+          },
+        });
+        expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
+        expect(show).not.toHaveBeenCalled();
+        expect(d.expose).not.toHaveBeenCalled();
+        expect(localStorage.getItem(STARTER_OFFER_KEY)).toBeNull();
+      },
+    );
+
     describe("after a show on an earlier page", () => {
       beforeEach(async () => {
         const d = deps({ userMe: () => alice });
@@ -320,6 +347,26 @@ describe("maybeOfferStarterPack", () => {
         expect(await maybeOfferStarterPack("home", {}, d)).toBe(false);
         expect(d.expose).toHaveBeenCalledTimes(1);
         expect(show).not.toHaveBeenCalled();
+      });
+
+      test("a session that is now another account isn't counted for it", async () => {
+        const d = deps({ userMe: () => alice, sessionPublicId: () => "bob" });
+        await maybeOfferStarterPack("home", {}, d);
+        expect(d.expose).not.toHaveBeenCalled();
+      });
+
+      test("nor is one that changes account while the arm loads", async () => {
+        let session = "alice";
+        const d = deps({
+          userMe: () => alice,
+          sessionPublicId: () => session,
+          arm: async () => {
+            session = "bob";
+            return "treatment";
+          },
+        });
+        await maybeOfferStarterPack("home", {}, d);
+        expect(d.expose).not.toHaveBeenCalled();
       });
 
       test.each([

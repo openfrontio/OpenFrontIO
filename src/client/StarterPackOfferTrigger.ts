@@ -1,5 +1,6 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
+import { currentPublicId } from "./Auth";
 import type { StarterOfferSource } from "./components/StarterPackOfferModal";
 import { fetchCosmetics } from "./Cosmetics";
 import { loadExperiments, recordExposure, uiAssignment } from "./Experiments";
@@ -38,6 +39,12 @@ export interface OfferDeps {
   gamesPlayed: () => number;
   cosmetics: () => Promise<Cosmetics | null>;
   userMe: () => UserMeResponse | false;
+  /**
+   * The public id the session's token belongs to, which the arm and the
+   * exposure go by. It can move ahead of userMe: a token refresh picks up a
+   * sign-in from another tab without a broadcast.
+   */
+  sessionPublicId: () => string | null;
   promotionsHidden: () => boolean;
   inIframe: () => boolean;
   onGamePortal: () => boolean;
@@ -73,10 +80,11 @@ function publicId(userMe: UserMeResponse | false): string | null {
  */
 async function recountEarlierShow(deps: OfferDeps): Promise<void> {
   const { shownTo } = readOfferMemory();
-  if (shownTo === null || shownTo !== publicId(deps.userMe())) return;
+  if (shownTo === null || shownTo !== deps.sessionPublicId()) return;
+  // Loading the arm may refresh the token, so the session is read again.
   const arm = await deps.arm();
   if (arm === null || arm === "control") return;
-  if (shownTo === publicId(deps.userMe())) deps.expose();
+  if (shownTo === deps.sessionPublicId()) deps.expose();
 }
 
 export function resetOfferAttemptForTest(): void {
@@ -90,8 +98,9 @@ export function resetOfferAttemptForTest(): void {
  *
  * Everything slow (the catalogue, the pop-out's code) happens first. Then the
  * moment and the player are checked once more (a sign-out ends the attempt in
- * either arm), and the pop-out is shown and recorded in one synchronous step, so it can't land after the player has moved on, and a
- * show is recorded only when the player saw it.
+ * either arm), and the pop-out is shown and recorded in one synchronous step,
+ * so it can't land after the player has moved on, and a show is recorded only
+ * when the player saw it.
  *
  * The control arm goes through the same steps, the load included, and is
  * counted at the moment the offer would have opened: otherwise the two arms
@@ -136,14 +145,16 @@ export async function maybeOfferStarterPack(
     if (arm === null) return false;
     const show = await deps.prepare();
     const sameArm = (await deps.arm()) === arm;
-    const samePlayer = publicId(deps.userMe()) === publicId(userMe);
+    const player = publicId(userMe);
+    const samePlayer =
+      publicId(deps.userMe()) === player && deps.sessionPublicId() === player;
     if (!sameArm || !samePlayer || !deps.stillWanted()) return false;
     if (arm === "control") {
       deps.expose();
       return false;
     }
     show(view, cosmetics, userMe, SOURCE[trigger]);
-    recordOfferShown(trigger, deps.now(), publicId(userMe));
+    recordOfferShown(trigger, deps.now(), player);
     deps.expose();
     return true;
   } catch (error) {
@@ -161,6 +172,7 @@ export function starterOfferDeps(): OfferDeps {
     gamesPlayed: getGamesPlayed,
     cosmetics: fetchCosmetics,
     userMe: () => lastUserMeResponse()?.response ?? false,
+    sessionPublicId: currentPublicId,
     promotionsHidden: () => promotionsHidden(settings),
     inIframe: isInIframe,
     onGamePortal: () => gamePortal.isOnGamePortal(),
