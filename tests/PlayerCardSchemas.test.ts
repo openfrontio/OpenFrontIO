@@ -77,8 +77,12 @@ describe("PlayerCard wire schema", () => {
       "ffa_peak_rating",
       "peak_elo_1v1",
       "peak_elo_2v2",
+      "cases_reviewed",
+      "players_banned",
     ]);
     expect(FREE_TRACKER_STATS).toEqual(["wins", "games_played", "win_rate"]);
+    expect(isFreeTrackerStat("cases_reviewed")).toBe(false);
+    expect(isFreeTrackerStat("players_banned")).toBe(false);
     expect(isFreeTrackerStat("win_rate")).toBe(true);
     expect(isFreeTrackerStat("best_elo")).toBe(false);
     expect(isFreeTrackerStat("peak_elo_1v1")).toBe(false);

@@ -1419,7 +1419,6 @@
     "rank_top_250": "Top 250",
     "rating": "Rating",
     "result": "Result",
-    "season": "Season {n}",
     "season_dates": "{start} – {end}",
     "season_days_left": "{days, plural, one {# day left} other {# days left}}",
     "season_ends_midnight_utc": "Ends at midnight UTC",
@@ -2085,7 +2084,7 @@
     "watch": "Watch {name}"
   },
   "kick_reason": {
-    "admin": "Kicked by an admin",
+    "admin": "Kicked by a moderator",
     "duplicate_session": "Kicked from game (you may have been playing on another tab)",
     "host_left": "The host has left the lobby.",
     "lobby_creator": "Kicked by lobby creator",
@@ -2164,10 +2163,10 @@
     "loss_score_tooltip": "Weighted losses based on clan participation and match difficulty",
     "no_data_yet": "No Data Yet",
     "no_stats": "No stats available",
-    "past_season": "Season {n} results",
     "past_season_error": "Couldn't load that season's results.",
     "past_season_none": "No results for that season yet.",
-    "past_season_title": "Season {n} final standings",
+    "past_season_results": "{season} results",
+    "past_season_standings": "{season} final standings",
     "player": "Player",
     "rank": "Rank",
     "ranked_2v2_tab": "2v2 Ranked",
@@ -2357,6 +2356,7 @@
     "middleeast": "Middle East",
     "milkyway": "Milky Way",
     "mississippiriver": "Mississippi River",
+    "mississippiriverdelta": "Mississippi River Delta",
     "montreal": "Montreal",
     "morethanluck": "More Than Luck",
     "newyorkcity": "New York City",
@@ -2520,6 +2520,7 @@
     "middleeast": "Fight against 20th century Emirates and Empires in the Middle East. The map covers Arabia, the Levant, the Nile, Anatolia, Iran/Persia and neighbouring regions. Deserts dominate the interior, while the Mediterranean, Red Sea, Persian Gulf and Caspian Sea surround the region. Players who control Mesopotamia have the highest chance of winning.",
     "milkyway": "Our Milky Way. Instead of land and oceans, you get dense star clusters floating in a mostly empty void. Our home galaxy is called the Milky Way, for its appearance as a faint, milky-white band of light stretching across the night sky, which ancient observers compared to spilled or flowing milk. It's a spiral galaxy with a disk of 100-400 billion stars spanning more than 100,000 light-years. The supermassive black hole at the galaxy's center, Sagittarius A*, has a mass about 4 million times that of the Sun.",
     "mississippiriver": "An extreme vertical and long map. It follows the river around Memphis and the lower Mississippi towns. Made as a 'sequel' to the Amazon River map, you must boat down/up the river in order to expand.",
+    "mississippiriverdelta": "Home to a blend of several different cultures and world-famous food, the Mississippi River Delta area is one of the most unique places in the United States. Where the country's most important river meets the Gulf of Mexico, there are plenty of canals, rivers and marshes to trade in and control.",
     "morethanluck": "A clover with randomized nations based on the most common leaked pin-codes. Even so, the winner is almost always based on More Than Luck.",
     "newzealand": "New Zealand is a country in the southwest Pacific, comprising 2 main islands. The nations of this map are indigenous Māori tribes, who settled New Zealand in canoe voyages between 1320 and 1350, long before explorer James Cook stepped foot in 1769.",
     "niledelta": "The delta that gave every delta its name: Greek writers saw the letter Δ in its shape. In ancient times the Nile reached the sea through seven branches; today only two remain, Rosetta and Damietta. Nations sit at real cities, from Alexandria to Memphis, the first capital of united Egypt.",
@@ -2750,12 +2751,14 @@
     "territory": "Territory",
     "the_card": "Player card",
     "tracker_best_elo": "Best Elo",
+    "tracker_cases_reviewed": "Cases",
     "tracker_conquests": "Conquests",
     "tracker_ffa_peak_rating": "FFA peak",
     "tracker_games_played": "Games",
     "tracker_nukes_launched": "Nukes",
     "tracker_peak_elo_1v1": "1v1 peak",
     "tracker_peak_elo_2v2": "2v2 peak",
+    "tracker_players_banned": "Players banned",
     "tracker_win_rate": "Win %",
     "tracker_wins": "Wins",
     "winner": "Winner"
@@ -2779,6 +2782,7 @@
     "gold": "Gold",
     "kick": "Kick player",
     "kick_confirm": "Kick {name}?\n\nThey won't be able to rejoin this game.",
+    "kick_refused": "You can't kick an admin.",
     "kicked": "Already kicked",
     "look_saved": "Saved",
     "look_saved_hint": "{name}'s look is saved for after the game. Click to remove it",
@@ -2938,6 +2942,17 @@
     "title": "Enter Prestige {rank}",
     "unlocks": "Unlocks"
   },
+  "prestige_reason": {
+    "failed": "Couldn't send your answer. Try again.",
+    "later": "I'll do it later",
+    "other": "Something else",
+    "reset": "I don't want to go back to level 1",
+    "rewards": "The rewards aren't worth it",
+    "signed_out": "You're signed out. Sign in again to send your answer.",
+    "thanks": "Thanks for telling us.",
+    "title": "You can prestige now. What's stopping you?",
+    "unclear": "I don't know what it does"
+  },
   "private_lobby": {
     "clan_team_full": "Your clan team is full. You will join automatically if a slot opens.",
     "clan_team_promoted": "A spot opened up — you are now playing!",
@@ -2974,8 +2989,8 @@
     "ladder_ffa": "FFA",
     "lifetime_xp": "Lifetime XP",
     "past_seasons": "Past seasons",
-    "season_result": "S{season} {ladder}: #{rank}, {rating}",
-    "season_result_rank": "S{season} {ladder}: #{rank}"
+    "season_line": "{season} {ladder}: #{rank}, {rating}",
+    "season_line_rank": "{season} {ladder}: #{rank}"
   },
   "progression": {
     "awaiting_end": "XP is awarded when the game ends.",
@@ -3152,8 +3167,7 @@
     "casual_open_until": "Open until {time}",
     "casual_opens_in": "Opens in {time}",
     "casual_title": "Casual (unrated, peak hours)",
-    "season_days_left": "Season {n}: {days} days left",
-    "season_running": "Season {n}",
+    "season_time_left": "{season}: {days} days left",
     "time_utc": "{time} UTC",
     "wait_hours_minutes": "{h}h {m}m",
     "wait_minutes": "{m}m"
@@ -3457,6 +3471,7 @@
     "new_nation_name": "Nation {n}",
     "new_scenario": "New scenario",
     "no_flag": "No flag",
+    "no_flags_found": "No flags match your search.",
     "no_land": "No land",
     "no_nation": "None",
     "no_spawn": "No spawn",
@@ -3503,6 +3518,7 @@
     "save_name": "Save",
     "saved": "Saved",
     "saving": "Saving…",
+    "search_flags": "Search flags…",
     "select_circle": "Circle",
     "select_copy": "Copy",
     "select_drag": "When you drag it",
@@ -3594,6 +3610,12 @@
     "workshop_browse": "Browse Workshop",
     "workshop_empty": "No subscribed Workshop scenarios to show."
   },
+  "season_names": {
+    "beta": "Beta season",
+    "beta_short": "Beta",
+    "season": "Season {n}",
+    "season_short": "S{n}"
+  },
   "select_lang": {
     "title": "Select Language",
     "translated": "{percent}% translated"
@@ -3619,6 +3641,19 @@
   },
   "spawn_timer": {
     "team_percent_tooltip": "{team}: {percent}"
+  },
+  "staff_tag": {
+    "admin": "CM",
+    "jr_mod": "JR MOD",
+    "lead_mod": "LEAD MOD",
+    "mod": "MOD",
+    "of_team": "OF TEAM"
+  },
+  "starter_offer": {
+    "buy": "Get it for {price}",
+    "close": "Close",
+    "not_now": "Not now",
+    "title": "A one-time offer for new commanders"
   },
   "steam_awards": {
     "cta": "Nominate",
@@ -3794,6 +3829,7 @@
     "get_plutonium": "Get Plutonium",
     "insufficient_currency_body": "You need {amount, number} more {currency} to buy {item}.",
     "insufficient_currency_title": "Insufficient {currency}",
+    "ios_unavailable": "Purchases aren't available on iOS yet.",
     "last_chance": "Last chance",
     "last_chance_empty": "Nothing left here. Check back later.",
     "last_chance_intro": "These items leave the store when the timer runs out.",
@@ -3881,6 +3917,9 @@
     "season_intro": "Season items. They leave the store when the season ends.",
     "season_leaves_at": "Leaves the store {date}",
     "season_over": "This season has ended. Its items have left the store.",
+    "season_row_christmas": "Christmas",
+    "season_row_halloween": "Halloween",
+    "season_row_valentines": "Valentine's Day",
     "season_tab": "Season",
     "season_updating": "Updating the store…",
     "see_all": "See all",
@@ -4278,6 +4317,9 @@
     "retaliate_attack_desc": "Send a retaliation attack to blunt/negate the force of the most recent active attacker. Only available when you are being attacked.",
     "select_all_warships": "Select All Warships",
     "select_all_warships_desc": "Select all of your warships on the map.",
+    "show_staff_tag_desc": "Show your staff tag in place of your clan tag.",
+    "show_staff_tag_failed": "Couldn't change your staff tag. Try again.",
+    "show_staff_tag_label": "Show staff tag",
     "snap_build_preview_desc": "Move the build preview to the tile the structure will actually be built on.",
     "snap_build_preview_label": "Snap Build Preview",
     "special_effects_desc": "Toggle special effects. Deactivate to improve performances",
@@ -4318,6 +4360,7 @@
     "clan_custom": "Other tag",
     "clan_label": "Clan tag",
     "clan_none_joined": "You haven't joined a clan yet.",
+    "clan_staff_tag": "Staff tag",
     "clan_your_clans": "Your clans",
     "enter_username": "Enter your username",
     "invalid_chars": "Username can only contain letters, numbers, spaces, underscores, hyphens, and periods.",

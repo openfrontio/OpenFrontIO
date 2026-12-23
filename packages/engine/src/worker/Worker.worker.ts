@@ -47,17 +47,23 @@ let drainScheduled = false;
 let draining = false;
 let drainRequested = false;
 
+// Yields through a message instead of setTimeout(0): browsers hold nested
+// timeouts back for 4 ms, which adds up to seconds during catch-up. Messages
+// from the page still get their turn in between.
+const drainChannel = new MessageChannel();
+drainChannel.port1.onmessage = () => {
+  void drain().catch((e) => {
+    console.error("Worker drain failed:", e);
+  });
+};
+
 function scheduleDrain(): void {
   drainRequested = true;
   if (drainScheduled || draining) {
     return;
   }
   drainScheduled = true;
-  setTimeout(() => {
-    void drain().catch((e) => {
-      console.error("Worker drain failed:", e);
-    });
-  }, 0);
+  drainChannel.port2.postMessage(null);
 }
 
 async function drain(): Promise<void> {

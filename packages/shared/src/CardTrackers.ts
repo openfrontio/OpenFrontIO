@@ -17,6 +17,12 @@ export const TRACKER_STATS = [
   // One ladder alone, every season counted; best_elo is the higher of the two.
   "peak_elo_1v1",
   "peak_elo_2v2",
+  // Moderation cases a Mod or Lead Mod has reviewed. The API decides what
+  // counts; the card shows its number.
+  "cases_reviewed",
+  // Players a Lead Mod or Admin has banned. The API decides what counts; the
+  // card shows its number.
+  "players_banned",
 ] as const;
 
 export const TrackerStatSchema = z.enum(TRACKER_STATS);

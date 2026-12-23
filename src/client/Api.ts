@@ -62,6 +62,7 @@ import {
   TribeStatsResponseSchema,
   UserMeResponse,
   UserMeResponseSchema,
+  StaffTagResponseSchema,
   VisibilityResponseSchema,
 } from "@openfront/shared/ApiSchemas";
 import {
@@ -546,6 +547,74 @@ async function putVisibility(
     return { ok: true, hidden: parsed.data.hidden };
   } catch (e) {
     console.error(`PUT ${setting}: request failed`, e);
+    return { ok: false, code: "failed" };
+  }
+}
+
+export type SetStaffTagResult =
+  | { ok: true; showStaffTag: boolean }
+  | { ok: false; code: "logged_out" }
+  // The account changed before the request went out (stillWanted false).
+  | { ok: false; code: "cancelled" }
+  // Not saved, or not known to be. `refused`: the API answered 4xx, so it
+  // certainly wasn't stored. Without it (a timeout, a network error, a 5xx
+  // or an unreadable answer) it may have been.
+  | { ok: false; code: "failed"; refused?: true };
+
+// How long a staff tag save may take before it counts as failed.
+export const STAFF_TAG_SAVE_TIMEOUT_MS = 10_000;
+
+// PUT /users/@me/staff_tag { show }: "Show staff tag", staff only (403 for
+// anyone else). Idempotent: the body is the desired state. Invalidates the
+// cached /users/@me on success; the game server reads the new value at the
+// next join.
+//
+// `stillWanted` is asked once the bearer token is in hand, just before the
+// PUT, and again on a 401, as saveCardLoadout does: reading the token can
+// wait on a refresh, and a sign-out or another account's sign-in meanwhile
+// must neither get this choice nor be signed out by this request's 401.
+export async function setStaffTagVisibility(
+  show: boolean,
+  stillWanted: () => boolean = () => true,
+): Promise<SetStaffTagResult> {
+  try {
+    const authorization = await getAuthHeader();
+    if (!stillWanted()) return { ok: false, code: "cancelled" };
+    const response = await fetch(`${getApiBase()}/users/@me/staff_tag`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: authorization,
+      },
+      body: JSON.stringify({ show }),
+      // A save that never answers would hold up every later one (they run
+      // one at a time, StaffTagSave.ts): give up and count it as failed.
+      signal: AbortSignal.timeout(STAFF_TAG_SAVE_TIMEOUT_MS),
+    });
+    if (response.status === 401) {
+      if (!stillWanted()) return { ok: false, code: "cancelled" };
+      await logOut();
+      return { ok: false, code: "logged_out" };
+    }
+    if (!response.ok) {
+      console.error(
+        "PUT staff_tag: request failed",
+        response.status,
+        response.statusText,
+      );
+      return response.status >= 400 && response.status < 500
+        ? { ok: false, code: "failed", refused: true }
+        : { ok: false, code: "failed" };
+    }
+    const parsed = StaffTagResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      console.error("PUT staff_tag: Zod validation failed", parsed.error);
+      return { ok: false, code: "failed" };
+    }
+    invalidateUserMe();
+    return { ok: true, showStaffTag: parsed.data.showStaffTag };
+  } catch (e) {
+    console.error("PUT staff_tag: request failed", e);
     return { ok: false, code: "failed" };
   }
 }
@@ -2725,12 +2794,21 @@ export async function openSubscriptionPortal(): Promise<string | false> {
 // publicly listed lobby. False on any failure: callers use this to hide
 // host powers that the server blocks in listed games anyway, so the safe
 // default is to change nothing.
+//
+// The play token proves the caller is in the game: the server answers
+// only the site Worker and people in the game.
 export async function fetchLobbyListed(gameID: string): Promise<boolean> {
   try {
     await ensureServerList();
+    const token = await getPlayToken();
     const res = await fetch(
       `${ClientEnv.gameHttpBase(gameID)}/${ClientEnv.gameWorkerPath(gameID)}/api/game/${gameID}`,
-      { headers: { Accept: "application/json" } },
+      {
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      },
     );
     if (!res.ok) return false;
     const json = await res.json();

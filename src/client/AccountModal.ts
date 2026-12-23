@@ -11,6 +11,7 @@ import {
   effectiveCardBackground,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
+import { shownStaffRole } from "@openfront/shared/StaffTag";
 import { html, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import "./components/card/PlayerCard";
@@ -79,11 +80,18 @@ import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
 import "./PlayerProfileModal";
 import { levelFraction } from "./Progression";
+import { trackProgressionView } from "./ProgressionTracking";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
   scoredGames,
 } from "./ProvisionalProgress";
+import {
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+  staffTagConfirmations,
+  withSaveSince,
+} from "./StaffTagEvents";
 import { steamSDK } from "./SteamSDK";
 import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
@@ -141,6 +149,12 @@ export class AccountModal extends BaseModal {
   private progressionFor: string | null = null;
   // Bumped on every read and drop, so a superseded read is ignored.
   private progressionLoad = 0;
+  // The Progression tab's progression_view went out: once each time the tab
+  // shows (an opening, or the tab picked again), when its progress is in.
+  private progressionViewSent = false;
+  // This opening's link named the Progression tab: its first view is the
+  // link's.
+  private progressionFromLink = false;
   // The tab a link or caller asked for. BaseModal picks it when the tab is
   // listed at open, but the tabs wait for the account: a modal loaded after
   // the page's /users/@me broadcast doesn't know the player yet, and an
@@ -178,6 +192,18 @@ export class AccountModal extends BaseModal {
     document.addEventListener(PROVISIONAL_PROGRESS_CHANGED, (event) => {
       if (scoredGames(event).length > 0) this.rereadProgression();
       this.requestUpdate();
+    });
+
+    // "Show staff tag" saved in Settings: the card shows the choice now,
+    // keeping the rest of this profile as it is.
+    document.addEventListener(STAFF_TAG_SAVED_EVENT, (event: Event) => {
+      const saved = (event as CustomEvent<StaffTagSaved>).detail;
+      const me = this.userMeResponse;
+      if (me?.player?.publicId !== saved.publicId) return;
+      this.userMeResponse = {
+        ...me,
+        player: { ...me.player, showStaffTag: saved.showStaffTag },
+      };
     });
 
     document.addEventListener("userMeResponse", (event: Event) => {
@@ -494,6 +520,7 @@ export class AccountModal extends BaseModal {
       {
         username: player.username ?? player.publicId ?? "",
         clanTag: this.displayClanTag,
+        staff: shownStaffRole(player) ?? undefined,
         badge: progress
           ? {
               level: progress.level,
@@ -717,6 +744,35 @@ export class AccountModal extends BaseModal {
   protected updated(changed: PropertyValues<this>): void {
     super.updated(changed);
     this.ensureProgression();
+    this.trackProgressionTab();
+  }
+
+  protected onTabEnter(key: string): void {
+    if (key === "progression") {
+      this.progressionViewSent = false;
+    } else if (this.requestedTab === null) {
+      // Left before the linked tab's progress came: a later pick is the
+      // player's own. Not while the opening still waits on the account.
+      this.progressionFromLink = false;
+    }
+  }
+
+  // Sends the Progression tab's view once its progress shows, with the level
+  // shown (counting any XP still waiting to be scored).
+  private trackProgressionTab(): void {
+    if (this.progressionViewSent || this.activeTab !== "progression") return;
+    if (!this.isOpen() || this.isLoadingUser || !this.isLinkedAccount()) return;
+    const publicId = this.userMeResponse?.player?.publicId;
+    if (!publicId || !this.hasProgress() || this.progression === null) return;
+    this.progressionViewSent = true;
+    const { progress } = provisionalProgress(publicId, this.progression);
+    trackProgressionView({
+      source: this.progressionFromLink ? "link" : "account",
+      own: true,
+      level: progress.level,
+      prestige: progress.prestige,
+    });
+    this.progressionFromLink = false;
   }
 
   // Reads the Progression tab's progress once it shows: once per opening
@@ -871,6 +927,7 @@ export class AccountModal extends BaseModal {
       .variant=${variant}
       .username=${player.username ?? player.publicId}
       .clanTag=${this.displayClanTag}
+      .staffRole=${shownStaffRole(player)}
       .progress=${view.progress}
       .provisional=${view.provisional}
       .ffaRating=${ffaRating}
@@ -955,8 +1012,11 @@ export class AccountModal extends BaseModal {
   // than broadcasting a signed-out state.
   private async refreshUserMe(): Promise<UserMeResponse | false> {
     invalidateUserMe();
-    const fresh = await getUserMe();
-    if (fresh === false) return false;
+    const before = staffTagConfirmations();
+    const read = await getUserMe();
+    if (read === false) return false;
+    // A "Show staff tag" save confirmed while this read was out is newer.
+    const fresh = withSaveSince(read, before) as UserMeResponse;
     document.dispatchEvent(
       new CustomEvent("userMeResponse", {
         detail: fresh,
@@ -1203,6 +1263,9 @@ export class AccountModal extends BaseModal {
     const tab = this.requestedTab;
     this.requestedTab = null;
     if (tab !== null && this.isOpen()) this.setActiveTab(tab);
+    // A link to a Progression tab this account doesn't have: a later pick of
+    // the tab is the player's own.
+    if (this.activeTab !== "progression") this.progressionFromLink = false;
     if (this.restoreGamesScrollAfterOpen) {
       this.restoreGamesScrollAfterOpen = false;
       void this.restoreGamesScroll();
@@ -1513,6 +1576,7 @@ export class AccountModal extends BaseModal {
     const generation = userMeGeneration();
     // The session's subject when this read starts: the account it's for.
     const sub = currentSessionSub();
+    const savesBefore = staffTagConfirmations();
     const fresh = await fetchUserMeUncached();
     if (fresh === false) return;
     const { publicId, progress } = fresh.player;
@@ -1534,7 +1598,7 @@ export class AccountModal extends BaseModal {
     // failure: this one replaces it here and in the header, as a normal load
     // would. getUserMe's shared copy is left alone. A newer broadcast owns
     // the rest of the page: then it's adopted here only.
-    this.adoptUserMe(fresh, generation === userMeGeneration());
+    this.adoptUserMe(fresh, generation === userMeGeneration(), savesBefore);
     if (!progress?.canPrestige) return;
     if (publicId && provisionalProgress(publicId, progress).provisional) return;
     // A portal player is only signed in here once their profile is in: until
@@ -1557,6 +1621,8 @@ export class AccountModal extends BaseModal {
     if (this.cardCosmetics === null) this.cardCosmeticsRequested = false;
     this.isLoadingUser = true;
     this.requestedTab = typeof args?.tab === "string" ? args.tab : null;
+    this.progressionViewSent = false;
+    this.progressionFromLink = this.requestedTab === "progression";
     consumeLinkResult(args);
     this.loginError = consumeLoginResult(args);
     this.prefillCreatorCode = this.consumeCreatorCodeArg(args);
@@ -1564,9 +1630,10 @@ export class AccountModal extends BaseModal {
 
     const portalReady = this.refreshPortalUser();
 
+    const savesBefore = staffTagConfirmations();
     void getUserMe()
       .then((userMe) => {
-        if (userMe) this.adoptUserMe(userMe);
+        if (userMe) this.adoptUserMe(userMe, false, savesBefore);
         this.finishLoadingUser(opening);
         // Whatever the page's read said: the link decides on its own read.
         if (wantsPrestige)
@@ -1584,7 +1651,14 @@ export class AccountModal extends BaseModal {
   // tells the rest of the page too (the header's account menu), as
   // refreshUserMe does; it goes first, since this modal's own listener resets
   // player data when the account changes.
-  private adoptUserMe(userMe: UserMeResponse, broadcast = false): void {
+  // `savesBefore` is staffTagConfirmations() when the read started: a "Show
+  // staff tag" save confirmed while it was out is newer than it.
+  private adoptUserMe(
+    read: UserMeResponse,
+    broadcast: boolean,
+    savesBefore: number,
+  ): void {
+    const userMe = withSaveSince(read, savesBefore) as UserMeResponse;
     if (broadcast) {
       document.dispatchEvent(
         new CustomEvent("userMeResponse", {

@@ -9,6 +9,7 @@ import { CloseCode, CloseReason } from "@openfront/shared/CloseCodes";
 import { GameEnv } from "@openfront/shared/configuration/Env";
 import type { PlayerCardRefs } from "@openfront/shared/PlayerCardSchemas";
 import { generateID, replacer } from "@openfront/shared/SharedUtil";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import {
   ClientMessage,
   ClientPlatformSchema,
@@ -56,14 +57,16 @@ import {
 import { getUserMe, userMeFailureClose, verifyClientToken } from "./jwt";
 import { levelBadgeForPlayer } from "./LevelBadge";
 import { boostScheduledLobby } from "./LobbyBoost";
+import { registerLobbyInfoRoute } from "./LobbyInfoRoute";
 import {
   payForLobbyQueue,
   payForMapBoost,
   queueListedLobby,
 } from "./LobbyQueuePayment";
 import { logger } from "./Logger";
+import { cardForJoin } from "./NameVisibility";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
-import { resolveVerifiedJoin } from "./Privilege";
+import { resolveVerifiedJoin, staffRoleForJoin } from "./Privilege";
 
 import { loadGatekeeper } from "./Gatekeeper";
 import { MapPlaylist } from "./MapPlaylist";
@@ -73,6 +76,10 @@ import { startRankedCheckinLoops } from "./RankedCheckin";
 import { rejoinOrClose } from "./Rejoin";
 import { ServerEnv } from "./ServerEnv";
 import { SingleplayerPresence } from "./SingleplayerPresence";
+import {
+  needsPreStartStaffRecheck,
+  reattachThenRecheckStaff,
+} from "./StaffRecheck";
 import { applyStaticAssetCacheControl } from "./StaticAssetCache";
 import { WorkerLobbyService } from "./WorkerLobbyService";
 import { initWorkerMetrics } from "./WorkerMetrics";
@@ -618,14 +625,7 @@ export async function startWorker() {
     });
   });
 
-  app.get("/api/game/:id", async (req, res) => {
-    const game = gm.game(req.params.id);
-    if (game === null) {
-      log.info(`lobby ${req.params.id} not found`);
-      return res.status(404).json({ error: "Game not found" });
-    }
-    res.json(game.gameInfo());
-  });
+  registerLobbyInfoRoute({ app, gm, log });
 
   registerGamePreviewRoute({
     app,
@@ -750,7 +750,8 @@ export async function startWorker() {
             gameID: clientMsg.gameID,
             persistentID: persistentId,
           });
-          rejoinOrClose(
+          // Same staff recheck as a reconnecting join (reattachThenRecheckStaff).
+          void rejoinOrClose(
             gm,
             log,
             workerId,
@@ -758,6 +759,7 @@ export async function startWorker() {
             persistentId,
             clientMsg.gameID,
             clientMsg.lastTurn,
+            { token: claims === null ? null : clientMsg.token },
           );
           return;
         }
@@ -911,17 +913,40 @@ export async function startWorker() {
           stored: currentGame?.storedIdentity(persistentId) ?? null,
           incomingClanTag: clanTag,
         });
-        if (
-          !needsClanOwnershipCheck &&
-          gm.rejoinClient(
-            ws,
-            persistentId,
-            clientMsg.gameID,
-            0,
-            verifySkipped ? undefined : { username, clanTag },
-          )
-        ) {
-          return;
+        // A staff player's pre-start reconnect also looks the account up, so
+        // turning "Show staff tag" off and refreshing hides the tag and the
+        // staff trackers. Only staff pay the API call, and it never holds the
+        // reconnect: the socket is handed over first, then the lookup runs
+        // in the background (reattachThenRecheckStaff).
+        const needsStaffRecheck = needsPreStartStaffRecheck({
+          startMessageBuilt: currentGame?.startMessageBuilt() ?? false,
+          storedWearsStaff:
+            currentGame?.storedWearsStaff(persistentId) ?? false,
+        });
+        if (!needsClanOwnershipCheck) {
+          const { reattached } = reattachThenRecheckStaff({
+            rejoin: () =>
+              gm.rejoinClient(
+                ws,
+                persistentId,
+                clientMsg.gameID,
+                0,
+                verifySkipped ? undefined : { username, clanTag },
+              ),
+            game: currentGame,
+            persistentID: persistentId,
+            needsStaffRecheck,
+            token: claims === null ? null : clientMsg.token,
+            onError: (error) =>
+              log.warn("Staff recheck after reconnect failed", {
+                persistentID: persistentId,
+                gameID: clientMsg.gameID,
+                error: String(error),
+              }),
+          });
+          if (reattached) {
+            return;
+          }
         }
 
         let flares: string[] | undefined;
@@ -933,6 +958,8 @@ export async function startWorker() {
         let scenarioEditor = false;
         let levelBadge: LevelBadge | undefined;
         let cardRefs: PlayerCardRefs | null | undefined;
+        // The staff tag, from the account lookup alone (staffRoleForJoin).
+        let staffRole: StaffRole | null = null;
         let accountUsername:
           | {
               username?: string | null;
@@ -954,11 +981,19 @@ export async function startWorker() {
           const result = await getUserMe(clientMsg.token);
           if (result.type === "error") {
             const { code, reason } = userMeFailureClose(result);
+            // Without the account, the staff tag can't be confirmed: hide it.
             if (
               needsClanOwnershipCheck &&
               code !== CloseCode.Unauthorized &&
               !isSocketClosed(ws) &&
-              gm.rejoinClient(ws, persistentId, clientMsg.gameID, 0)
+              gm.rejoinClient(
+                ws,
+                persistentId,
+                clientMsg.gameID,
+                0,
+                undefined,
+                needsStaffRecheck,
+              )
             ) {
               log.warn(
                 "Account lookup failed on pre-start clan change; reattached with stored identity",
@@ -992,6 +1027,7 @@ export async function startWorker() {
           // from the join message. None when the player hides their level.
           levelBadge = levelBadgeForPlayer(result.response.player);
           cardRefs = result.response.player.card;
+          staffRole = staffRoleForJoin(result.response.player);
 
           if (allowedFlares !== undefined) {
             const allowed =
@@ -1025,10 +1061,14 @@ export async function startWorker() {
 
         if (
           needsClanOwnershipCheck &&
-          gm.rejoinClient(ws, persistentId, clientMsg.gameID, 0, {
-            username,
-            clanTag: resolvedClanTag,
-          })
+          gm.rejoinClient(
+            ws,
+            persistentId,
+            clientMsg.gameID,
+            0,
+            { username, clanTag: resolvedClanTag },
+            needsStaffRecheck && staffRole === null,
+          )
         ) {
           return;
         }
@@ -1048,7 +1088,7 @@ export async function startWorker() {
 
         const cosmeticResult = privilegeRefresher
           .get()
-          .isAllowed(flares ?? [], clientMsg.cosmetics ?? {});
+          .isAllowed(flares ?? [], clientMsg.cosmetics ?? {}, staffRole);
 
         if (cosmeticResult.type === "forbidden") {
           log.warn(`Forbidden: ${cosmeticResult.reason}`, {
@@ -1091,7 +1131,13 @@ export async function startWorker() {
           if (cosmeticResult.cosmetics.verified) {
             delete cosmeticResult.cosmetics.verified;
           }
+          // Nothing staff-related beside an anonymous name: neither the tag
+          // nor a staff-only card tracker.
+          delete cosmeticResult.cosmetics.staff;
         }
+        const resolvedCard = privilegeRefresher
+          .get()
+          .resolveCard(flares ?? [], cardRefs, publicId);
 
         // Create client and add to game
         const client = new Client(
@@ -1112,9 +1158,9 @@ export async function startWorker() {
           clientMsg.platform,
           clientMsg.device,
           levelBadge,
-          privilegeRefresher
-            .get()
-            .resolveCard(flares ?? [], cardRefs, publicId),
+          // The staff trackers go wherever the tag goes: hidden when the
+          // player plays anonymised or has turned "Show staff tag" off.
+          cardForJoin(resolvedCard, { anonymized, staffRole }),
           scenarioEditor,
           anonymized,
           hideClanTagInTeams,
