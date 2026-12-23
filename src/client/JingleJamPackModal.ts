@@ -13,6 +13,7 @@ import {
   type PackTierId,
   startPackRelay,
 } from "./JingleJamRelay";
+import { openSignIn } from "./LoginTracking";
 import { translateText } from "./Utils";
 
 type Status = { kind: "loading" } | MyPackRewardsResult;
@@ -266,7 +267,7 @@ export class JingleJamPackModal extends BaseModal {
 
   private signIn(): void {
     this.close();
-    window.showPage?.("page-account");
+    openSignIn("jingle_jam");
   }
 
   // Opened from the lobby tracker: the lobby is the page showing, and leaving it for

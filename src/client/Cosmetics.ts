@@ -79,6 +79,7 @@ import {
   waitForExperiments,
 } from "./Experiments";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
+import { trackLoginPrompt } from "./LoginTracking";
 import {
   classifyPurchaseReturn,
   paymentsProvider,
@@ -1305,6 +1306,7 @@ export async function purchaseCosmetic(
   const userMe = await getUserMe();
   if (userMe === false) {
     click(signedOutOrUnreachable());
+    trackLoginPrompt("store");
     await showInGameAlert(translateText("store.login_required"));
     return;
   }
@@ -1667,6 +1669,7 @@ async function purchasePack(
   const userMe = await getUserMe();
   if (userMe === false) {
     click(signedOutOrUnreachable());
+    trackLoginPrompt("store");
     await showInGameAlert(translateText("store.login_required"));
     return;
   }

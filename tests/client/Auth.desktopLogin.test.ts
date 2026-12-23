@@ -276,7 +276,7 @@ describe("provider login on a shell without Steam (Android)", () => {
 
     expect(showInGameAlert).not.toHaveBeenCalled();
     expect(location.href).toBe(
-      `https://api.openfront.dev/auth/login/discord?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
+      `https://api.openfront.dev/auth/login/discord?redirect_uri=${encodeURIComponent(WEB_HREF)}&report_new_account=1`,
     );
   });
 
@@ -335,7 +335,7 @@ describe("provider login on the web", () => {
     void discordLogin();
 
     expect(location.href).toBe(
-      `https://api.openfront.dev/auth/login/discord?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
+      `https://api.openfront.dev/auth/login/discord?redirect_uri=${encodeURIComponent(WEB_HREF)}&report_new_account=1`,
     );
   });
 
@@ -343,7 +343,7 @@ describe("provider login on the web", () => {
     void googleLogin();
 
     expect(location.href).toBe(
-      `https://api.openfront.dev/auth/login/google?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
+      `https://api.openfront.dev/auth/login/google?redirect_uri=${encodeURIComponent(WEB_HREF)}&report_new_account=1`,
     );
   });
 

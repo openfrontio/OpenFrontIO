@@ -24,6 +24,7 @@ import { HUD_LABEL } from "../HudModal";
 
 import type { LoadoutItem } from "../../components/card/LoadoutItems";
 import type { LookRow } from "../../components/card/SavedLooks";
+import { noteLoginTrigger, trackLoginPrompt } from "../../LoginTracking";
 
 export {
   type LoadoutItem,
@@ -275,7 +276,9 @@ export class LoadoutRow extends LitElement {
         confirmText: translateText("win_modal.sign_in_to_buy"),
       },
     );
-    if (go) window.location.href = "/#modal=account";
+    if (!go) return;
+    noteLoginTrigger("end_game");
+    window.location.href = "/#modal=account";
   }
 
   private renderBuy(entry: LoadoutItem, key: string): TemplateResult {
@@ -373,7 +376,11 @@ export class LoadoutRow extends LitElement {
         type="button"
         data-look-fold
         class="flex min-h-11 w-full items-center justify-between text-sm font-bold text-white sm:hidden"
-        @click=${() => (this.open = !this.open)}
+        @click=${() => {
+          this.open = !this.open;
+          // Its items' "Sign in to buy" buttons are now on screen.
+          if (this.open && !this.signedIn) trackLoginPrompt("end_game");
+        }}
       >
         <span>${translateText("win_modal.get_the_look")}</span>
         <span class="text-white/60"
