@@ -1,0 +1,359 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "Iran",
+  "name": "Iran",
+  "translation_key": "map.iran",
+  "description": "Iran map with coastal and highland terrain",
+  "categories": [
+    "asia",
+    "countries"
+  ],
+  "themes": [
+    "asia"
+  ],
+  "nations": [
+    {
+      "coordinates": [
+        1582,
+        876
+      ],
+      "name": "Mazandaran"
+    },
+    {
+      "coordinates": [
+        2206,
+        696
+      ],
+      "name": "Golestan"
+    },
+    {
+      "coordinates": [
+        1037,
+        602
+      ],
+      "name": "Gilan"
+    },
+    {
+      "coordinates": [
+        776,
+        446
+      ],
+      "name": "Ardabil"
+    },
+    {
+      "coordinates": [
+        597,
+        515
+      ],
+      "name": "East Azerbaijan"
+    },
+    {
+      "coordinates": [
+        287,
+        559
+      ],
+      "name": "West Azerbaijan"
+    },
+    {
+      "coordinates": [
+        823,
+        860
+      ],
+      "name": "Zanjan"
+    },
+    {
+      "coordinates": [
+        636,
+        1069
+      ],
+      "name": "Kurdistan"
+    },
+    {
+      "coordinates": [
+        663,
+        1411
+      ],
+      "name": "Kermanshah"
+    },
+    {
+      "coordinates": [
+        1089,
+        1175
+      ],
+      "name": "Hamadan"
+    },
+    {
+      "coordinates": [
+        1178,
+        923
+      ],
+      "name": "Qazvin"
+    },
+    {
+      "coordinates": [
+        1427,
+        1044
+      ],
+      "name": "Alborz"
+    },
+    {
+      "coordinates": [
+        1698,
+        1129
+      ],
+      "name": "Tehran"
+    },
+    {
+      "coordinates": [
+        2128,
+        1091
+      ],
+      "name": "Semnan"
+    },
+    {
+      "coordinates": [
+        2792,
+        731
+      ],
+      "name": "North Khorasan"
+    },
+    {
+      "coordinates": [
+        3016,
+        1786
+      ],
+      "name": "South Khorasan"
+    },
+    {
+      "coordinates": [
+        3022,
+        1238
+      ],
+      "name": "Razavi Khorasan"
+    },
+    {
+      "coordinates": [
+        1808,
+        1734
+      ],
+      "name": "Isfahan"
+    },
+    {
+      "coordinates": [
+        2517,
+        2065
+      ],
+      "name": "Yazd"
+    },
+    {
+      "coordinates": [
+        2928,
+        2403
+      ],
+      "name": "Kerman"
+    },
+    {
+      "coordinates": [
+        3343,
+        2439
+      ],
+      "name": "Sistan and Baluchestan"
+    },
+    {
+      "coordinates": [
+        2671,
+        3097
+      ],
+      "name": "Hormozgan"
+    },
+    {
+      "coordinates": [
+        1890,
+        2582
+      ],
+      "name": "Fars"
+    },
+    {
+      "coordinates": [
+        1801,
+        3009
+      ],
+      "name": "Bushehr"
+    },
+    {
+      "coordinates": [
+        1603,
+        2470
+      ],
+      "name": "Kohgiluyeh and Boyer-Ahmad"
+    },
+    {
+      "coordinates": [
+        1483,
+        1956
+      ],
+      "name": "Chaharmahal and Bakhtiari"
+    },
+    {
+      "coordinates": [
+        1124,
+        2151
+      ],
+      "name": "Khuzestan"
+    },
+    {
+      "coordinates": [
+        1358,
+        1565
+      ],
+      "name": "Markazi"
+    },
+    {
+      "coordinates": [
+        1774,
+        1433
+      ],
+      "name": "Qom"
+    },
+    {
+      "coordinates": [
+        1075,
+        1726
+      ],
+      "name": "Lorestan"
+    },
+    {
+      "coordinates": [
+        740,
+        1830
+      ],
+      "name": "Ilam"
+    },
+    {
+      "coordinates": [
+        3009,
+        1160
+      ],
+      "name": "Mashhad"
+    },
+    {
+      "coordinates": [
+        1439,
+        1300
+      ],
+      "name": "Karaj"
+    },
+    {
+      "coordinates": [
+        1847,
+        2527
+      ],
+      "name": "Shiraz"
+    },
+    {
+      "coordinates": [
+        638,
+        605
+      ],
+      "name": "Tabriz"
+    },
+    {
+      "coordinates": [
+        1182,
+        2322
+      ],
+      "name": "Ahvaz"
+    },
+    {
+      "coordinates": [
+        1605,
+        1215
+      ],
+      "name": "Rasht"
+    },
+    {
+      "coordinates": [
+        1745,
+        976
+      ],
+      "name": "Sari"
+    },
+    {
+      "coordinates": [
+        3299,
+        2579
+      ],
+      "name": "Chabahar"
+    },
+    {
+      "coordinates": [
+        2836,
+        2227
+      ],
+      "name": "Bam"
+    },
+    {
+      "coordinates": [
+        2763,
+        2383
+      ],
+      "name": "Jiroft"
+    },
+    {
+      "coordinates": [
+        2991,
+        1315
+      ],
+      "name": "Sabzevar"
+    },
+    {
+      "coordinates": [
+        2874,
+        1246
+      ],
+      "name": "Neyshabur"
+    },
+    {
+      "coordinates": [
+        1752,
+        1644
+      ],
+      "name": "Kashan"
+    },
+    {
+      "coordinates": [
+        1027,
+        2014
+      ],
+      "name": "Abadan"
+    },
+    {
+      "coordinates": [
+        1235,
+        1952
+      ],
+      "name": "Dezful"
+    },
+    {
+      "coordinates": [
+        2360,
+        3076
+      ],
+      "name": "Qeshm"
+    },
+    {
+      "coordinates": [
+        2027,
+        3137
+      ],
+      "name": "Kish"
+    },
+    {
+      "coordinates": [
+        1228,
+        1519
+      ],
+      "name": "Saveh"
+    }
+  ]
+}

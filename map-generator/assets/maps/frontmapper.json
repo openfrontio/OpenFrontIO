@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "tool": "FrontMapper Studio",
+  "toolVersion": "0.1.0",
+  "folder": "iran",
+  "id": "Iran",
+  "width": 4020,
+  "height": 3556,
+  "landTiles": 7187950,
+  "removed": {
+    "islands": 15,
+    "lakes": 2077
+  },
+  "nations": 49,
+  "sources": [
+    "osm",
+    "terrain-tiles",
+    "geoboundaries",
+    "natural-earth",
+    "geonames"
+  ],
+  "createdAt": "2026-12-23T13:23:58.169Z"
+}
