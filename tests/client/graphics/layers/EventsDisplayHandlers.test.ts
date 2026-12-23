@@ -307,6 +307,19 @@ describe("EventsDisplay handlers", () => {
       expect(events()[0].description).toContain("Stranger");
     });
 
+    it("ignores my own request in a team game", () => {
+      // PlayerView counts a player as on their own team.
+      const isFriendly = vi.spyOn(myPlayer, "isFriendly");
+      isFriendly.mockReturnValue(true);
+      ed.onTargetPlayerEvent({
+        type: GameUpdateType.TargetPlayer,
+        playerID: 1,
+        targetID: 3,
+      } as never);
+      isFriendly.mockRestore();
+      expect(events()).toHaveLength(0);
+    });
+
     it("ignores requests from non-friendly players", () => {
       ed.onTargetPlayerEvent({
         type: GameUpdateType.TargetPlayer,
