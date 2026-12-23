@@ -53,6 +53,7 @@ vi.mock("../../../src/client/ApiBase", () => ({
 const track = vi.hoisted(() => vi.fn());
 vi.mock("../../../src/client/Analytics", () => ({
   analytics: () => ({ track }),
+  analyticsPlatform: () => "web",
 }));
 
 const userMe = vi.hoisted(() => ({
@@ -132,7 +133,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 /** The Deluxe store page, tagged for a placement. */
 const offerUrl = (campaign: string) =>
-  `${SCENARIO_DLC_URL}?utm_source=openfront&utm_medium=link&utm_campaign=${campaign}`;
+  `${SCENARIO_DLC_URL}?utm_source=openfront&utm_medium=link&utm_campaign=${campaign}&utm_content=web`;
 
 async function settle(el: ScenarioBrowserModal) {
   await flush();

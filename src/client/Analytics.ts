@@ -99,6 +99,15 @@ export type AnalyticsEvent =
         | DeluxePlacement;
       variant: Exclude<CtaVariant, "hidden">;
     }
+  | {
+      // The Steam store widget (components/SteamWishlist) and the "Buy on
+      // Steam" button (components/SteamWishlistButton). placement is the
+      // UTM campaign. Clicks inside the widget's iframe are Steam's and can't
+      // be seen, so only the button sends clicks.
+      event: "steam_cta_view" | "steam_cta_click";
+      placement: string;
+      kind: "widget" | "button";
+    }
   | { event: "shop_tab"; tab: string; sub_tab?: string }
   | { event: "shop_close"; seconds: number; items_seen: number }
   | {
