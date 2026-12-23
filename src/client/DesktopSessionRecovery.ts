@@ -114,16 +114,17 @@ export function subscribeDesktopSessionRecovery(
     if (recovered && worthAutoRetrying()) void retry(false);
   };
   // A stalled sign-in ("network") changes no connectivity, so neither trigger
-  // above fires: retry it, once until one succeeds so it can't loop. A later
-  // userAuth() may also sign in on its own: load the profile it was missing.
-  let signedOut = getDesktopSessionState().status === "signed-out";
+  // above fires: retry it, but not after a failed retry, so it can't loop.
+  let last = getDesktopSessionState().status;
   const onSessionState = () => {
     const { status, reason } = getDesktopSessionState();
-    if (status !== "signed-in" && status !== "signed-out") return;
-    const stalled = !signedOut && reason === "network";
-    const recovered = signedOut && status === "signed-in";
-    signedOut = status === "signed-out";
-    if (stalled || recovered) void retry(false);
+    const before = last;
+    last = status;
+    // A later userAuth() signed in on its own: load the profile it missed.
+    // Not through retry(), which drops this while its server check still runs.
+    if (before === "signed-out" && status === "signed-in") void signIn();
+    if (before === "signed-out" || before === "retrying") return;
+    if (reason === "network") void retry(false);
   };
   return all(
     stopRetry,
