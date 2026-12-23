@@ -1162,7 +1162,10 @@ export class HostLobbyModal extends BaseModal {
                 .message=${translateText("host_modal.subscription_required_body")}
                 variant="warning"
                 .showClose=${true}
-                .buttons=${"confirmOnly"}
+                .buttons=${
+                  // No checkout on a portal: say why, offer no store.
+                  gamePortal.isOnGamePortal() ? "none" : "confirmOnly"
+                }
                 .confirmText=${translateText("host_modal.view_subscriptions")}
                 @cancel=${() => (this.showSubscriptionRequired = false)}
                 @confirm=${() => {
