@@ -149,6 +149,22 @@ describe("<lobby-scenario-card>", () => {
       expect(el.querySelector("make-your-own-cta")!.author).toBe("Mapper.0042");
     });
 
+    it("drops an answer older than the last one asked for", async () => {
+      const el = await card();
+      let slow: (detail: unknown) => void = () => {};
+      api.getPublishedScenario.mockReturnValueOnce(
+        new Promise((r) => (slow = r)),
+      );
+      await later(el);
+      api.getPublishedScenario.mockResolvedValueOnce("not_found");
+      await later(el);
+      expect(el.querySelector("make-your-own-cta")).toBeNull();
+      slow({ name: "Europe 1939", author: "Mapper.0042" });
+      await flush();
+      await el.updateComplete;
+      expect(el.querySelector("make-your-own-cta")).toBeNull();
+    });
+
     it("stops asking once it is off the page", async () => {
       const el = await card();
       el.remove();

@@ -42,6 +42,9 @@ export class LobbyScenarioCard extends LitElement {
   // Counts loads, so a slower earlier load of the same scenario (picked,
   // replaced, picked again) can't overwrite a later one's result.
   private loads = 0;
+  // The same for the name and author, asked again every while: an answer
+  // older than the last one asked for is dropped.
+  private details = 0;
 
   createRenderRoot() {
     return this;
@@ -82,8 +85,9 @@ export class LobbyScenarioCard extends LitElement {
   // The name and author. Asked again (`again`), only an answer changes them:
   // a scenario no longer there loses both, a failed request keeps them.
   private loadDetail(id: string, key: string, again: boolean) {
+    const asked = ++this.details;
     void getPublishedScenario(id).then((detail) => {
-      if (this.shown !== key) return;
+      if (this.shown !== key || asked !== this.details) return;
       if (typeof detail !== "string") {
         this.name = detail.name;
         this.author = detail.author ?? null;

@@ -31,7 +31,7 @@ type Fetched = { name: string; author: string | undefined } | "gone" | "failed";
 async function fetchScenarioName(id: string): Promise<Fetched> {
   try {
     const res = await fetch(scenarioUrl(id));
-    if (res.status === 404 || res.status === 410) return "gone";
+    if (res.status === 404) return "gone";
     if (!res.ok) return "failed";
     const body = (await res.json()) as {
       name?: unknown;
