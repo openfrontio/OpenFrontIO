@@ -1151,7 +1151,7 @@ export class WinModal extends LitElement implements Controller {
     const store = variant === "deluxe_store" || variant === "game_store";
     return html`<div data-win-make-your-own class="flex flex-col gap-2">
       <make-your-own-cta
-        class="block text-center"
+        class="block text-center empty:hidden"
         .placement=${"end_screen"}
         .kind=${this.makeYourOwn?.kind ?? "map"}
         .scenarioId=${this.makeYourOwn?.id ?? ""}

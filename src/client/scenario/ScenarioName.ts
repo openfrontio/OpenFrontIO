@@ -27,10 +27,11 @@ async function fetchScenarioName(id: string): Promise<string | null> {
       name?: unknown;
       author?: unknown;
     } | null;
-    if (typeof body?.author === "string" && body.author !== "") {
+    if (typeof body?.name !== "string") return null;
+    if (typeof body.author === "string" && body.author !== "") {
       scenarioAuthors.set(id, body.author);
     }
-    return typeof body?.name === "string" ? body.name : null;
+    return body.name;
   } catch (err) {
     console.warn("publishedScenarioName: request failed", err);
     return null;

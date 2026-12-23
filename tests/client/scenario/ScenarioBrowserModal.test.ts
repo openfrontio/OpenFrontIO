@@ -486,13 +486,28 @@ describe("<scenario-browser-modal>", () => {
       ]);
     });
 
-    it("closes on Escape before the browser does", async () => {
+    it("closes on Escape before the browser does, and gives focus back to its button", async () => {
       userMe.last = notEntitled;
       const el = await browser();
       await click(el, "[data-editor-drawer-toggle]");
-      expect(await el.confirmBeforeClose()).toBe(false);
+      drawer(el)!.querySelector<HTMLElement>("[data-deluxe-close]")!.focus();
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement!.dispatchEvent(escape);
       await el.updateComplete;
+      expect(escape.defaultPrevented).toBe(true);
       expect(drawer(el)!.hasAttribute("data-open")).toBe(false);
+      expect(el.isOpen()).toBe(true);
+      expect(document.activeElement).toBe(toggle(el));
+    });
+
+    it("lets a click on the sidebar leave with the drawer open", async () => {
+      userMe.last = notEntitled;
+      const el = await browser();
+      await click(el, "[data-editor-drawer-toggle]");
       expect(await el.confirmBeforeClose()).toBe(true);
     });
 
@@ -510,6 +525,13 @@ describe("<scenario-browser-modal>", () => {
         "[data-editor-steam-link]",
       )!;
       expect(link.href).toContain("/app/3560670/");
+      link.addEventListener("click", (e) => e.preventDefault());
+      link.click();
+      expect(track).toHaveBeenCalledWith({
+        event: "editor_cta_click",
+        placement: "scenario_header",
+        variant: "web_access",
+      });
       expect(drawer(el)!.textContent).toContain("make_your_own.open_on_steam");
       expect(drawer(el)!.querySelector("deluxe-offer")).toBeNull();
     });

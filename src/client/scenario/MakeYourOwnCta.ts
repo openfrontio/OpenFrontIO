@@ -4,7 +4,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { analytics } from "../Analytics";
 import { steamLogo } from "../components/SteamLogo";
 import { steamDeluxeUrl, steamStoreUrl } from "../components/SteamWishlist";
-import { splitAccountUsername } from "../components/ui/UsernameText";
+import { usernameText } from "../components/ui/UsernameText";
 import { showInGameConfirm } from "../InGameModal";
 import { on, whileConnected } from "../Lifecycle";
 import { lastUserMeResponse } from "../UserMeBroadcast";
@@ -55,6 +55,8 @@ export class MakeYourOwnCta extends LitElement {
 
   private settings = new UserSettings();
   private impressionKey: string | null = null;
+  // The leave-the-lobby prompt is up: another click doesn't stack a second.
+  private confirming = false;
 
   createRenderRoot() {
     return this;
@@ -124,9 +126,16 @@ export class MakeYourOwnCta extends LitElement {
       return;
     }
     // Opening another page closes the lobby, which leaves it.
-    const leave = await showInGameConfirm(
-      translateText("make_your_own.leave_confirm"),
-    );
+    if (this.confirming) return;
+    this.confirming = true;
+    let leave: boolean;
+    try {
+      leave = await showInGameConfirm(
+        translateText("make_your_own.leave_confirm"),
+      );
+    } finally {
+      this.confirming = false;
+    }
     // The lobby may have closed while the dialog was up.
     if (!leave || !this.isConnected) return;
     this.track("editor_cta_click");
@@ -155,12 +164,7 @@ export class MakeYourOwnCta extends LitElement {
   // An account's name as the API gives it, "Name.0042": the name, and its
   // number muted, as account names show elsewhere. A claimed name has none.
   private renderName(author: string): TemplateResult {
-    const { base, discriminator } = splitAccountUsername(author);
-    return html`<span class="font-bold text-white">${base}</span>${
-        discriminator === null
-          ? nothing
-          : html`<span class="text-white/40">#${discriminator}</span>`
-      }`;
+    return usernameText(author, "font-bold text-white");
   }
 
   private renderLink(variant: CtaVariant): TemplateResult {
@@ -216,6 +220,9 @@ export class MakeYourOwnCta extends LitElement {
   }
 
   render() {
+    // Until the account answers, the variant is a guess: a Deluxe owner in the
+    // Steam app would get the store link, not the editor.
+    if (!this.resolved) return nothing;
     const variant = this.variant();
     if (variant === "hidden") return nothing;
     const author = this.knownAuthor();

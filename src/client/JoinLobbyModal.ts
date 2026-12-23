@@ -403,6 +403,10 @@ export class JoinLobbyModal extends BaseModal {
     });
   }
 
+  // One callback for every scenario name asked for: a render while one is
+  // fetched adds no second copy to its waiting list.
+  private onScenarioLoaded = () => this.requestUpdate();
+
   private onUserMe = (event: Event) => {
     this.applyUserMe((event as CustomEvent<UserMeResponse | false>).detail);
   };
@@ -766,10 +770,10 @@ export class JoinLobbyModal extends BaseModal {
     const scenario = lobby.scenario;
     const customMap = c?.customMap;
     const mapName = scenario
-      ? (publishedScenarioName(scenario.id, () => this.requestUpdate()) ??
+      ? (publishedScenarioName(scenario.id, this.onScenarioLoaded) ??
         translateText("scenario_picker.lobby_label"))
       : customMap
-        ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+        ? (publishedScenarioName(customMap.id, this.onScenarioLoaded) ??
           translateText("custom_maps.lobby_label"))
         : c
           ? (getMapName(c.gameMap) ?? c.gameMap)
@@ -1166,7 +1170,7 @@ export class JoinLobbyModal extends BaseModal {
     // API.
     const customMap = c.customMap;
     const mapName = customMap
-      ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+      ? (publishedScenarioName(customMap.id, this.onScenarioLoaded) ??
         translateText("custom_maps.lobby_label"))
       : getMapName(c.gameMap);
     const thumbnailUrl = customMap
@@ -1191,8 +1195,7 @@ export class JoinLobbyModal extends BaseModal {
     const showCta =
       customMap !== undefined &&
       currentCtaVariant(this.userMe, this.ctaSettings) !== "hidden" &&
-      publishedScenarioName(customMap.id, () => this.requestUpdate()) !==
-        undefined;
+      publishedScenarioName(customMap.id, this.onScenarioLoaded) !== undefined;
 
     // object-contain, not object-cover: the preview is here to be studied
     // while waiting, so a wide or tall map must show whole rather than cropped

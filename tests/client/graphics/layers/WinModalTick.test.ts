@@ -552,7 +552,12 @@ describe("WinModal title and stats", () => {
         observe() {
           queueMicrotask(() =>
             this.seen(
-              [{ intersectionRatio: 1 } as IntersectionObserverEntry],
+              [
+                {
+                  intersectionRatio: 1,
+                  boundingClientRect: { width: 300, height: 120 },
+                } as IntersectionObserverEntry,
+              ],
               this as unknown as IntersectionObserver,
             ),
           );
@@ -680,7 +685,12 @@ describe("WinModal title and stats", () => {
         observe() {
           queueMicrotask(() =>
             this.seen(
-              [{ intersectionRatio: 1 } as IntersectionObserverEntry],
+              [
+                {
+                  intersectionRatio: 1,
+                  boundingClientRect: { width: 300, height: 120 },
+                } as IntersectionObserverEntry,
+              ],
               this as unknown as IntersectionObserver,
             ),
           );

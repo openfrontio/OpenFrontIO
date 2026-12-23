@@ -8,8 +8,9 @@ import { type Cleanup, on } from "../Lifecycle";
  * new one replaces the last. Placed above the anchor (below if there's no
  * room), aligned to its right edge or its centre, and clamped to the viewport.
  * While shown it follows the anchor every frame, and hides itself if the
- * anchor leaves the page (lobby cards re-render under the pointer, so
- * mouseleave isn't guaranteed). Escape dismisses it, before anything else
+ * anchor leaves the page or stops showing (lobby cards re-render under the
+ * pointer, and a modal or drawer can hide under it, so mouseleave isn't
+ * guaranteed). Escape dismisses it, before anything else
  * Escape would close.
  */
 let host: HTMLDivElement | null = null;
@@ -45,7 +46,9 @@ export function showFloatingTooltip(
     host.showPopover();
   }
   stopEscape ??= on(window, "keydown", onEscape, true);
-  if (frame === null) follow();
+  // Placed now, at this anchor: not a frame late at the last one's.
+  if (frame !== null) cancelAnimationFrame(frame);
+  follow();
 }
 
 export function hideFloatingTooltip(): void {
@@ -83,7 +86,14 @@ function onEscape(e: KeyboardEvent): void {
 
 function follow(): void {
   const tip = host?.firstElementChild as HTMLElement | null;
-  if (!anchor || !tip || !anchor.isConnected) {
+  if (
+    !anchor ||
+    !tip ||
+    !anchor.isConnected ||
+    // Hidden (display: none), or in something put out of reach (inert).
+    anchor.getClientRects().length === 0 ||
+    anchor.closest("[inert]") !== null
+  ) {
     hideFloatingTooltip();
     return;
   }

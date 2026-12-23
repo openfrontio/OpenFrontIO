@@ -2,6 +2,8 @@ import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { analytics } from "../../Analytics";
+import { all, on, whileConnected } from "../../Lifecycle";
+import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { translateText } from "../../Utils";
 import { hideFloatingTooltip, showFloatingTooltip } from "../FloatingTooltip";
 import "../OfIcon";
@@ -100,7 +102,8 @@ const BONUSES: readonly Bonus[] = [
  * is in styles/components/deluxe-offer.css.
  *
  * It counts itself seen (editor_cta_impression) once, the first time it is
- * on screen, and counts a click on its link.
+ * on screen once the player's account has answered (its audience is theirs
+ * then), and counts a click on its link.
  */
 @customElement("deluxe-offer")
 export class DeluxeOffer extends LitElement {
@@ -123,36 +126,53 @@ export class DeluxeOffer extends LitElement {
   private seen: IntersectionObserver | null = null;
   private counted = false;
 
+  constructor() {
+    super();
+    whileConnected(this, () => {
+      this.watchSeen();
+      return all(
+        // A fresh observer reports what's on screen now: an offer already in
+        // view while the account was asked for is counted once it answers.
+        on(document, "userMeResponse", () => {
+          this.stopSeen();
+          this.watchSeen();
+        }),
+        () => this.stopSeen(),
+      );
+    });
+  }
+
   createRenderRoot() {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    this.watchSeen();
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    this.seen?.disconnect();
-    this.seen = null;
-  }
-
   // Seen means half of it on screen: not while a closed drawer clips it to
-  // nothing, nor while the end screen holding it is hidden.
+  // nothing, nor while the end screen holding it is hidden. A box with no
+  // size counts as wholly in view wherever it is, so it never counts.
   private watchSeen() {
     if (this.counted || typeof IntersectionObserver === "undefined") return;
     this.seen = new IntersectionObserver(
       (entries) => {
-        if (!entries.some((e) => e.intersectionRatio >= SEEN_RATIO)) return;
+        const inView = entries.some(
+          (e) =>
+            e.intersectionRatio >= SEEN_RATIO &&
+            e.boundingClientRect.width > 0 &&
+            e.boundingClientRect.height > 0,
+        );
+        // Before the account answers, the audience is a guess.
+        if (!inView || lastUserMeResponse() === null) return;
         this.counted = true;
-        this.seen?.disconnect();
-        this.seen = null;
+        this.stopSeen();
         this.track("editor_cta_impression");
       },
       { threshold: SEEN_RATIO },
     );
     this.seen.observe(this);
+  }
+
+  private stopSeen() {
+    this.seen?.disconnect();
+    this.seen = null;
   }
 
   private track(event: "editor_cta_impression" | "editor_cta_click") {

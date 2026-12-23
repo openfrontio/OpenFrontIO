@@ -294,6 +294,9 @@ export class ScenarioBrowserModal extends BaseModal {
     whileConnected(this, () =>
       all(
         on(document, "userMeResponse", this.onUserMe),
+        // Ahead of the modal's own Escape, which closes the browser (on the
+        // window): a tooltip's (on the window too, before this) goes first.
+        on(document, "keydown", this.onDrawerEscape, true),
         // Everything about the DLC purchase check is the Steam shell's
         // alone: on the web and in the Android shell the offer is the plain
         // store link.
@@ -381,14 +384,20 @@ export class ScenarioBrowserModal extends BaseModal {
       : "deluxe_store";
   }
 
-  // Escape (or a click outside) closes the open drawer, not the browser.
-  public confirmBeforeClose(): boolean | Promise<boolean> {
-    if (this.editorDrawer) {
-      this.editorDrawer = false;
-      return false;
+  // Escape closes the open drawer, not the browser. Only Escape: a click on
+  // the sidebar or outside still leaves, drawer and all.
+  private onDrawerEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !this.isModalOpen || !this.editorDrawer) return;
+    if (this.editorPitch() === null) return;
+    // Not the Escape of something over the browser (a dialog with focus).
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && !this.contains(active)) {
+      return;
     }
-    return super.confirmBeforeClose();
-  }
+    e.preventDefault();
+    e.stopPropagation();
+    this.closeEditorDrawer();
+  };
 
   private toggleEditorDrawer = () => {
     this.editorDrawer = !this.editorDrawer;
@@ -405,7 +414,13 @@ export class ScenarioBrowserModal extends BaseModal {
     });
   }
 
+  // Focus inside goes back to the button that opened it, not to the page:
+  // the closed drawer is out of reach (inert).
   private closeEditorDrawer = () => {
+    const drawer = this.querySelector(`#${EDITOR_DRAWER_ID}`);
+    if (drawer?.contains(document.activeElement)) {
+      this.querySelector<HTMLElement>("[data-editor-drawer-toggle]")?.focus();
+    }
     this.editorDrawer = false;
   };
 
@@ -1273,6 +1288,12 @@ export class ScenarioBrowserModal extends BaseModal {
         target="_blank"
         rel="noopener noreferrer"
         data-editor-steam-link
+        @click=${() =>
+          analytics().track({
+            event: "editor_cta_click",
+            placement: "scenario_header",
+            variant: "web_access",
+          })}
         >${steamLogo()}${translateText("scenario_browser.get_dlc")}</a
       >
       <button

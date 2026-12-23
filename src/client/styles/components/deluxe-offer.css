@@ -10,6 +10,11 @@
   --color-steam-green-dark: #4c7a17;
 }
 
+/* The host: a box, so it has a size to be seen by (DeluxeOffer). */
+deluxe-offer {
+  display: block;
+}
+
 .deluxe-offer {
   /* The surface; its fade and its text's shadow are mixed from it. */
   --deluxe-bg: var(--color-surface);
@@ -340,6 +345,7 @@
 /* One line where it fits. Where it doesn't, an extra goes to the next line
    whole, rather than "5 Boosters" breaking in two. */
 .deluxe-bonuses {
+  container: deluxe-bonuses / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -355,6 +361,21 @@
   transform: skewX(-18deg);
 }
 
+/* Too narrow for all three on one line (about 20rem in English, less on the
+   compact box): a slash would hang at the end of the first line. A longer
+   language can need more than this. */
+@container deluxe-bonuses (width < 21rem) {
+  .deluxe-offer:not(.deluxe-offer--compact) .deluxe-bonuses__slash {
+    display: none;
+  }
+}
+
+@container deluxe-bonuses (width < 19.5rem) {
+  .deluxe-bonuses__slash {
+    display: none;
+  }
+}
+
 .deluxe-bonus {
   display: flex;
   align-items: center;
@@ -363,7 +384,6 @@
   white-space: nowrap;
   border-radius: var(--radius-md);
   cursor: help;
-  outline: none;
   text-shadow: var(--deluxe-text-shadow);
 }
 
@@ -371,8 +391,10 @@
   gap: calc(var(--spacing) * 1.5);
 }
 
+/* An outline, which high contrast mode keeps (it drops a box-shadow). */
 .deluxe-bonus:focus-visible {
-  box-shadow: 0 0 0 2px var(--color-aquarius);
+  outline: 2px solid var(--color-aquarius);
+  outline-offset: 0;
 }
 
 .deluxe-bonus__title {
@@ -459,6 +481,14 @@
 /* The button clips its own outline away: focus shows on the ring instead. */
 .deluxe-cta:has(:focus-visible) {
   --cta-ring: var(--color-white);
+}
+
+/* High contrast mode paints no backgrounds, so no ring: an outline instead. */
+@media (forced-colors: active) {
+  .deluxe-cta:has(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: var(--cta-ring-offset);
+  }
 }
 
 .deluxe-cta:active {
@@ -629,6 +659,11 @@
 
 .deluxe-header-button[aria-expanded="true"] {
   border-color: var(--color-cyber-yellow);
+}
+
+/* A closed drawer's shine isn't seen: it rests. */
+.deluxe-drawer:not([data-open]) .deluxe-title__layer {
+  animation-play-state: paused;
 }
 
 /* Reduce motion: no shine, no slide. */

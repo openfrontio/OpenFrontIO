@@ -190,11 +190,14 @@ describe("<make-your-own-cta>", () => {
     el.author = null;
     document.body.appendChild(el);
     await el.updateComplete;
+    // Nothing to see or count before the account answers: its link is a guess.
+    expect(el.querySelector("[data-make-your-own]")).toBeNull();
     expect(events()).toEqual([]);
     document.dispatchEvent(
       new CustomEvent("userMeResponse", { detail: false }),
     );
     await el.updateComplete;
+    expect(el.querySelector("[data-make-your-own]")).not.toBeNull();
     expect(events()).toEqual(["editor_cta_impression"]);
   });
 
@@ -241,5 +244,21 @@ describe("<make-your-own-cta>", () => {
       expect(show).toHaveBeenCalledWith("page-scenario-editor"),
     );
     expect(events()).toContain("editor_cta_click");
+  });
+
+  it("asks once, however often it is clicked while asking", async () => {
+    const el = await mountWithAccess(true);
+    const button = el.querySelector<HTMLButtonElement>("[data-cta-trigger]")!;
+    let answer: (leave: boolean) => void = () => {};
+    confirm.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    button.click();
+    button.click();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    answer(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    confirm.mockResolvedValueOnce(false);
+    button.click();
+    expect(confirm).toHaveBeenCalledTimes(2);
   });
 });
