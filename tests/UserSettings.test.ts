@@ -581,6 +581,32 @@ describe("UserSettings per-player cosmetics (#4955)", () => {
     expect(s.getSelectedCrownName()).toBe("silver");
   });
 
+  it("keeps a selection another tab made after logging in first (#6898)", () => {
+    const s = new UserSettings();
+    s.setSelectedCrownName("golden"); // logged out, so this tab caches it
+
+    // Another tab logs in, moves the selection to p1, then picks a new one.
+    localStorage.removeItem(CROWN_KEY);
+    localStorage.setItem(`${CROWN_KEY}:p1`, "silver");
+
+    UserSettings.setPlayerId("p1");
+    expect(s.getSelectedCrownName()).toBe("silver");
+    expect(localStorage.getItem(`${CROWN_KEY}:p1`)).toBe("silver");
+
+    // Moved by the other tab, so it's gone from the logged-out scope here too.
+    UserSettings.setPlayerId(null);
+    expect(s.getSelectedCrownName()).toBeNull();
+  });
+
+  it("migrates the latest logged-out selection when another tab made it", () => {
+    const s = new UserSettings();
+    s.setSelectedCrownName("golden");
+    localStorage.setItem(CROWN_KEY, "silver"); // the other tab, also logged out
+
+    UserSettings.setPlayerId("p1");
+    expect(s.getSelectedCrownName()).toBe("silver");
+  });
+
   it("emits change events under the base key when the player changes", () => {
     const events: (string | null)[] = [];
     const listener = (e: Event) => events.push((e as CustomEvent).detail);
