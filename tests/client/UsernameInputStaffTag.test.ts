@@ -1134,6 +1134,69 @@ describe("a join while a show's outcome is unknown", () => {
   });
 });
 
+describe("a menu read that outlives its session", () => {
+  // Opening the menu starts a fresh read; hold it until the test answers.
+  async function openWithReadHeld(el: UsernameInputEl) {
+    let answerRead: (v: unknown) => void = () => {};
+    vi.mocked(getUserMe).mockImplementationOnce(
+      () => new Promise((r) => (answerRead = r as (v: unknown) => void)),
+    );
+    await openMenu(el);
+    return (v: unknown) => answerRead(v);
+  }
+
+  it("is dropped after a sign-out", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    const answerRead = await openWithReadHeld(el);
+    button(el).click(); // close the menu
+    // Sign out, as Auth and Main announce it.
+    session.publicId = null;
+    document.dispatchEvent(new Event("session-cleared"));
+    broadcast(false);
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+    answerRead(staff(true)); // the old account's profile arrives late
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+    await openMenu(el);
+    expect(staffOption(el)).toBeNull();
+  });
+
+  it("is dropped once another account holds the session", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    const answerRead = await openWithReadHeld(el);
+    button(el).click();
+    // Another tab signs in as someone else (a token refresh, no event).
+    session.publicId = "pubother";
+    broadcast(profile({ publicId: "pubother" }));
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+    answerRead(staff(true)); // the old account's profile arrives late
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+    vi.mocked(getUserMe).mockImplementationOnce(
+      () => new Promise(() => {}), // keep the menu's own read out of it
+    );
+    await openMenu(el);
+    expect(staffOption(el)).toBeNull(); // still the new account's (not staff)
+  });
+
+  it("still applies when the token just failed to refresh for now", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(false));
+    const answerRead = await openWithReadHeld(el);
+    session.publicId = null; // no session for now, no sign-out event
+    answerRead(staff(true));
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+  });
+});
+
 describe("No tag for staff with no clan", () => {
   it("shows No tag while the staff tag shows, and it hides the tag", async () => {
     const el = await mount();

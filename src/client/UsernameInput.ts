@@ -10,7 +10,11 @@ import { getUserMe, invalidateUserMe } from "./Api";
 import { checkClanTagOwnership } from "./ClanApi";
 import { staffTagTemplate } from "./components/StaffTag";
 import { verifiedBadge } from "./components/ui/VerifiedBadge";
-import { broadcastFreshUserMe, fetchCosmetics } from "./Cosmetics";
+import {
+  broadcastFreshUserMe,
+  fetchCosmetics,
+  profileReadSession,
+} from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import { all, on, whileConnected } from "./Lifecycle";
@@ -357,6 +361,7 @@ export class UsernameInput extends LitElement {
     const gen = ++this.userMeGen;
     const confirmedBefore = staffTagConfirmations();
     const readStarted = staffTagReadEpoch();
+    const stillOurs = profileReadSession();
     return getUserMe().then((me) => {
       // Superseded: a newer refresh is in flight and will do this itself.
       if (gen !== this.userMeGen) return false;
@@ -365,6 +370,8 @@ export class UsernameInput extends LitElement {
       // dropping the player to their free-form name. An expired session is
       // not this: clearing the session announces itself (see Auth).
       if (me === false) return false;
+      // Signed out or another account since it started: not this bar's.
+      if (!stillOurs(me)) return false;
       this.userMe = me;
       // A fresh read says what is stored; a cached one may be older.
       if (opts.fresh) staffTagProfileRead(me.player.publicId, readStarted);
