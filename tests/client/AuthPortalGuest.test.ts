@@ -269,6 +269,26 @@ describe("portal guest refresh", () => {
     expect(tracking.trackGuestSignedIn).not.toHaveBeenCalled();
   });
 
+  it("without the lock, the newest replacement wins", async () => {
+    localStorage.setItem(KEY, "first");
+    let release!: (r: ReturnType<typeof reply>) => void;
+    fetchMock.mockReturnValueOnce(new Promise((r) => (release = r)));
+    const refresh = userAuth();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+    // Another tab, with no lock to wait on, rotated "first" meanwhile; the
+    // server then answered this tab's "first" with a newer replacement.
+    localStorage.setItem(KEY, "second");
+    release(
+      reply({
+        status: 200,
+        body: { jwt: jwtFor(GUEST), expiresIn: 900, guestToken: "third" },
+      }),
+    );
+    expect(await refresh).not.toBe(false);
+    expect(localStorage.getItem(KEY)).toBe("third");
+  });
+
   it("a sign-in retried after a 503 records the guest once", async () => {
     localStorage.setItem(PUBLIC_ID_CACHE_PREFIX + GUEST, "GuestPub1");
     answer({

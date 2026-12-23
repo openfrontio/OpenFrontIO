@@ -966,10 +966,11 @@ async function portalGuestRefresh(): Promise<void> {
     // the next load starts a new guest, as it always has. Not kept either if
     // a portal sign-in in another tab consumed the token meanwhile (it
     // doesn't wait for this lock): writing it back would resume, and record
-    // again, a guest that sign-in already left behind.
+    // again, a guest that sign-in already left behind. A token another tab
+    // stored meanwhile (no lock) is replaced: the server's newest is ours.
     if (
       typeof json.guestToken === "string" &&
-      readPortalGuestToken() === guestToken
+      (guestToken === null || readPortalGuestToken() !== null)
     ) {
       storePortalGuestToken(json.guestToken, decodeJwt(jwt).sub);
     }
