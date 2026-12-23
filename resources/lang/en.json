@@ -3647,7 +3647,8 @@
     "admin": "CM",
     "jr_mod": "JR MOD",
     "lead_mod": "LEAD MOD",
-    "mod": "MOD"
+    "mod": "MOD",
+    "of_team": "OF TEAM"
   },
   "starter_offer": {
     "buy": "Get it for {price}",

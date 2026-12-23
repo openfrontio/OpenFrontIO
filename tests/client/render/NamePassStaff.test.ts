@@ -73,5 +73,41 @@ describe("name shader staff colours", () => {
     expect([hexOf("STAFF_ADMIN_A"), hexOf("STAFF_ADMIN_B")]).toEqual(
       STAFF_TAG_STYLE.admin.colors,
     );
+    expect([hexOf("STAFF_OF_TEAM_A"), hexOf("STAFF_OF_TEAM_B")]).toEqual(
+      STAFF_TAG_STYLE.of_team.colors,
+    );
+  });
+
+  // staffTagColor picks the colours by role number (STAFF_ROLES index + 1).
+  // Admin is the fallback, so a role without its own branch would show CM's.
+  it("gives each role its own colours, by STAFF_ROLES index + 1", async () => {
+    const fs = await import("fs");
+    const { STAFF_ROLES } = await import("@openfront/shared/StaffTag");
+    const src = fs.readFileSync(
+      "src/client/render/gl/shaders/name/name.frag.glsl",
+      "utf8",
+    );
+    const body = src.match(
+      /vec3 staffTagColor\(int role, float t\) \{([^}]*)\}/,
+    );
+    if (!body) throw new Error("staffTagColor missing");
+    const branches = new Map<number, string>();
+    let fallback = "";
+    for (const line of body[1].split("\n")) {
+      const m = line.match(
+        /if \(role == (\d+)\) return (?:mix\()?(STAFF_\w+?)(?:_A)?\b/,
+      );
+      if (m) branches.set(Number(m[1]), m[2]);
+      const f = line.match(/^\s*return (?:mix\()?(STAFF_\w+?)(?:_A)?\b/);
+      if (f) fallback = f[1];
+    }
+    const colourOf = (n: number) => branches.get(n) ?? fallback;
+    expect(STAFF_ROLES.map((r, i) => colourOf(i + 1))).toEqual([
+      "STAFF_JR_MOD",
+      "STAFF_MOD",
+      "STAFF_LEAD_MOD",
+      "STAFF_ADMIN",
+      "STAFF_OF_TEAM",
+    ]);
   });
 });

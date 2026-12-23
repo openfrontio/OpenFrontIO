@@ -7,7 +7,13 @@ import en from "../resources/lang/en.json";
 
 describe("STAFF_TAG_STYLE", () => {
   it("lists the roles lowest first, in wire order", () => {
-    expect(STAFF_ROLES).toEqual(["jr_mod", "mod", "lead_mod", "admin"]);
+    expect(STAFF_ROLES).toEqual([
+      "jr_mod",
+      "mod",
+      "lead_mod",
+      "admin",
+      "of_team",
+    ]);
   });
 
   it("has the agreed keys and colours", () => {
@@ -19,6 +25,10 @@ describe("STAFF_TAG_STYLE", () => {
         colors: ["#ffba26", "#ff0044"],
       },
       admin: { textKey: "staff_tag.admin", colors: ["#00f1ff", "#8d00ff"] },
+      of_team: {
+        textKey: "staff_tag.of_team",
+        colors: ["#ffffff", "#0084d1"],
+      },
     });
   });
 
@@ -28,6 +38,7 @@ describe("STAFF_TAG_STYLE", () => {
       mod: "MOD",
       lead_mod: "LEAD MOD",
       admin: "CM",
+      of_team: "OF TEAM",
     });
   });
 

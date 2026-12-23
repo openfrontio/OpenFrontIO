@@ -27,11 +27,14 @@ const vec3 STAFF_LEAD_MOD_A = vec3(1.0, 0.72941, 0.14902);          // #ffba26
 const vec3 STAFF_LEAD_MOD_B = vec3(1.0, 0.0, 0.26667);              // #ff0044
 const vec3 STAFF_ADMIN_A    = vec3(0.0, 0.94510, 1.0);              // #00f1ff
 const vec3 STAFF_ADMIN_B    = vec3(0.55294, 0.0, 1.0);              // #8d00ff
+const vec3 STAFF_OF_TEAM_A  = vec3(1.0, 1.0, 1.0);                  // #ffffff
+const vec3 STAFF_OF_TEAM_B  = vec3(0.0, 0.51765, 0.81961);          // #0084d1
 
 vec3 staffTagColor(int role, float t) {
   if (role == 1) return STAFF_JR_MOD;
   if (role == 2) return STAFF_MOD;
   if (role == 3) return mix(STAFF_LEAD_MOD_A, STAFF_LEAD_MOD_B, t);
+  if (role == 5) return mix(STAFF_OF_TEAM_A, STAFF_OF_TEAM_B, t);
   return mix(STAFF_ADMIN_A, STAFF_ADMIN_B, t);
 }
 
