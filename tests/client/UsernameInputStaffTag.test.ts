@@ -143,6 +143,14 @@ async function openMenu(el: UsernameInputEl) {
 
 async function answer(i: number, ok: boolean, el: UsernameInputEl) {
   const p = puts[i];
+  // Like the API: a confirmed save is what /users/@me then returns.
+  const current = me.current as UserMeResponse | false;
+  if (ok && current && current.player.publicId === session.publicId) {
+    me.current = {
+      ...current,
+      player: { ...current.player, showStaffTag: p.show },
+    };
+  }
   p.answer(ok ? { ok: true, showStaffTag: p.show } : { ok: false });
   await flush(el);
 }
@@ -505,7 +513,9 @@ describe("home name bar: staff tag", () => {
     await openMenu(el);
     clanOption(el, "NRD").click();
     await flush(el);
-    expect(buttonStaff(el)).toBeNull(); // shown at once
+    // The hide isn't stored yet: the tag still shows, with a busy sign.
+    expect(buttonStaff(el)).toBe("lead_mod");
+    expect(button(el).getAttribute("aria-busy")).toBe("true");
     await answer(0, false, el);
     expect(el.getClanTag()).toBe("NRD");
     expect(buttonStaff(el)).toBe("lead_mod");
@@ -569,11 +579,12 @@ describe("home name bar: staff tag", () => {
     expect(staffOption(el)!.getAttribute("aria-pressed")).toBe("true");
     clanOption(el, "ABC").click(); // off again: the last pick
     await flush(el);
-    expect(buttonStaff(el)).toBeNull();
-    await answer(1, true, el); // the on goes out and is confirmed
-    expect(buttonStaff(el)).toBeNull();
+    // The on is out and may still be stored: the tag shows until the off is.
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await answer(1, true, el); // the on is confirmed
+    expect(buttonStaff(el)).toBe("lead_mod");
     expect(puts.map((p) => p.show)).toEqual([false, true, false]);
-    await answer(2, true, el);
+    await answer(2, true, el); // the off is stored
     expect(buttonStaff(el)).toBeNull();
     expect(el.getClanTag()).toBe("ABC");
   });
@@ -589,7 +600,7 @@ describe("home name bar: staff tag", () => {
     clanOption(el, "ABC").click(); // off: replaces the waiting on
     await flush(el);
     await answer(0, false, el);
-    expect(buttonStaff(el)).toBeNull(); // the newest pick, still out
+    expect(buttonStaff(el)).toBe("lead_mod"); // stored on, the off still out
     await answer(1, false, el);
     expect(buttonStaff(el)).toBe("lead_mod"); // stored: on
   });
@@ -739,6 +750,110 @@ describe("joining while a staff tag save is out", () => {
   });
 });
 
+describe("a hide shows only once it is stored", () => {
+  it("a join during a hide slower than 2 s happens with the bar still showing the tag", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // hide, out
+    await flush(el);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      let joined: string | null | undefined;
+      void el.getClanCheck().then((t) => (joined = t));
+      await vi.advanceTimersByTimeAsync(STAFF_TAG_JOIN_WAIT_MS + 100);
+      // The join goes ahead: what the bar shows at this moment is what the
+      // server will use (the hide isn't stored).
+      expect(joined).toBe("NRD");
+      expect(buttonStaff(el)).toBe("lead_mod");
+      expect(button(el).getAttribute("aria-busy")).toBe("true");
+    } finally {
+      vi.useRealTimers();
+    }
+    await answer(0, true, el);
+    expect(buttonStaff(el)).toBeNull();
+    expect(button(el).getAttribute("aria-busy")).toBe("false");
+  });
+
+  it("while the hide is out the menu still ticks the staff tag, and the clan is set underneath", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click();
+    await openMenu(el);
+    expect(staffOption(el)!.getAttribute("aria-pressed")).toBe("true");
+    expect(clanOption(el, "NRD").querySelector("svg")).toBeNull();
+    expect(el.getClanTag()).toBe("NRD");
+  });
+
+  it("a quick hide then show never flickers", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // hide, out
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await openMenu(el);
+    staffOption(el)!.click(); // show, waits
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    expect(button(el).getAttribute("aria-busy")).toBe("false");
+    await answer(0, true, el); // the hide is stored, the show still to go
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await answer(1, true, el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+  });
+
+  it("a show still shows at once", async () => {
+    const el = await mount();
+    broadcast(staff(false));
+    await openMenu(el);
+    staffOption(el)!.click();
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    expect(button(el).getAttribute("aria-busy")).toBe("false");
+  });
+});
+
+describe("No tag for staff with no clan", () => {
+  it("shows No tag while the staff tag shows, and it hides the tag", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    expect(el.querySelector("#clan-tag-clear")).not.toBeNull();
+    el.querySelector<HTMLButtonElement>("#clan-tag-clear")!.click();
+    await flush(el);
+    expect(puts.map((p) => p.show)).toEqual([false]);
+  });
+
+  it("is still there to retry after a failed hide", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    el.querySelector<HTMLButtonElement>("#clan-tag-clear")!.click();
+    await flush(el);
+    await answer(0, false, el);
+    await openMenu(el);
+    expect(el.querySelector("#clan-tag-clear")).not.toBeNull();
+  });
+
+  it("stays hidden for non-staff with no clan, and staff with the tag off", async () => {
+    session.publicId = "pubplain";
+    const el = await mount();
+    broadcast(profile({ publicId: "pubplain" }));
+    await openMenu(el);
+    expect(el.querySelector("#clan-tag-clear")).toBeNull();
+    button(el).click();
+    session.publicId = "pubstaff";
+    broadcast(staff(false));
+    await openMenu(el);
+    expect(el.querySelector("#clan-tag-clear")).toBeNull();
+  });
+});
+
 describe("home name bar and Settings stay in step", () => {
   type Modal = UserSettingModal & { updateComplete: Promise<unknown> };
   async function mountSettings(): Promise<Modal> {
@@ -803,6 +918,38 @@ describe("home name bar and Settings stay in step", () => {
     await s.updateComplete;
     expect(toggle(s).checked).toBe(true);
     await answer(1, false, el); // the menu's fails too (and no re-read)
+    await s.updateComplete;
+    expect(toggle(s).checked).toBe(true);
+    expect(buttonStaff(el)).toBe("lead_mod");
+  });
+
+  it("a hide from Settings shows on the bar only once it is stored", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    const s = await mountSettings();
+    await flipSettings(s, false);
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await answer(0, true, el);
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("a Settings save dropped for a newer one goes back when nothing was stored", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    const s = await mountSettings();
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // menu: hide, out
+    await flush(el);
+    await flipSettings(s, false); // Settings: hide, waits
+    await openMenu(el);
+    staffOption(el)!.click(); // menu: show, drops the Settings save
+    await flush(el);
+    await answer(0, false, el); // the menu's hide fails
+    await s.updateComplete;
+    // Settings' save was dropped and nothing was stored: back to on.
+    expect(toggle(s).checked).toBe(true);
+    await answer(1, false, el); // the menu's show fails too (no re-read)
     await s.updateComplete;
     expect(toggle(s).checked).toBe(true);
     expect(buttonStaff(el)).toBe("lead_mod");

@@ -558,6 +558,9 @@ export type SetStaffTagResult =
   | { ok: false; code: "cancelled" }
   | { ok: false; code: "failed" };
 
+// How long a staff tag save may take before it counts as failed.
+export const STAFF_TAG_SAVE_TIMEOUT_MS = 10_000;
+
 // PUT /users/@me/staff_tag { show }: "Show staff tag", staff only (403 for
 // anyone else). Idempotent: the body is the desired state. Invalidates the
 // cached /users/@me on success; the game server reads the new value at the
@@ -567,8 +570,6 @@ export type SetStaffTagResult =
 // PUT, and again on a 401, as saveCardLoadout does: reading the token can
 // wait on a refresh, and a sign-out or another account's sign-in meanwhile
 // must neither get this choice nor be signed out by this request's 401.
-export const STAFF_TAG_SAVE_TIMEOUT_MS = 10_000;
-
 export async function setStaffTagVisibility(
   show: boolean,
   stillWanted: () => boolean = () => true,

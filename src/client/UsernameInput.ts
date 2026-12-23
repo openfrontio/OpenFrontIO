@@ -242,6 +242,8 @@ export class UsernameInput extends LitElement {
   // (before the first of them, or confirmed since). A failed newest save
   // goes back to it.
   private staffTagStored = true;
+  // Shows from this bar not yet settled: any of them may still be stored.
+  private staffTagShowsOut = 0;
   private _isValid: boolean = true;
   private _lastValidatedLang: string | null = null;
 
@@ -468,6 +470,7 @@ export class UsernameInput extends LitElement {
     // still out: the button keeps showing the newer pick.
     if (this.staffTagPending?.publicId === saved.publicId) {
       this.staffTagStored = saved.showStaffTag;
+      this.requestUpdate();
       return;
     }
     this.staffTag = { ...this.staffTag, show: saved.showStaffTag };
@@ -481,7 +484,28 @@ export class UsernameInput extends LitElement {
 
   // The staff tag other players see in place of the clan tag, or null.
   private shownStaffRole(): StaffRole | null {
-    return this.staffTag.show ? this.staffRoleHere() : null;
+    return this.staffTagShown() ? this.staffRoleHere() : null;
+  }
+
+  // Whether the bar shows the staff tag: what a join made now would show.
+  // staffTag.show is the latest pick; while a save from this bar is out, a
+  // hide shows only once it is stored (the join may not wait for it), and a
+  // show shows at once. A quick hide then show never flickers.
+  private staffTagShown(): boolean {
+    if (this.staffTag.show) return true;
+    return (
+      this.staffTagPending !== null &&
+      (this.staffTagStored || this.staffTagShowsOut > 0)
+    );
+  }
+
+  // A hide from this bar is out and the tag still shows until it is stored.
+  private staffTagHiding(): boolean {
+    return (
+      this.staffRoleHere() !== null &&
+      !this.staffTag.show &&
+      this.staffTagShown()
+    );
   }
 
   // Staff only: show or hide the staff tag. The clan tag is left as it is,
@@ -499,14 +523,19 @@ export class UsernameInput extends LitElement {
     this.staffTagPending = { publicId: account, show };
     const confirmedBefore = staffTagConfirmations();
     this.staffTag = { ...this.staffTag, show };
+    if (show) this.staffTagShowsOut++;
     const result = await saveStaffTag(
       account,
       show,
       forAccount,
       confirmedBefore,
     );
+    if (show) this.staffTagShowsOut--;
     // A newer pick is out: it decides the button when it settles.
-    if (save !== this.staffTagSaves) return;
+    if (save !== this.staffTagSaves) {
+      this.requestUpdate();
+      return;
+    }
     this.staffTagPending = null;
     if (!forAccount()) return;
     if (result.kind === "saved") {
@@ -1271,7 +1300,9 @@ export class UsernameInput extends LitElement {
           }"
           aria-haspopup="dialog"
           aria-expanded=${this.clanMenuOpen ? "true" : "false"}
-          aria-busy=${this.clanCheckPending ? "true" : "false"}
+          aria-busy=${
+            this.clanCheckPending || this.staffTagHiding() ? "true" : "false"
+          }
           aria-invalid=${invalid ? "true" : "false"}
           aria-label=${translateText("username.clan_label")}
           title=${translateText("username.clan_label")}
@@ -1291,7 +1322,7 @@ export class UsernameInput extends LitElement {
                 >`
           }
           ${
-            this.clanCheckPending
+            this.clanCheckPending || this.staffTagHiding()
               ? html`<span
                   class="w-3 h-3 shrink-0 border-2 border-white/30 border-t-white/80 rounded-full animate-spin"
                   aria-hidden="true"
@@ -1407,9 +1438,12 @@ export class UsernameInput extends LitElement {
           class="mt-1.5 flex items-center gap-2 border-t border-white/10 pt-1.5"
         >
           ${
-            this.clanTag
+            // Staff with no clan still need it to hide the staff tag (or to
+            // retry after a failed hide).
+            this.clanTag || this.shownStaffRole() !== null
               ? html`<button
                   type="button"
+                  id="clan-tag-clear"
                   class="rounded-lg px-2 py-1 text-sm text-white/60 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
                   @click=${() => this.selectClan(null)}
                 >
@@ -1434,7 +1468,7 @@ export class UsernameInput extends LitElement {
   private renderStaffTagOption() {
     const role = this.staffRoleHere();
     if (role === null) return null;
-    const selected = this.staffTag.show;
+    const selected = this.staffTagShown();
     return html`
       <div
         class="px-2 pt-1 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-white/40"

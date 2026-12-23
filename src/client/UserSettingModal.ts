@@ -547,7 +547,12 @@ export class UserSettingModal extends BaseModal {
     if (!forAccount()) return;
     if (result.kind === "saved") {
       this.staffTag = { ...this.staffTag, show: result.show };
-    } else if (result.kind === "failed" && result.rollBack) {
+    } else if (
+      (result.kind === "failed" && result.rollBack) ||
+      // Dropped for a newer save (from the name bar), which reaches the
+      // switch only if it is confirmed: until then, show what is stored.
+      (result.kind === "dropped" && staffTagConfirmations() === confirmedBefore)
+    ) {
       this.staffTag = { ...this.staffTag, show: before };
     }
   }
