@@ -45,6 +45,8 @@ export class LobbyScenarioCard extends LitElement {
   // The same for the name and author, asked again every while: an answer
   // older than the last one asked for is dropped.
   private details = 0;
+  // Name and author requests not answered yet: no re-ask while one is.
+  private detailsPending = 0;
 
   createRenderRoot() {
     return this;
@@ -57,7 +59,11 @@ export class LobbyScenarioCard extends LitElement {
     whileConnected(this, () => {
       const timer = setInterval(() => {
         const scenario = this.scenario;
-        if (scenario !== null && this.shown !== null)
+        if (
+          scenario !== null &&
+          this.shown !== null &&
+          this.detailsPending === 0
+        )
           this.loadDetail(scenario.id, this.shown, true);
       }, SCENARIO_NAME_STALE_MS);
       return () => clearInterval(timer);
@@ -86,7 +92,9 @@ export class LobbyScenarioCard extends LitElement {
   // a scenario no longer there loses both, a failed request keeps them.
   private loadDetail(id: string, key: string, again: boolean) {
     const asked = ++this.details;
+    this.detailsPending++;
     void getPublishedScenario(id).then((detail) => {
+      this.detailsPending--;
       if (this.shown !== key || asked !== this.details) return;
       if (typeof detail !== "string") {
         this.name = detail.name;

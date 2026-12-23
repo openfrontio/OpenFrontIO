@@ -150,19 +150,41 @@ describe("<lobby-scenario-card>", () => {
     });
 
     it("drops an answer older than the last one asked for", async () => {
-      const el = await card();
+      // Picked, replaced, picked again: the first ask answers last.
       let slow: (detail: unknown) => void = () => {};
-      api.getPublishedScenario.mockReturnValueOnce(
-        new Promise((r) => (slow = r)),
-      );
-      await later(el);
-      api.getPublishedScenario.mockResolvedValueOnce("not_found");
-      await later(el);
+      api.getPublishedScenario.mockReset();
+      api.getPublishedScenario
+        .mockReturnValueOnce(new Promise((r) => (slow = r)))
+        .mockResolvedValueOnce({ name: "Other" })
+        .mockResolvedValueOnce("not_found");
+      const el = await card();
+      el.scenario = { ...SCENARIO, id: "Other123" };
+      await flush();
+      await el.updateComplete;
+      el.scenario = SCENARIO;
+      await flush();
+      await el.updateComplete;
       expect(el.querySelector("make-your-own-cta")).toBeNull();
       slow({ name: "Europe 1939", author: "Mapper.0042" });
       await flush();
       await el.updateComplete;
       expect(el.querySelector("make-your-own-cta")).toBeNull();
+    });
+
+    it("doesn't ask again while it is still waiting for an answer", async () => {
+      let slow: (detail: unknown) => void = () => {};
+      api.getPublishedScenario.mockReset();
+      api.getPublishedScenario.mockReturnValueOnce(
+        new Promise((r) => (slow = r)),
+      );
+      api.getPublishedScenario.mockResolvedValueOnce("request_failed");
+      const el = await card();
+      await later(el);
+      expect(api.getPublishedScenario).toHaveBeenCalledTimes(1);
+      slow({ name: "Europe 1939", author: "Mapper.0042" });
+      await flush();
+      await el.updateComplete;
+      expect(el.querySelector("make-your-own-cta")!.author).toBe("Mapper.0042");
     });
 
     it("stops asking once it is off the page", async () => {
