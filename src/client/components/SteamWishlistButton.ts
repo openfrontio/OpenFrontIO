@@ -1,10 +1,11 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, nothing } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, query } from "lit/decorators.js";
+import { analytics } from "../Analytics";
 import { isDesktopShell } from "../DesktopShell";
 import { gamePortal } from "../GamePortal";
 import { translateText } from "../Utils";
-import { steamStoreUrl } from "./SteamWishlist";
+import { steamStoreUrl, watchSteamCtaView } from "./SteamWishlist";
 
 /**
  * Wide, short promo strip linking to the Steam store page, for slots too short
@@ -17,15 +18,45 @@ import { steamStoreUrl } from "./SteamWishlist";
  * Carries the same UTM campaign tagging as the widget, so footer clicks land in
  * the Steamworks dashboard alongside it. Self-hides inside either app shell
  * (Steam, Android) and on Poki, matching `<steam-wishlist>`.
+ *
+ * Counts itself seen (steam_cta_view) once it is on screen, and each click
+ * (steam_cta_click), under its campaign as the placement.
  */
 @customElement("steam-wishlist-button")
 export class SteamWishlistButton extends LitElement {
   /** UTM campaign identifying the placement, e.g. "homepage". */
   @property({ type: String }) campaign = "";
 
+  @query("a") private link!: HTMLAnchorElement | null;
+
+  private stopSeen?: () => void;
+
   createRenderRoot() {
     return this;
   }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.stopSeen?.();
+    this.stopSeen = undefined;
+  }
+
+  protected updated() {
+    if (this.link === null) {
+      this.stopSeen?.();
+      this.stopSeen = undefined;
+      return;
+    }
+    this.stopSeen ??= watchSteamCtaView(this.link, this.campaign, "button");
+  }
+
+  private onClick = () => {
+    analytics().track({
+      event: "steam_cta_click",
+      placement: this.campaign,
+      kind: "button",
+    });
+  };
 
   render() {
     if (isDesktopShell() || gamePortal.name() === "poki") return nothing;
@@ -35,6 +66,7 @@ export class SteamWishlistButton extends LitElement {
         href=${steamStoreUrl(this.campaign)}
         target="_blank"
         rel="noopener noreferrer"
+        @click=${this.onClick}
         class="group flex w-full items-center justify-center gap-3 rounded border-t border-l border-[#424c5c] bg-[linear-gradient(130deg,#3b4351,#282e39)] px-3 py-2 shadow-md transition-shadow hover:shadow-lg xl:justify-start"
       >
         <img

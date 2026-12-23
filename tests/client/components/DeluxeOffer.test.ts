@@ -6,6 +6,7 @@ import { hideFloatingTooltip } from "../../../src/client/components/FloatingTool
 const track = vi.hoisted(() => vi.fn());
 vi.mock("../../../src/client/Analytics", () => ({
   analytics: () => ({ track }),
+  analyticsPlatform: () => "web",
 }));
 
 const userMe = vi.hoisted(() => ({
