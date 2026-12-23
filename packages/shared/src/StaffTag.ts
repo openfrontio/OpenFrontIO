@@ -3,7 +3,14 @@ import { z } from "zod";
 // The staff roles the API shows (lowest first). The API maps the admin panel
 // role to one of these; null means not staff. Append new roles last: the wire
 // encodes them by index (zbin enum), and the map name pass packs index + 1.
-export const STAFF_ROLES = ["jr_mod", "mod", "lead_mod", "admin"] as const;
+// "of_team" is the root panel role, shown as [OF TEAM].
+export const STAFF_ROLES = [
+  "jr_mod",
+  "mod",
+  "lead_mod",
+  "admin",
+  "of_team",
+] as const;
 
 export const StaffRoleSchema = z.enum(STAFF_ROLES);
 
@@ -23,6 +30,8 @@ export const STAFF_TAG_STYLE: Record<StaffRole, StaffTagStyle> = {
   mod: { textKey: "staff_tag.mod", colors: ["#e47f37"] },
   lead_mod: { textKey: "staff_tag.lead_mod", colors: ["#ffba26", "#ff0044"] },
   admin: { textKey: "staff_tag.admin", colors: ["#00f1ff", "#8d00ff"] },
+  // White to the OpenFront logo's lighter blue.
+  of_team: { textKey: "staff_tag.of_team", colors: ["#ffffff", "#0084d1"] },
 };
 
 /**
