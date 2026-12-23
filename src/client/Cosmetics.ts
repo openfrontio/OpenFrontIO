@@ -92,6 +92,7 @@ import {
 import { PURCHASE_REFUSED } from "./PurchaseRefused";
 import { currentPrice } from "./SalePrice";
 import { noteServerDate, serverNow } from "./ServerClock";
+import { staffTagProfileRead, staffTagReadEpoch } from "./StaffTagEvents";
 import { storeItemKey, storePlatform } from "./StoreTracking";
 import { STEAM_TIER_CHANGE_IN_APP } from "./SubscriptionPolicy";
 import {
@@ -487,32 +488,47 @@ if (typeof document !== "undefined") {
   document.addEventListener("session-reauth", bump);
   document.addEventListener("session-cleared", bump);
 }
+/**
+ * Call when a profile read starts. The check it returns says whether a
+ * profile that read got still belongs to this session: false after a
+ * sign-out or a portal account change, or once another account holds the
+ * session.
+ */
+export function profileReadSession(): (fresh: UserMeResponse) => boolean {
+  const session = freshUserMeSession;
+  // The session's subject when this read starts: the account it's for.
+  const sub = currentSessionSub();
+  return (fresh) => {
+    if (session !== freshUserMeSession) return false;
+    // An ordinary token refresh can install another account (another tab's
+    // sign-in) with no session event. That's a session for another subject
+    // than the read started under (its publicId may not be known yet), or
+    // one whose known publicId differs. No session for now (a refresh that
+    // failed) isn't another account; a sign-out has its event.
+    const signedInAs = currentPublicId();
+    return !(
+      (sub !== null && isOtherSession(sub)) ||
+      (signedInAs !== null && fresh.player.publicId !== signedInAs)
+    );
+  };
+}
+
 export async function broadcastFreshUserMe(
   beforeBroadcast?: (fresh: UserMeResponse) => void,
 ): Promise<UserMeResponse | false> {
   const requestId = ++freshUserMeRequestId;
-  const session = freshUserMeSession;
-  // The session's subject when this read starts: the account it's for.
-  const sub = currentSessionSub();
+  const readStarted = staffTagReadEpoch();
+  const stillOurs = profileReadSession();
   invalidateUserMe();
   const fresh = await getUserMe();
   if (fresh !== false) beforeBroadcast?.(fresh);
   // A newer refresh owns the broadcast, even if it is still pending or failed.
   if (fresh === false || requestId !== freshUserMeRequestId) return fresh;
-  if (session !== freshUserMeSession) return fresh;
-  // An ordinary token refresh can install another account (another tab's
-  // sign-in) with no session event: a profile read under one account is
-  // never broadcast while another holds the session. That's a session for
-  // another subject than this read started under (its publicId may not be
-  // known yet), or one whose known publicId differs. No session for now (a
-  // refresh that failed) isn't another account; a sign-out has its event.
-  const signedInAs = currentPublicId();
-  if (
-    (sub !== null && isOtherSession(sub)) ||
-    (signedInAs !== null && fresh.player.publicId !== signedInAs)
-  ) {
-    return fresh;
-  }
+  // A profile read under one account is never broadcast once another (or
+  // none) holds the session.
+  if (!stillOurs(fresh)) return fresh;
+  // What is stored now, as the screens are told.
+  staffTagProfileRead(fresh.player.publicId, readStarted);
   document.dispatchEvent(
     new CustomEvent("userMeResponse", {
       detail: fresh,
