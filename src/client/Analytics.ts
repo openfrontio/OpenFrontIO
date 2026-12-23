@@ -2,6 +2,10 @@ import type {
   StoreOpenSource,
   StorePlacement,
 } from "@openfront/shared/ApiSchemas";
+import {
+  type AnalyticsPlatform,
+  CLIENT_PLATFORM_PARAM,
+} from "@openfront/shared/WireSchemas";
 import { getApiBase } from "./ApiBase";
 import { peekAuthHeader } from "./Auth";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
@@ -144,7 +148,7 @@ export type BuyClickResult =
 type QueuedEvent = AnalyticsEvent & { event_id: string; client_ts: number };
 
 export interface EventsBody {
-  platform: "web" | "steam" | "crazygames" | "android" | "ios";
+  platform: AnalyticsPlatform;
   client_version: string;
   device: "desktop" | "mobile" | "tablet";
   session_id: string;
@@ -163,6 +167,17 @@ export function analyticsPlatform(): EventsBody["platform"] {
   if (isDesktopShell()) return "android";
   if (crazyGamesSDK.isOnCrazyGames()) return "crazygames";
   return "web";
+}
+
+// The URL with this client's platform added as a query parameter, for the
+// API and game server calls whose spend or order is recorded per platform
+// (shop buys, checkout, reward claims, donations, lobby queue and boost) and
+// for the game socket. Analytics only: nothing is decided on it. A query
+// parameter rather than a header, so an API or game server that doesn't read
+// it yet ignores it, and no CORS preflight changes.
+export function withClientPlatform(url: string): string {
+  const separator = url.includes("?") ? "&" : "?";
+  return `${url}${separator}${CLIENT_PLATFORM_PARAM}=${analyticsPlatform()}`;
 }
 
 export function analyticsDevice(): EventsBody["device"] {

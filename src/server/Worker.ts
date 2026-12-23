@@ -41,6 +41,7 @@ import { fileURLToPath } from "url";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { registerAdminBotRoutes } from "./AdminBotRoutes";
+import { analyticsPlatformFromUrl } from "./AnalyticsPlatform";
 import { censorPlayer } from "./Censor";
 import { Client } from "./Client";
 import { gameApiCors } from "./GameApiCors";
@@ -537,7 +538,8 @@ export async function startWorker() {
       // testable locally (same precedent as the listing subscription check).
       ServerEnv.env() === GameEnv.Dev
         ? async () => ({ type: "success" })
-        : () => payForLobbyQueue(token, game.id),
+        : () =>
+            payForLobbyQueue(token, game.id, analyticsPlatformFromUrl(req.url)),
     );
     if (outcome.status === 502) {
       log.warn("lobby queue payment failed", { gameID: game.id });
@@ -590,7 +592,8 @@ export async function startWorker() {
       // Dev has no payment backend; skip the charge, like the queue route.
       ServerEnv.env() === GameEnv.Dev
         ? async () => ({ type: "success" })
-        : () => payForMapBoost(token, game.id),
+        : () =>
+            payForMapBoost(token, game.id, analyticsPlatformFromUrl(req.url)),
     );
     if (outcome.status === 502) {
       log.warn("map boost payment failed", { gameID: game.id });
@@ -641,6 +644,9 @@ export async function startWorker() {
 
   // WebSocket handling
   wss.on("connection", (ws: WebSocket, req) => {
+    // Analytics only (it goes into the game record): the platform the client
+    // put on the socket URL. Missing or unknown (an older client) is undefined.
+    const analyticsPlatform = analyticsPlatformFromUrl(req.url);
     ws.on("message", async (message: Buffer) => {
       const ip = getClientIp(req);
 
@@ -1165,6 +1171,7 @@ export async function startWorker() {
           anonymized,
           hideClanTagInTeams,
           hideCard,
+          analyticsPlatform,
         );
 
         const joinResult = gm.joinClient(client, clientMsg.gameID);

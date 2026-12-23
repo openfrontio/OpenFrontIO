@@ -8,6 +8,7 @@ import {
   type AnalyticsEvent,
   type EventsBody,
   type SendResult,
+  withClientPlatform,
 } from "../../src/client/Analytics";
 import { getApiBase } from "../../src/client/ApiBase";
 import {
@@ -338,5 +339,24 @@ describe("analyticsPlatform", () => {
     expect(analyticsPlatform()).toBe("ios");
     window.openfrontDesktop = {};
     expect(analyticsPlatform()).toBe("ios");
+  });
+});
+
+describe("withClientPlatform", () => {
+  afterEach(() => {
+    delete window.openfrontDesktop;
+  });
+
+  it("adds the platform as the URL's query", () => {
+    window.openfrontDesktop = { steam: {} };
+    expect(withClientPlatform("https://api.test/shop/purchase")).toBe(
+      "https://api.test/shop/purchase?client_platform=steam",
+    );
+  });
+
+  it("appends to a URL that already has a query", () => {
+    expect(withClientPlatform("wss://game.test/w1?x=1")).toBe(
+      "wss://game.test/w1?x=1&client_platform=web",
+    );
   });
 });

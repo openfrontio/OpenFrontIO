@@ -32,6 +32,7 @@ import {
   DiscordInviteResponseSchema,
   JoinClanResponseSchema,
 } from "@openfront/shared/ClanApiSchemas";
+import { withClientPlatform } from "./Analytics";
 import { getApiBase, getUserMe } from "./Api";
 import { getAuthHeader } from "./Auth";
 
@@ -734,11 +735,14 @@ export async function donateToClan(
 ): Promise<true | { error: string }> {
   let res: Response;
   try {
-    res = await clanFetch(`/clans/${encodeURIComponent(tag)}/donate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ currencyType, amount, idempotencyKey }),
-    });
+    res = await clanFetch(
+      withClientPlatform(`/clans/${encodeURIComponent(tag)}/donate`),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currencyType, amount, idempotencyKey }),
+      },
+    );
   } catch {
     return { error: "clan_modal.error_network" };
   }
