@@ -166,5 +166,18 @@ describe("golden wire vectors", () => {
         }),
       ),
     ).toBe("c101" + "026162" + "02416c" + "05" + "026267" + "03");
+    // "of_team", appended last (STAFF_ROLES[4]), still takes one byte.
+    expect(
+      hex(
+        S.serialize({
+          clientID: "ab",
+          username: "Al",
+          clanTag: null,
+          levelBadge: 5,
+          cardBackground: "bg",
+          staff: "of_team",
+        }),
+      ),
+    ).toBe("c101" + "026162" + "02416c" + "05" + "026267" + "04");
   });
 });

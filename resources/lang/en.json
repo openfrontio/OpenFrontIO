@@ -3646,7 +3646,8 @@
     "admin": "CM",
     "jr_mod": "JR MOD",
     "lead_mod": "LEAD MOD",
-    "mod": "MOD"
+    "mod": "MOD",
+    "of_team": "OF TEAM"
   },
   "starter_offer": {
     "buy": "Get it for {price}",
@@ -4359,6 +4360,7 @@
     "clan_custom": "Other tag",
     "clan_label": "Clan tag",
     "clan_none_joined": "You haven't joined a clan yet.",
+    "clan_staff_tag": "Staff tag",
     "clan_your_clans": "Your clans",
     "enter_username": "Enter your username",
     "invalid_chars": "Username can only contain letters, numbers, spaces, underscores, hyphens, and periods.",
