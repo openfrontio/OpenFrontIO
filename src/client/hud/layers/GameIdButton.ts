@@ -25,7 +25,7 @@ export function gameIdButton(id: string, className = ""): TemplateResult {
       class="${BUTTON} ${className}"
       data-game-id
       translate="no"
-      title=${translateText("common.click_to_copy")}
+      title=${translateText("common.click_to_copy_game_id")}
       aria-label=${`${translateText("help_modal.game_id_tooltip")} ${id}`}
       @mousedown=${(e: MouseEvent) => {
         // Without a clipboard the ID is copied by hand, so let the press
