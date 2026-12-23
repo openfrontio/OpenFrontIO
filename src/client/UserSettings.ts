@@ -357,11 +357,12 @@ function settingsStorage(): Storage | null {
   }
 }
 
-function readStored(key: string): string | null {
+/** Returns null when nothing is stored, undefined when it can't be read. */
+function readStored(key: string): string | null | undefined {
   try {
-    return settingsStorage()?.getItem(key) ?? null;
+    return settingsStorage()?.getItem(key);
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -389,6 +390,11 @@ function removeStored(key: string): boolean {
   }
 }
 
+/** Removes `key` unless another tab has changed it from `value` since. */
+function removeStoredIf(key: string, value: string | null): boolean {
+  return readStored(key) === value && removeStored(key);
+}
+
 export class UserSettings {
   private static cache = new Map<string, string | null>();
   /**
@@ -397,6 +403,11 @@ export class UserSettings {
    * since it was cached.
    */
   private static unsavedKeys = new Set<string>();
+  /**
+   * Logged-out selections still in storage after a login could not move them,
+   * by key. Already applied, so only a different stored value is a new one.
+   */
+  private static leftovers = new Map<string, string>();
   /** publicId of the logged-in player, or null when logged out. */
   private static playerId: string | null = null;
 
@@ -415,24 +426,7 @@ export class UserSettings {
     const settings = new UserSettings();
     if (playerId !== null) {
       for (const key of PER_PLAYER_KEYS) {
-        // Storage first: another tab may have changed or already moved the
-        // selection since this one cached it. A selection that could not be
-        // persisted exists only in the cache.
-        const bare = UserSettings.unsavedKeys.has(key)
-          ? (UserSettings.cache.get(key) ?? null)
-          : readStored(key);
-        // The cached one always goes: left there, it would show again on
-        // logout.
-        UserSettings.cache.set(key, null);
-        if (bare === null) continue;
-        const scopedKey = `${key}:${playerId}`;
-        UserSettings.cache.set(scopedKey, bare);
-        // A failed write (storage full or unavailable) keeps the stored bare
-        // copy, which may be the only persisted one, for the next page load
-        // to retry. Marking it unsaved keeps later logins this session from
-        // migrating it again over newer selections.
-        const moved = writeStored(scopedKey, bare) && removeStored(key);
-        UserSettings.trackPersisted(key, moved);
+        UserSettings.moveToPlayer(key, `${key}:${playerId}`);
       }
     }
     // The active selections changed with the identity; let listeners re-read.
@@ -446,9 +440,64 @@ export class UserSettings {
     return UserSettings.playerId;
   }
 
+  /** Moves a logged-out selection, if there is one, to the player's scope. */
+  private static moveToPlayer(key: string, scopedKey: string): void {
+    const { cache, unsavedKeys, leftovers } = UserSettings;
+    // Storage first: another tab may have changed or already moved the
+    // selection since this one cached it. The cache is only for a selection
+    // that could not be persisted, or when storage can't be read.
+    const stored = readStored(key);
+    let bare: string | null;
+    if (stored === undefined || unsavedKeys.has(key)) {
+      bare = cache.get(key) ?? null;
+    } else {
+      bare = stored === leftovers.get(key) ? null : stored;
+    }
+    // The cached one always goes: left there, it would show again on logout.
+    cache.set(key, null);
+    unsavedKeys.delete(key);
+
+    let moved = false;
+    if (bare !== null) {
+      cache.set(scopedKey, bare);
+      const persisted = writeStored(scopedKey, bare);
+      UserSettings.trackPersisted(scopedKey, persisted);
+      moved = persisted && removeStoredIf(key, stored ?? null);
+    } else if (stored !== undefined && !unsavedKeys.has(scopedKey)) {
+      // Another tab may have changed the player's own selection too.
+      cache.delete(scopedKey);
+    }
+
+    // A failed write (storage full or unavailable) keeps the stored bare copy,
+    // which may be the only persisted one, for the next page load to retry.
+    // Later logins this session must not move it over newer selections.
+    const left = stored === undefined ? bare : stored;
+    if (!moved && left !== null) leftovers.set(key, left);
+    else if (stored !== undefined) leftovers.delete(key);
+  }
+
   private static trackPersisted(storageKey: string, persisted: boolean): void {
     if (persisted) UserSettings.unsavedKeys.delete(storageKey);
     else UserSettings.unsavedKeys.add(storageKey);
+  }
+
+  /** Records a change to `key`, stored under `storageKey`. */
+  private static trackChange(
+    key: string,
+    storageKey: string,
+    persisted: boolean,
+  ): void {
+    UserSettings.trackPersisted(storageKey, persisted);
+    const leftover = UserSettings.leftovers.get(key);
+    if (leftover === undefined) return;
+    if (storageKey === key) {
+      // Changed while logged out, so it's a new selection to move.
+      UserSettings.leftovers.delete(key);
+    } else if (persisted) {
+      // The player's newer selection is saved, so the old one can go: the next
+      // page load would move it over this one.
+      if (removeStoredIf(key, leftover)) UserSettings.leftovers.delete(key);
+    }
   }
 
   private storageKey(key: string): string {
@@ -475,7 +524,7 @@ export class UserSettings {
   private getCached(key: string): string | null {
     const storageKey = this.storageKey(key);
     if (!UserSettings.cache.has(storageKey)) {
-      UserSettings.cache.set(storageKey, readStored(storageKey));
+      UserSettings.cache.set(storageKey, readStored(storageKey) ?? null);
     }
     return UserSettings.cache.get(storageKey) ?? null;
   }
@@ -491,7 +540,7 @@ export class UserSettings {
   ): boolean {
     const storageKey = this.storageKey(key);
     const persisted = writeStored(storageKey, value);
-    UserSettings.trackPersisted(storageKey, persisted);
+    UserSettings.trackChange(key, storageKey, persisted);
     UserSettings.cache.set(storageKey, value);
     if (emitChange) {
       this.emitChange(key, value);
@@ -502,7 +551,7 @@ export class UserSettings {
   public removeCached(key: string, emitChange: boolean = true): boolean {
     const storageKey = this.storageKey(key);
     const persisted = removeStored(storageKey);
-    UserSettings.trackPersisted(storageKey, persisted);
+    UserSettings.trackChange(key, storageKey, persisted);
     UserSettings.cache.set(storageKey, null);
     if (emitChange) {
       this.emitChange(key, null);
