@@ -2338,8 +2338,10 @@ export class GameServer {
     viewer?: ClientID,
     friendsFor?: (client: Client) => ClientID[] | undefined,
   ): GameInfo {
-    // Goes out over the unauthenticated /api/game/:id route and the per-second
-    // lobby_info broadcast, so strip secrets (see sanitizeConfigForWire).
+    // Goes out over the per-second lobby_info broadcast (and to the admin
+    // bot), so strip secrets (see sanitizeConfigForWire). The roster in here
+    // is for people in the lobby: the HTTP /api/game/:id route sends
+    // previewInfo() instead.
     const gameConfig = sanitizeConfigForWire(this.gameConfig);
     const active = this.clients.active();
     const previewTeams =
@@ -2366,6 +2368,45 @@ export class GameServer {
         version: this.scenario.lobby.version,
         hash: this.scenario.lobby.hash,
       },
+    };
+  }
+
+  /**
+   * The slice of gameInfo() that leaves the lobby over HTTP (GET
+   * /api/game/:id): what a link preview and the in-game host panel read, and
+   * no roster. A public lobby's seated players (names, clan tags, who hides
+   * their level) would otherwise let anyone enumerate the lobbies and look
+   * for a streamer.
+   *
+   * The one person named is the host of a private lobby that shows names, as
+   * the preview card does ("Host: …"); a username and clan tag only, none of
+   * the badge, verified or card fields.
+   */
+  public previewInfo(): GameInfo {
+    const info = this.gameInfo();
+    const hostVisible =
+      this.gameConfig.gameType === GameType.Private &&
+      !this.gameConfig.anonymizeNames;
+    const host = hostVisible
+      ? info.clients?.find((c) => c.clientID === info.lobbyCreatorClientID)
+      : undefined;
+    return {
+      gameID: info.gameID,
+      serverTime: info.serverTime,
+      gameConfig: info.gameConfig,
+      listed: info.listed,
+      ...(host !== undefined
+        ? {
+            lobbyCreatorClientID: host.clientID,
+            clients: [
+              {
+                clientID: host.clientID,
+                username: host.username,
+                clanTag: host.clanTag,
+              },
+            ],
+          }
+        : {}),
     };
   }
 
