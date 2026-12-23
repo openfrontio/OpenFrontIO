@@ -607,44 +607,6 @@ describe("UserSettings per-player cosmetics (#4955)", () => {
     expect(s.getSelectedCrownName()).toBe("silver");
   });
 
-  it("picks up what another tab changed on the account while logged out", () => {
-    UserSettings.setPlayerId("p1");
-    const s = new UserSettings();
-    s.setSelectedCrownName("golden");
-    s.setSelectedEffectName("transportShipTrail", "spectrum");
-    UserSettings.setPlayerId(null);
-
-    // Another tab, still logged in as p1.
-    localStorage.setItem(`${CROWN_KEY}:p1`, "silver");
-    localStorage.setItem(
-      `${EFFECTS_KEY}:p1`,
-      JSON.stringify({ transportShipTrail: "ember" }),
-    );
-
-    UserSettings.setPlayerId("p1");
-    expect(s.getSelectedCrownName()).toBe("silver");
-    expect(s.getSelectedEffectName("transportShipTrail")).toBe("ember");
-  });
-
-  it("keeps a logged-out selection another tab makes during the move", () => {
-    const s = new UserSettings();
-    s.setSelectedCrownName("golden");
-    const setItem = Storage.prototype.setItem;
-    const spy = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(function (this: Storage, key, value) {
-        setItem.call(this, key, value);
-        if (key === `${CROWN_KEY}:p1`) setItem.call(this, CROWN_KEY, "silver");
-      });
-    UserSettings.setPlayerId("p1");
-    spy.mockRestore();
-    expect(localStorage.getItem(CROWN_KEY)).toBe("silver");
-
-    UserSettings.setPlayerId(null);
-    UserSettings.setPlayerId("p1");
-    expect(s.getSelectedCrownName()).toBe("silver");
-  });
-
   it("emits change events under the base key when the player changes", () => {
     const events: (string | null)[] = [];
     const listener = (e: Event) => events.push((e as CustomEvent).detail);

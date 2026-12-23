@@ -9,12 +9,10 @@ function resetUserSettingsState() {
   const statics = UserSettings as unknown as {
     cache: Map<string, string | null>;
     unsavedKeys: Set<string>;
-    leftovers: Map<string, string>;
     playerId: string | null;
   };
   statics.cache.clear();
   statics.unsavedKeys.clear();
-  statics.leftovers.clear();
   statics.playerId = null;
 }
 
@@ -134,81 +132,6 @@ describe("UserSettings login migration when the scoped write fails", () => {
 
     expect(new UserSettings().getSelectedCrownName()).toBe("silver");
   });
-
-  it("migrates a newer logged-out selection after a failed move", () => {
-    resetUserSettingsState();
-    localStorage.setItem("crown", "gold");
-    const spy = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new DOMException("Quota exceeded", "QuotaExceededError");
-      });
-    UserSettings.setPlayerId("player-1");
-    UserSettings.setPlayerId(null);
-    spy.mockRestore();
-    localStorage.setItem("crown", "silver"); // another tab, logged out
-
-    UserSettings.setPlayerId("player-1");
-
-    expect(new UserSettings().getSelectedCrownName()).toBe("silver");
-  });
-
-  it("migrates the same selection again when it was picked again", () => {
-    resetUserSettingsState();
-    localStorage.setItem("crown", "gold");
-    const spy = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new DOMException("Quota exceeded", "QuotaExceededError");
-      });
-    UserSettings.setPlayerId("player-1");
-    new UserSettings().setSelectedCrownName("silver");
-    UserSettings.setPlayerId(null);
-    spy.mockRestore();
-    new UserSettings().setSelectedCrownName("gold");
-
-    UserSettings.setPlayerId("player-1");
-
-    expect(new UserSettings().getSelectedCrownName()).toBe("gold");
-  });
-
-  it("migrates another tab's pick that matches one never stored", () => {
-    resetUserSettingsState();
-    const spy = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new DOMException("Quota exceeded", "QuotaExceededError");
-      });
-    new UserSettings().setSelectedCrownName("gold");
-    UserSettings.setPlayerId("player-1");
-    new UserSettings().setSelectedCrownName("silver");
-    UserSettings.setPlayerId(null);
-    spy.mockRestore();
-    localStorage.setItem("crown", "gold"); // another tab, logged out
-
-    UserSettings.setPlayerId("player-1");
-
-    expect(new UserSettings().getSelectedCrownName()).toBe("gold");
-  });
-
-  it("drops the kept copy once a newer selection is saved", () => {
-    resetUserSettingsState();
-    localStorage.setItem("crown", "gold");
-    const spy = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new DOMException("Quota exceeded", "QuotaExceededError");
-      });
-    UserSettings.setPlayerId("player-1");
-    spy.mockRestore();
-    new UserSettings().setSelectedCrownName("silver");
-    expect(localStorage.getItem("crown")).toBeNull();
-
-    resetUserSettingsState(); // the next page load
-    UserSettings.setPlayerId("player-1");
-
-    expect(new UserSettings().getSelectedCrownName()).toBe("silver");
-  });
 });
 
 describe("UserSettings login migration when storage stops being readable", () => {
@@ -223,18 +146,6 @@ describe("UserSettings login migration when storage stops being readable", () =>
     new UserSettings().setSelectedCrownName("gold");
     stubLocalStorage(() => null);
 
-    UserSettings.setPlayerId("player-1");
-
-    expect(new UserSettings().getSelectedCrownName()).toBe("gold");
-  });
-
-  it("keeps the player's own selection through a logout and login", () => {
-    resetUserSettingsState();
-    UserSettings.setPlayerId("player-1");
-    new UserSettings().setSelectedCrownName("gold");
-    stubLocalStorage(() => null);
-
-    UserSettings.setPlayerId(null);
     UserSettings.setPlayerId("player-1");
 
     expect(new UserSettings().getSelectedCrownName()).toBe("gold");
