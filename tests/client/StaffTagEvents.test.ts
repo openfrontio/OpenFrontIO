@@ -38,3 +38,35 @@ describe("staff tag save helpers", () => {
     expect(withSaveSince(noId, before)).toBe(noId);
   });
 });
+
+describe("unknown shows", () => {
+  it("only a read started after it, a confirmed save or another session ends it", async () => {
+    const ev = await import("../../src/client/StaffTagEvents");
+    const before = ev.staffTagReadEpoch();
+    const failed = ev.staffTagFailureEpoch();
+    ev.markStaffTagShowUnknown("pubsample", failed);
+    expect(ev.staffTagShowUnknown("pubsample")).toBe(true);
+    ev.staffTagProfileRead("pubsample", before); // started before: no
+    expect(ev.staffTagShowUnknown("pubsample")).toBe(true);
+    ev.staffTagProfileRead("pubother", ev.staffTagReadEpoch()); // other account
+    expect(ev.staffTagShowUnknown("pubsample")).toBe(true);
+    ev.staffTagProfileRead("pubsample", ev.staffTagReadEpoch());
+    expect(ev.staffTagShowUnknown("pubsample")).toBe(false);
+
+    ev.markStaffTagShowUnknown("pubsample", ev.staffTagFailureEpoch());
+    ev.announceStaffTagSaved({ publicId: "pubsample", showStaffTag: false });
+    expect(ev.staffTagShowUnknown("pubsample")).toBe(false);
+
+    ev.markStaffTagShowUnknown("pubsample", ev.staffTagFailureEpoch());
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: { player: { publicId: "pubsample" } },
+      }),
+    );
+    expect(ev.staffTagShowUnknown("pubsample")).toBe(true); // same account
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", { detail: false }),
+    );
+    expect(ev.staffTagShowUnknown("pubsample")).toBe(false); // signed out
+  });
+});

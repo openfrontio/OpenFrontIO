@@ -81,13 +81,22 @@ describe("setStaffTagVisibility", () => {
     expect(await pending).toEqual({ ok: false, code: "failed" });
   });
 
-  it("maps 403 (not staff) to failed", async () => {
+  it("maps 403 (not staff) to a refused failure: certainly not stored", async () => {
     fetchSpy.mockResolvedValue(response(403, { error: "Forbidden" }));
     expect(await setStaffTagVisibility(true)).toEqual({
       ok: false,
       code: "failed",
+      refused: true,
     });
     expect(logOut).not.toHaveBeenCalled();
+  });
+
+  it("maps a 5xx to a failure that may have been stored", async () => {
+    fetchSpy.mockResolvedValue(response(503, {}));
+    expect(await setStaffTagVisibility(true)).toEqual({
+      ok: false,
+      code: "failed",
+    });
   });
 
   it("maps 401 to logged_out", async () => {

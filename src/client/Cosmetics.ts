@@ -92,6 +92,7 @@ import {
 import { PURCHASE_REFUSED } from "./PurchaseRefused";
 import { currentPrice } from "./SalePrice";
 import { noteServerDate, serverNow } from "./ServerClock";
+import { staffTagProfileRead, staffTagReadEpoch } from "./StaffTagEvents";
 import { storeItemKey, storePlatform } from "./StoreTracking";
 import { STEAM_TIER_CHANGE_IN_APP } from "./SubscriptionPolicy";
 import {
@@ -491,6 +492,7 @@ export async function broadcastFreshUserMe(
   beforeBroadcast?: (fresh: UserMeResponse) => void,
 ): Promise<UserMeResponse | false> {
   const requestId = ++freshUserMeRequestId;
+  const readStarted = staffTagReadEpoch();
   const session = freshUserMeSession;
   // The session's subject when this read starts: the account it's for.
   const sub = currentSessionSub();
@@ -513,6 +515,8 @@ export async function broadcastFreshUserMe(
   ) {
     return fresh;
   }
+  // What is stored now, as the screens are told.
+  staffTagProfileRead(fresh.player.publicId, readStarted);
   document.dispatchEvent(
     new CustomEvent("userMeResponse", {
       detail: fresh,

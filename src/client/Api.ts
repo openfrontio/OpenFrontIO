@@ -556,7 +556,10 @@ export type SetStaffTagResult =
   | { ok: false; code: "logged_out" }
   // The account changed before the request went out (stillWanted false).
   | { ok: false; code: "cancelled" }
-  | { ok: false; code: "failed" };
+  // Not saved, or not known to be. `refused`: the API answered 4xx, so it
+  // certainly wasn't stored. Without it (a timeout, a network error, a 5xx
+  // or an unreadable answer) it may have been.
+  | { ok: false; code: "failed"; refused?: true };
 
 // How long a staff tag save may take before it counts as failed.
 export const STAFF_TAG_SAVE_TIMEOUT_MS = 10_000;
@@ -599,7 +602,9 @@ export async function setStaffTagVisibility(
         response.status,
         response.statusText,
       );
-      return { ok: false, code: "failed" };
+      return response.status >= 400 && response.status < 500
+        ? { ok: false, code: "failed", refused: true }
+        : { ok: false, code: "failed" };
     }
     const parsed = StaffTagResponseSchema.safeParse(await response.json());
     if (!parsed.success) {

@@ -2,7 +2,14 @@ import { setStaffTagVisibility } from "./Api";
 import { currentPublicId } from "./Auth";
 import { broadcastFreshUserMe } from "./Cosmetics";
 import { showInGameAlert } from "./InGameModal";
-import { announceStaffTagSaved, staffTagConfirmations } from "./StaffTagEvents";
+import {
+  announceStaffTagSaved,
+  markStaffTagShowUnknown,
+  STAFF_TAG_SAVES_CHANGED_EVENT,
+  staffTagConfirmations,
+  staffTagFailureEpoch,
+  staffTagShowUnknown,
+} from "./StaffTagEvents";
 import { translateText } from "./Utils";
 
 // Saves "Show staff tag" for Settings' switch and the home name bar's tag
@@ -31,7 +38,16 @@ let asked = 0;
 // bar keeps showing the tag while any show counts.
 const showsOut = new Map<string, number>();
 const hidesOut = new Map<string, number>();
-export const STAFF_TAG_SAVES_CHANGED_EVENT = "staff-tag-saves-changed";
+export { STAFF_TAG_SAVES_CHANGED_EVENT };
+
+/**
+ * Could the server be showing the staff tag for `account` because of a show
+ * whose outcome isn't known: one still out or waiting, or one that failed
+ * without a definite answer and that no later read or save has settled?
+ */
+export function staffTagMaybeShown(account: string): boolean {
+  return staffTagShowsOut(account) > 0 || staffTagShowUnknown(account);
+}
 
 /** Shows asked for `account` whose outcome isn't known yet. */
 export function staffTagShowsOut(account: string): number {
@@ -53,7 +69,7 @@ function count(account: string, show: boolean, by: 1 | -1): void {
   }
 }
 
-// The longest a failed show keeps counting while its re-read is out (the
+// The longest a failed hide keeps counting while its re-read is out (the
 // read has its own timeout; this only makes sure the count is released).
 const REREAD_WAIT_MS = 15_000;
 // The save out now, if any; the next one waits for it.
@@ -76,7 +92,11 @@ export function saveStaffTag(
   const start = (): Promise<Outcome> =>
     mine === asked
       ? runSave(account, show, stillWanted, confirmedBefore)
-      : Promise.resolve({ result: { kind: "dropped" }, reread: null });
+      : Promise.resolve({
+          result: { kind: "dropped" },
+          reread: null,
+          failedAt: 0,
+        });
   // With nothing out it leaves at once, so the request is sent before this
   // returns.
   count(account, show, 1);
@@ -86,14 +106,15 @@ export function saveStaffTag(
   // Released once the outcome is known: for a failed save, once its re-read
   // has answered (or after REREAD_WAIT_MS). This doesn't hold up the queue.
   void outcome
-    .then((o) =>
-      o.reread !== null
-        ? Promise.race([
-            o.reread,
-            new Promise((r) => setTimeout(r, REREAD_WAIT_MS)),
-          ])
-        : undefined,
-    )
+    .then(async (o) => {
+      // A failed show is marked unknown instead (runSave). A failed hide
+      // counts until its re-read answers, so a show asked meanwhile is sent.
+      if (show || o.reread === null) return;
+      await Promise.race([
+        o.reread,
+        new Promise((r) => setTimeout(r, REREAD_WAIT_MS)),
+      ]);
+    })
     .catch(() => undefined)
     .then(() => count(account, show, -1));
   const settled = run.then(
@@ -119,6 +140,8 @@ type Outcome = {
   result: StaffTagSaveResult;
   // The profile re-read a failed save started, or null.
   reread: Promise<unknown> | null;
+  // staffTagFailureEpoch() when it failed (0 if it didn't).
+  failedAt: number;
 };
 
 async function runSave(
@@ -144,6 +167,7 @@ async function runSave(
     return {
       result: { kind: "saved", show: result.showStaffTag },
       reread: null,
+      failedAt: 0,
     };
   }
   const signedInAs = currentPublicId();
@@ -152,17 +176,26 @@ async function runSave(
     !stillWanted() ||
     (signedInAs !== null && signedInAs !== account)
   ) {
-    return { result: { kind: "elsewhere" }, reread: null };
+    return { result: { kind: "elsewhere" }, reread: null, failedAt: 0 };
   }
+  const failedAt = staffTagFailureEpoch();
+  const refused = result.code === "failed" && result.refused === true;
+  // Not refused: it may have been stored. A show stays possibly shown until
+  // a profile read started from now, or a confirmed save, says what is
+  // stored (StaffTagEvents); marked before the re-read below starts, so that
+  // read counts.
+  if (show && !refused) markStaffTagShowUnknown(account, failedAt);
   void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
   // The answer may be lost after the API stored the choice: re-read the
   // profile, whose broadcast sets the controls to what is stored.
-  const reread = broadcastFreshUserMe().catch(() => false);
+  const read = broadcastFreshUserMe().catch(() => false as const);
+  const reread = refused ? null : read;
   return {
     result: {
       kind: "failed",
       rollBack: staffTagConfirmations() === confirmedBefore,
     },
     reread,
+    failedAt,
   };
 }

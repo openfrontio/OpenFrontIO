@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // the real helper asking stillWanted as the request leaves.
 type Pending = {
   show: boolean;
-  answer: (r: { ok: true; showStaffTag: boolean } | { ok: false }) => void;
+  answer: (
+    r: { ok: true; showStaffTag: boolean } | { ok: false; refused?: true },
+  ) => void;
 };
 const puts = vi.hoisted(() => [] as Pending[]);
 const setStaffTagVisibility = vi.hoisted(() =>
@@ -20,7 +22,14 @@ const setStaffTagVisibility = vi.hoisted(() =>
         }
         puts.push({
           show,
-          answer: (r) => resolve(r.ok ? r : { ok: false, code: "failed" }),
+          answer: (r) =>
+            resolve(
+              r.ok
+                ? r
+                : r.refused
+                  ? { ok: false, code: "failed", refused: true }
+                  : { ok: false, code: "failed" },
+            ),
         });
       }),
   ),
@@ -37,9 +46,20 @@ vi.mock("../../src/client/Auth", async (orig) => ({
   ...(await orig<typeof import("../../src/client/Auth")>()),
   currentPublicId: () => session.publicId,
 }));
+// The recovery read after a failed save. By default it answers, like the real
+// one: what the fake API holds, noted as a read started now (staffTagProfileRead,
+// as Cosmetics does when it broadcasts; the broadcast itself is left out,
+// since nothing changed). Tests make it hang or fail where that matters.
 const broadcastFreshUserMe = vi.hoisted(() =>
-  vi.fn(async () => false as const),
+  vi.fn(async (): Promise<unknown> => false),
 );
+async function rereadAnswers(): Promise<unknown> {
+  const started = staffTagReadEpoch();
+  await Promise.resolve();
+  const current = me.current as UserMeResponse | false;
+  if (current) staffTagProfileRead(current.player.publicId, started);
+  return current;
+}
 vi.mock("../../src/client/Cosmetics", async (orig) => ({
   ...(await orig<typeof import("../../src/client/Cosmetics")>()),
   broadcastFreshUserMe,
@@ -70,8 +90,13 @@ vi.mock("../../src/client/Utils", async (importOriginal) => ({
 }));
 
 // A value import, so it also registers <username-input>.
-import { saveStaffTag as saveStaffTagForTest } from "../../src/client/StaffTagSave";
+import { getUserMe } from "../../src/client/Api";
+import {
+  staffTagProfileRead,
+  staffTagReadEpoch,
+} from "../../src/client/StaffTagEvents";
 import "../../src/client/UserSettingModal";
+import { saveStaffTag as saveStaffTagForTest } from "../../src/client/StaffTagSave";
 import {
   STAFF_TAG_JOIN_WAIT_MS,
   type UsernameInput as UsernameInputEl,
@@ -142,7 +167,12 @@ async function openMenu(el: UsernameInputEl) {
   await flush(el);
 }
 
-async function answer(i: number, ok: boolean, el: UsernameInputEl) {
+async function answer(
+  i: number,
+  ok: boolean,
+  el: UsernameInputEl,
+  opts: { refused?: true } = {},
+) {
   const p = puts[i];
   // Like the API: a confirmed save is what /users/@me then returns.
   const current = me.current as UserMeResponse | false;
@@ -152,7 +182,7 @@ async function answer(i: number, ok: boolean, el: UsernameInputEl) {
       player: { ...current.player, showStaffTag: p.show },
     };
   }
-  p.answer(ok ? { ok: true, showStaffTag: p.show } : { ok: false });
+  p.answer(ok ? { ok: true, showStaffTag: p.show } : { ok: false, ...opts });
   await flush(el);
 }
 
@@ -163,7 +193,13 @@ beforeEach(() => {
   puts.length = 0;
   setStaffTagVisibility.mockClear();
   alerts.mockClear();
-  broadcastFreshUserMe.mockClear();
+  // Reset, not just clear: an unused mockImplementationOnce must not leak.
+  broadcastFreshUserMe.mockReset();
+  broadcastFreshUserMe.mockImplementation(rereadAnswers);
+  vi.mocked(getUserMe).mockReset();
+  vi.mocked(getUserMe).mockImplementation(async () => me.current as any);
+  // No unknown show left over from another test (module state).
+  document.dispatchEvent(new CustomEvent("userMeResponse", { detail: false }));
   session.publicId = "pubstaff";
   me.current = false;
 });
@@ -863,6 +899,130 @@ describe("pending saves and accounts", () => {
   });
 });
 
+describe("a show whose outcome stays unknown", () => {
+  // The show fails without a definite answer and the recovery read fails too.
+  async function unknownShow() {
+    broadcastFreshUserMe.mockImplementationOnce(async () => false);
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(false));
+    await openMenu(el);
+    staffOption(el)!.click(); // show, out
+    await flush(el);
+    await answer(0, false, el); // timeout / network / 5xx
+    await flush(el);
+    return el;
+  }
+
+  it("keeps showing the tag, with no busy sign", async () => {
+    const el = await unknownShow();
+    expect(buttonStaff(el)).toBe("lead_mod");
+    expect(button(el).getAttribute("aria-busy")).toBe("false");
+  });
+
+  it("a later fresh profile read for the account says what is stored", async () => {
+    const el = await unknownShow();
+    await openMenu(el); // the menu re-reads the profile, fresh
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("a clan pick still sends a hide, and its confirmation ends it", async () => {
+    const el = await unknownShow();
+    // Hold the menu's own re-read, so only the hide can settle it.
+    vi.mocked(getUserMe).mockImplementationOnce(() => new Promise(() => {}));
+    await openMenu(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    clanOption(el, "NRD").click();
+    await flush(el);
+    expect(puts.map((p) => p.show)).toEqual([true, false]);
+    await answer(1, true, el);
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("No tag still sends a hide", async () => {
+    const el = await unknownShow();
+    vi.mocked(getUserMe).mockImplementationOnce(() => new Promise(() => {}));
+    await openMenu(el);
+    el.querySelector<HTMLButtonElement>("#clan-tag-clear")!.click();
+    await flush(el);
+    expect(puts.map((p) => p.show)).toEqual([true, false]);
+  });
+
+  it("a read that started before the failure doesn't end it", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(false));
+    // The menu's re-read starts now, before the show, and answers late.
+    let answerRead: (v: unknown) => void = () => {};
+    vi.mocked(getUserMe).mockImplementationOnce(
+      () => new Promise((r) => (answerRead = r as (v: unknown) => void)),
+    );
+    await openMenu(el);
+    staffOption(el)!.click();
+    await flush(el);
+    broadcastFreshUserMe.mockImplementationOnce(async () => false);
+    await answer(0, false, el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    answerRead(staff(false)); // says off, but from before the show
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+  });
+
+  it("a sign-out or another account ends it", async () => {
+    const el = await unknownShow();
+    session.publicId = "pubother";
+    broadcast(
+      profile({
+        publicId: "pubother",
+        staffRole: "mod",
+        showStaffTag: false,
+      } as any),
+    );
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+    // Back to the first account (stored off): nothing left over.
+    session.publicId = "pubstaff";
+    broadcast(staff(false));
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("a hide confirmed while the failed show's re-read is out settles it", async () => {
+    let failReread: () => void = () => {};
+    broadcastFreshUserMe.mockImplementationOnce(
+      () => new Promise((r) => (failReread = () => r(false))),
+    );
+    const el = await mount();
+    broadcast(staff(false));
+    await openMenu(el);
+    staffOption(el)!.click(); // show, out
+    await flush(el);
+    await answer(0, false, el); // fails; its re-read hangs
+    vi.mocked(getUserMe).mockImplementationOnce(() => new Promise(() => {}));
+    await openMenu(el);
+    el.querySelector<HTMLButtonElement>("#clan-tag-clear")!.click(); // hide
+    await flush(el);
+    await answer(1, true, el); // the hide is stored
+    expect(buttonStaff(el)).toBeNull();
+    failReread(); // the re-read gives up after the hide was confirmed
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("a refused show (4xx) is known not stored and clears at once", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(false));
+    await openMenu(el);
+    staffOption(el)!.click();
+    await flush(el);
+    broadcastFreshUserMe.mockImplementationOnce(async () => false);
+    await answer(0, false, el, { refused: true });
+    expect(buttonStaff(el)).toBeNull();
+  });
+});
+
 describe("No tag for staff with no clan", () => {
   it("shows No tag while the staff tag shows, and it hides the tag", async () => {
     const el = await mount();
@@ -1029,12 +1189,33 @@ describe("home name bar and Settings stay in step", () => {
     await answer(1, true, el); // then the bar's show
     expect(puts.map((p) => p.show)).toEqual([false, true]);
     expect(buttonStaff(el)).toBe("lead_mod");
+    await s.updateComplete;
+    expect(toggle(s).checked).toBe(true); // Settings ends on the last choice
+  });
+
+  it("the Settings switch after a bar save: the last choice wins on both", async () => {
+    const el = await mount();
+    broadcast(staff(false));
+    const s = await mountSettings();
+    await openMenu(el);
+    staffOption(el)!.click(); // bar: show
+    await flush(el);
+    await answer(0, true, el);
+    await s.updateComplete;
+    expect(toggle(s).checked).toBe(true); // Settings follows the bar
+    await flipSettings(s, false); // then Settings: hide, the last choice
+    expect(buttonStaff(el)).toBe("lead_mod"); // shown until it's stored
+    await answer(1, true, el);
+    await s.updateComplete;
+    expect(puts.map((p) => p.show)).toEqual([true, false]);
+    expect(toggle(s).checked).toBe(false);
+    expect(buttonStaff(el)).toBeNull();
   });
 
   it("a Settings show that fails keeps the tag up until the re-read answers", async () => {
-    let answerReread: (v: false) => void = () => {};
+    let answerReread: () => void = () => {};
     broadcastFreshUserMe.mockImplementationOnce(
-      () => new Promise<false>((r) => (answerReread = r)),
+      () => new Promise((r) => (answerReread = () => r(rereadAnswers()))),
     );
     const el = await mount();
     broadcast(staff(false));
@@ -1044,7 +1225,7 @@ describe("home name bar and Settings stay in step", () => {
     expect(buttonStaff(el)).toBe("lead_mod");
     await answer(0, false, el); // fails (it may still have been stored)
     expect(buttonStaff(el)).toBe("lead_mod");
-    answerReread(false); // the re-read answers, nothing broadcast
+    answerReread(); // the re-read answers: still off
     await flush(el);
     expect(buttonStaff(el)).toBeNull();
   });

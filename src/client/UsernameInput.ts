@@ -33,6 +33,8 @@ import {
   STAFF_TAG_SAVED_EVENT,
   type StaffTagSaved,
   staffTagConfirmations,
+  staffTagProfileRead,
+  staffTagReadEpoch,
   withLatestStaffTag,
   withSaveSince,
 } from "./StaffTagEvents";
@@ -40,8 +42,8 @@ import {
   saveStaffTag,
   STAFF_TAG_SAVES_CHANGED_EVENT,
   staffTagHidesOut,
+  staffTagMaybeShown,
   staffTagSavesSettled,
-  staffTagShowsOut,
 } from "./StaffTagSave";
 import {
   parseSteamGrantStore,
@@ -353,6 +355,7 @@ export class UsernameInput extends LitElement {
     if (opts.fresh) invalidateUserMe();
     const gen = ++this.userMeGen;
     const confirmedBefore = staffTagConfirmations();
+    const readStarted = staffTagReadEpoch();
     return getUserMe().then((me) => {
       // Superseded: a newer refresh is in flight and will do this itself.
       if (gen !== this.userMeGen) return false;
@@ -362,6 +365,8 @@ export class UsernameInput extends LitElement {
       // not this: clearing the session announces itself (see Auth).
       if (me === false) return false;
       this.userMe = me;
+      // A fresh read says what is stored; a cached one may be older.
+      if (opts.fresh) staffTagProfileRead(me.player.publicId, readStarted);
       this.readStaffTag(withSaveSince(me, confirmedBefore));
       this.applyVerifiedPreference();
       return true;
@@ -504,8 +509,8 @@ export class UsernameInput extends LitElement {
     if (this.staffTag.show) return true;
     const account = this.staffTag.publicId;
     if (account === null) return false;
-    // A show still out from here or Settings may yet be stored.
-    if (staffTagShowsOut(account) > 0) return true;
+    // A show from here or Settings that may yet be, or have been, stored.
+    if (staffTagMaybeShown(account)) return true;
     return this.staffTagPending?.publicId === account && this.staffTagStored;
   }
 
@@ -528,9 +533,9 @@ export class UsernameInput extends LitElement {
     // Nothing to do if this is already the pick, unless the opposite (say
     // from Settings) is still out: that one may yet be stored.
     const opposite = show
-      ? staffTagHidesOut(account)
-      : staffTagShowsOut(account);
-    if (this.staffTag.show === show && opposite === 0) return;
+      ? staffTagHidesOut(account) > 0
+      : staffTagMaybeShown(account);
+    if (this.staffTag.show === show && !opposite) return;
     const forAccount = () => this.staffTag.publicId === account;
     if (this.staffTagPending?.publicId !== account) {
       this.staffTagStored = this.staffTag.show;
