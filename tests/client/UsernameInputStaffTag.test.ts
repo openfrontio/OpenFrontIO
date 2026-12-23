@@ -70,12 +70,13 @@ vi.mock("../../src/client/Utils", async (importOriginal) => ({
 }));
 
 // A value import, so it also registers <username-input>.
+import { saveStaffTag as saveStaffTagForTest } from "../../src/client/StaffTagSave";
+import "../../src/client/UserSettingModal";
 import {
   STAFF_TAG_JOIN_WAIT_MS,
   type UsernameInput as UsernameInputEl,
 } from "../../src/client/UsernameInput";
 import type { UserSettingModal } from "../../src/client/UserSettingModal";
-import "../../src/client/UserSettingModal";
 import { UserSettings } from "../../src/client/UserSettings";
 
 const CLANS = [
@@ -818,6 +819,50 @@ describe("a hide shows only once it is stored", () => {
   });
 });
 
+describe("pending saves and accounts", () => {
+  it("another account doesn't see the last account's hide in progress", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // account A: hide, out
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    session.publicId = "pubother";
+    broadcast(
+      profile({
+        publicId: "pubother",
+        staffRole: "mod",
+        showStaffTag: false,
+      } as any),
+    );
+    await flush(el);
+    // Account B has the tag off: shown hidden, no busy sign, no tick.
+    expect(buttonStaff(el)).toBeNull();
+    expect(button(el).getAttribute("aria-busy")).toBe("false");
+    await openMenu(el);
+    expect(staffOption(el)!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("another account doesn't see the last account's show in progress", async () => {
+    const el = await mount();
+    broadcast(staff(false));
+    await openMenu(el);
+    staffOption(el)!.click(); // account A: show, out
+    await flush(el);
+    session.publicId = "pubother";
+    broadcast(
+      profile({
+        publicId: "pubother",
+        staffRole: "mod",
+        showStaffTag: false,
+      } as any),
+    );
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+  });
+});
+
 describe("No tag for staff with no clan", () => {
   it("shows No tag while the staff tag shows, and it hides the tag", async () => {
     const el = await mount();
@@ -920,6 +965,53 @@ describe("home name bar and Settings stay in step", () => {
     await answer(1, false, el); // the menu's fails too (and no re-read)
     await s.updateComplete;
     expect(toggle(s).checked).toBe(true);
+    expect(buttonStaff(el)).toBe("lead_mod");
+  });
+
+  it("a show from Settings shows on the bar at once, and goes if it fails", async () => {
+    const el = await mount();
+    broadcast(staff(false));
+    const s = await mountSettings();
+    await flipSettings(s, true);
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await answer(0, false, el);
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("a clan pick while a Settings show is out still hides the tag", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(false));
+    const s = await mountSettings();
+    await flipSettings(s, true); // Settings: show, out
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    expect(button(el).getAttribute("aria-busy")).toBe("false");
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // bar: hide, waits behind it
+    await flush(el);
+    expect(button(el).getAttribute("aria-busy")).toBe("true");
+    await answer(0, true, el); // the show is stored
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await answer(1, true, el); // then the hide
+    expect(puts.map((p) => p.show)).toEqual([true, false]);
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("a show asked elsewhere, waiting behind a bar hide, keeps the tag up after the hide is stored", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // bar: hide, out
+    await flush(el);
+    // A show from another caller (Settings uses the same queue).
+    void saveStaffTagForTest("pubstaff", true);
+    await flush(el);
+    await answer(0, true, el); // the hide is stored
+    expect(buttonStaff(el)).toBe("lead_mod"); // the show may still be
+    await answer(1, true, el);
     expect(buttonStaff(el)).toBe("lead_mod");
   });
 

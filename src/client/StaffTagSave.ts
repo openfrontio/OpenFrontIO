@@ -25,6 +25,24 @@ export type StaffTagSaveResult =
   | { kind: "dropped" };
 
 let asked = 0;
+// Shows not yet settled, per account, from any caller: each may still be
+// stored. The name bar keeps showing the tag while any is.
+const showsOut = new Map<string, number>();
+export const STAFF_TAG_SAVES_CHANGED_EVENT = "staff-tag-saves-changed";
+
+/** Shows asked for `account` that haven't settled yet. */
+export function staffTagShowsOut(account: string): number {
+  return showsOut.get(account) ?? 0;
+}
+
+function countShow(account: string, by: 1 | -1): void {
+  const n = (showsOut.get(account) ?? 0) + by;
+  if (n > 0) showsOut.set(account, n);
+  else showsOut.delete(account);
+  if (typeof document !== "undefined") {
+    document.dispatchEvent(new Event(STAFF_TAG_SAVES_CHANGED_EVENT));
+  }
+}
 // The save out now, if any; the next one waits for it.
 let current: Promise<unknown> | null = null;
 
@@ -48,8 +66,10 @@ export function saveStaffTag(
       : Promise.resolve({ kind: "dropped" } as const);
   // With nothing out it leaves at once, so the request is sent before this
   // returns.
-  const run: Promise<StaffTagSaveResult> =
+  if (show) countShow(account, 1);
+  const queued: Promise<StaffTagSaveResult> =
     current === null ? start() : current.then(start, start);
+  const run = show ? queued.finally(() => countShow(account, -1)) : queued;
   const settled = run.then(
     () => undefined,
     () => undefined,

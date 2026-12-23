@@ -36,7 +36,12 @@ import {
   withLatestStaffTag,
   withSaveSince,
 } from "./StaffTagEvents";
-import { saveStaffTag, staffTagSavesSettled } from "./StaffTagSave";
+import {
+  saveStaffTag,
+  STAFF_TAG_SAVES_CHANGED_EVENT,
+  staffTagSavesSettled,
+  staffTagShowsOut,
+} from "./StaffTagSave";
 import {
   parseSteamGrantStore,
   STEAM_GRANT_NOTICE_KEY,
@@ -242,8 +247,6 @@ export class UsernameInput extends LitElement {
   // (before the first of them, or confirmed since). A failed newest save
   // goes back to it.
   private staffTagStored = true;
-  // Shows from this bar not yet settled: any of them may still be stored.
-  private staffTagShowsOut = 0;
   private _isValid: boolean = true;
   private _lastValidatedLang: string | null = null;
 
@@ -292,6 +295,7 @@ export class UsernameInput extends LitElement {
           on(document, type, this.handleClanMembershipChange),
         ),
         on(document, STAFF_TAG_SAVED_EVENT, this.onStaffTagSaved),
+        on(document, STAFF_TAG_SAVES_CHANGED_EVENT, this.onStaffTagSaving),
         on(document, "pointerdown", this.handleDocumentPointerDown, {
           capture: true,
         }),
@@ -462,6 +466,10 @@ export class UsernameInput extends LitElement {
     };
   }
 
+  // A save from here or Settings asked or settled: what the bar shows may
+  // change (staffTagShown).
+  private onStaffTagSaving = () => this.requestUpdate();
+
   // A save confirmed here or in Settings.
   private onStaffTagSaved = (event: Event) => {
     const saved = (event as CustomEvent<StaffTagSaved>).detail;
@@ -493,17 +501,19 @@ export class UsernameInput extends LitElement {
   // show shows at once. A quick hide then show never flickers.
   private staffTagShown(): boolean {
     if (this.staffTag.show) return true;
-    return (
-      this.staffTagPending !== null &&
-      (this.staffTagStored || this.staffTagShowsOut > 0)
-    );
+    const account = this.staffTag.publicId;
+    if (account === null) return false;
+    // A show still out from here or Settings may yet be stored.
+    if (staffTagShowsOut(account) > 0) return true;
+    return this.staffTagPending?.publicId === account && this.staffTagStored;
   }
 
   // A hide from this bar is out and the tag still shows until it is stored.
   private staffTagHiding(): boolean {
     return (
       this.staffRoleHere() !== null &&
-      !this.staffTag.show &&
+      this.staffTagPending?.show === false &&
+      this.staffTagPending.publicId === this.staffTag.publicId &&
       this.staffTagShown()
     );
   }
@@ -514,7 +524,14 @@ export class UsernameInput extends LitElement {
   private async showStaffTag(show: boolean) {
     const account = this.staffTag.publicId;
     if (account === null || this.staffRoleHere() === null) return;
-    if (this.staffTag.show === show) return;
+    // Nothing to do if this is already the pick, unless hiding while a show
+    // (say from Settings) is still out: that one may yet be stored.
+    if (
+      this.staffTag.show === show &&
+      (show || staffTagShowsOut(account) === 0)
+    ) {
+      return;
+    }
     const forAccount = () => this.staffTag.publicId === account;
     if (this.staffTagPending?.publicId !== account) {
       this.staffTagStored = this.staffTag.show;
@@ -523,14 +540,12 @@ export class UsernameInput extends LitElement {
     this.staffTagPending = { publicId: account, show };
     const confirmedBefore = staffTagConfirmations();
     this.staffTag = { ...this.staffTag, show };
-    if (show) this.staffTagShowsOut++;
     const result = await saveStaffTag(
       account,
       show,
       forAccount,
       confirmedBefore,
     );
-    if (show) this.staffTagShowsOut--;
     // A newer pick is out: it decides the button when it settles.
     if (save !== this.staffTagSaves) {
       this.requestUpdate();
