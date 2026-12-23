@@ -435,13 +435,14 @@ export class GameView implements GameLike {
       const isStructure = STRUCTURE_TYPES.has(update.unitType);
       if (unit !== undefined) {
         // Structure changes that affect rendering: owner changed (captured),
-        // level changed, became inactive, or finished construction
-        // (underConstruction → !underConstruction).
+        // level changed, became inactive, marked for deletion, or finished
+        // construction (underConstruction → !underConstruction).
         if (
           isStructure &&
           (unit.state.ownerID !== update.ownerID ||
             unit.state.level !== update.level ||
             unit.state.isActive !== update.isActive ||
+            unit.state.markedForDeletion !== update.markedForDeletion ||
             (unit.state.underConstruction &&
               !(update.underConstruction ?? false)))
         ) {
