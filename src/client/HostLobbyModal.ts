@@ -2285,6 +2285,8 @@ export class HostLobbyModal extends BaseModal {
       doomsdayClockSpeed: this.doomsdayClockSpeed,
       overtime: this.overtime,
       overtimeStartMinutes: this.overtimeStartMinutes,
+      winThreshold: this.winThreshold,
+      winThresholdValue: this.winThresholdValue,
       spawnImmunity: this.spawnImmunity,
       spawnImmunityDurationMinutes: this.spawnImmunityDurationMinutes,
       playerLimit: this.playerLimit,
@@ -2336,6 +2338,10 @@ export class HostLobbyModal extends BaseModal {
     this.doomsdayClockSpeed = config.doomsdayClockSpeed ?? "normal";
     this.overtime = config.overtime ?? false;
     this.overtimeStartMinutes = config.overtimeStartMinutes;
+
+    this.winThreshold = config.winThreshold ?? false;
+    this.winThresholdValue = config.winThresholdValue;
+    this.winThresholdLoadedFor = this.lobbyId;
 
     if (config.spawnImmunity !== undefined) {
       this.spawnImmunity = config.spawnImmunity;
