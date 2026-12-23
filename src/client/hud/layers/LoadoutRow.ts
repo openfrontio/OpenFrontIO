@@ -24,6 +24,7 @@ import { HUD_LABEL } from "../HudModal";
 
 import type { LoadoutItem } from "../../components/card/LoadoutItems";
 import type { LookRow } from "../../components/card/SavedLooks";
+import { noteLoginTrigger, trackLoginPrompt } from "../../LoginTracking";
 
 export {
   type LoadoutItem,
@@ -70,6 +71,10 @@ export interface PromoInput {
   gamesPlayed: number;
   inIframe: boolean;
   canWishlist: boolean;
+  // The player owns the game but not the Deluxe Edition, and may be pointed
+  // at a store (MakeYourOwn's "deluxe_store"): the Steam slot sells Deluxe
+  // instead, in the Steam app too.
+  deluxe: boolean;
   rand: number;
   // There is a look to get (the killer's or a saved one).
   hasLooks: boolean;
@@ -82,6 +87,7 @@ export interface PromoInput {
 export type PromoChoice =
   | "tutorial"
   | "steam"
+  | "deluxe"
   | "discord"
   | "loadout"
   | "skins";
@@ -90,10 +96,11 @@ export type PromoChoice =
 // "Get the look" block) takes it from every other promo. An iframe keeps
 // today's choice: no shopping there.
 export function promoChoice(p: PromoInput): PromoChoice {
-  if (p.inIframe) return p.canWishlist ? "steam" : "discord";
+  const steam = p.deluxe ? "deluxe" : p.canWishlist ? "steam" : null;
+  if (p.inIframe) return steam ?? "discord";
   if (p.canSell && p.hasLooks) return "loadout";
   if (!p.isWin && p.gamesPlayed < 3) return "tutorial";
-  if (p.rand < 0.25 && p.canWishlist) return "steam";
+  if (p.rand < 0.25 && steam !== null) return steam;
   if (p.rand < 0.5 || !p.canSell) return "discord";
   return "skins";
 }
@@ -245,7 +252,11 @@ export class LoadoutRow extends LitElement {
 
   // The tap check: a profile that can't be read is never a dead tap.
   private async check(entry: LoadoutItem, method: "hard" | "soft") {
-    const result = await checkInPlacePurchase(this.resolved(entry), method);
+    const result = await checkInPlacePurchase(
+      this.resolved(entry),
+      method,
+      PLACEMENT,
+    );
     // The confirm opens now: remember who it was opened as, the account the
     // balance was read from (the session can change during the read); the
     // session's when that's unknown.
@@ -271,7 +282,9 @@ export class LoadoutRow extends LitElement {
         confirmText: translateText("win_modal.sign_in_to_buy"),
       },
     );
-    if (go) window.location.href = "/#modal=account";
+    if (!go) return;
+    noteLoginTrigger("end_game");
+    window.location.href = "/#modal=account";
   }
 
   private renderBuy(entry: LoadoutItem, key: string): TemplateResult {
@@ -369,7 +382,11 @@ export class LoadoutRow extends LitElement {
         type="button"
         data-look-fold
         class="flex min-h-11 w-full items-center justify-between text-sm font-bold text-white sm:hidden"
-        @click=${() => (this.open = !this.open)}
+        @click=${() => {
+          this.open = !this.open;
+          // Its items' "Sign in to buy" buttons are now on screen.
+          if (this.open && !this.signedIn) trackLoginPrompt("end_game");
+        }}
       >
         <span>${translateText("win_modal.get_the_look")}</span>
         <span class="text-white/60"

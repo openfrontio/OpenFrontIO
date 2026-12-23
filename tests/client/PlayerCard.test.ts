@@ -185,6 +185,58 @@ describe("<player-card>", () => {
   }
   const text = (sel: string) => card.querySelector(sel)?.textContent ?? "";
 
+  it("shows the staff tag in place of the clan tag", async () => {
+    const staffView = buildPlayerCardView(
+      {
+        username: "bob",
+        clanTag: "ABC",
+        staff: "mod",
+        badge: null,
+        card: { background: "bg_frontline", trackers: [] },
+      },
+      COSMETICS,
+    );
+    expect(staffView.clanTag).toBe("ABC");
+    for (const size of ["panel", "account"] as const) {
+      await render(staffView, { size } as Partial<PlayerCard>);
+      // The mocked translateText gives keys back.
+      expect(text("[data-staff-tag]")).toBe("[staff_tag.mod]");
+      expect(card.querySelector("[data-profile-clan]")).toBeNull();
+      expect(card.textContent).not.toContain("[ABC]");
+      card.remove();
+    }
+    await render(VOLT);
+    expect(card.querySelector("[data-staff-tag]")).toBeNull();
+    expect(text("[data-profile-clan]")).toBe("[UN]");
+  });
+
+  it.each([
+    ["cases_reviewed", "Cases"],
+    ["players_banned", "Players banned"],
+  ] as const)(
+    "shows the %s staff tracker with its count",
+    async (stat, label) => {
+      const en = (await import("../../resources/lang/en.json")).default as any;
+      expect(en.player_card[`tracker_${stat}`]).toBe(label);
+      await render(
+        buildPlayerCardView(
+          {
+            username: "bob",
+            clanTag: null,
+            badge: null,
+            card: {
+              background: "bg_frontline",
+              trackers: [{ stat, value: 42 }],
+            },
+          },
+          COSMETICS,
+        ),
+      );
+      expect(card.textContent).toContain(`player_card.tracker_${stat}`);
+      expect(card.textContent).toContain("42");
+    },
+  );
+
   it("a saved taunt is never shown (held back)", async () => {
     await render(VOLT);
     expect(card.querySelector("[data-card-taunt-icon]")).toBeNull();

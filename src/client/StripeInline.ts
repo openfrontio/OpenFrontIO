@@ -11,8 +11,10 @@ import type {
 import { GameEnv } from "@openfront/shared/configuration/Env";
 import { loadStripe } from "@stripe/stripe-js/pure";
 import {
+  type BuyClick,
   type CheckoutEnd,
   checkoutItem,
+  trackBuyClick,
   trackCheckout,
 } from "./CheckoutTracking";
 import { ClientEnv } from "./ClientEnv";
@@ -118,6 +120,7 @@ export type InlineConfirmResult =
   // `message` is ready to display. `refetchCatalog` mirrors PurchaseError's:
   // the server rejected the listing as stale, so the caller must invalidate
   // the cached catalog or every retry re-sends the same dead listing.
+  // `refreshAccount` mirrors PurchaseError's too.
   //
   // `stage` says whether stripe.confirmPayment ran. It matters to the wallet
   // button only: the native wallet sheet dismisses itself once confirmPayment
@@ -133,6 +136,7 @@ export type InlineConfirmResult =
       kind: "error";
       message: string;
       refetchCatalog?: boolean;
+      refreshAccount?: boolean;
       useFallback?: boolean;
       stage: "checkout" | "payment";
     };
@@ -154,6 +158,8 @@ export class InlineCheckoutSession {
   // The analytics checkout of the confirm in flight, from the moment the
   // player's details pass validation.
   private checkoutEnd: CheckoutEnd | null = null;
+  // The Pay press's buy_click, until it is sent (sendBuyClick).
+  private buyClick: BuyClick | null = null;
 
   private constructor(
     private readonly stripe: Stripe,
@@ -261,8 +267,20 @@ export class InlineCheckoutSession {
         stage: "checkout",
       };
     }
+    // An amount-guard handover sends no buy_click: the redirect flow it
+    // hands the press to sends that press's own.
+    if (result.kind === "error" && result.useFallback) this.buyClick = null;
+    else this.sendBuyClick();
     this.endCheckout(result);
     return result;
+  }
+
+  // Once per press. Also called before anything that can leave the page (a
+  // redirect, confirmPayment's 3-D Secure), where confirm() never returns.
+  private sendBuyClick(): void {
+    const click = this.buyClick;
+    this.buyClick = null;
+    if (click !== null) trackBuyClick(click);
   }
 
   // A redirect handoff is ended by its landing back on the site.
@@ -295,7 +313,15 @@ export class InlineCheckoutSession {
       price: this.amountCents,
       currency: "cash",
       provider: "stripe",
+      buyClick: false,
     });
+    this.buyClick = {
+      item: checkoutItem(this.request),
+      placement: this.request.placement,
+      price: this.amountCents,
+      currency: "cash",
+      result: "sent",
+    };
 
     if (this.clientSecret === null) {
       const minted = await createInlinePaymentIntent(this.request);
@@ -304,11 +330,13 @@ export class InlineCheckoutSession {
           kind: "error",
           message: minted.error.message,
           refetchCatalog: minted.error.refetchCatalog,
+          refreshAccount: minted.error.refreshAccount,
           stage: "checkout",
         };
       }
       if (minted.kind === "redirect") {
         // Verbatim, same rule as startPurchase: the URL is the rail's own.
+        this.sendBuyClick();
         window.location.href = minted.redirectUrl;
         return { kind: "redirecting" };
       }
@@ -342,6 +370,7 @@ export class InlineCheckoutSession {
       this.clientSecret = minted.clientSecret;
     }
 
+    this.sendBuyClick();
     const { error, paymentIntent } = await this.stripe.confirmPayment({
       elements: this.elements,
       clientSecret: this.clientSecret,

@@ -4,10 +4,7 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
-import {
-  planLaunches,
-  siloLastDeparture,
-} from "@openfront/engine-lib/game/SiloLaunch";
+import { planLaunches } from "@openfront/engine-lib/game/SiloLaunch";
 import { ConstructionExecution } from "@openfront/engine/execution/ConstructionExecution";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
 import { Game, Player, Unit } from "@openfront/engine/game/Game";
@@ -136,7 +133,7 @@ describe("Missile silo selection", () => {
       silos.map((unit) => ({
         unit,
         tile: unit.tile(),
-        lastDeparture: siloLastDeparture(unit.missileTimerQueue()),
+        lastDeparture: unit.lastDeparture(),
         tubes: unit.level() - unit.missileTimerQueue().length,
       })),
       target,

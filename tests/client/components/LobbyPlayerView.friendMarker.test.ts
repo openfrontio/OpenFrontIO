@@ -201,7 +201,7 @@ describe("lobby friend marker", () => {
     const kickBtn = view.querySelector<HTMLButtonElement>(".remove-player-btn");
     expect(kickBtn).not.toBeNull();
     kickBtn?.click();
-    expect(onKick).toHaveBeenCalledWith("p2");
+    expect(onKick).toHaveBeenCalledWith("p2", expect.any(String));
 
     const revealButtons = view.querySelectorAll<HTMLButtonElement>(
       `div.break-words button[title="${translateText("host_modal.toggle_name_reveal")}"]`,

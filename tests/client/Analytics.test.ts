@@ -191,6 +191,174 @@ function jwt(): string {
   ].join(".");
 }
 
+describe("EventTracker, events about the account", () => {
+  const A = "123e4567-e89b-12d3-a456-426614174000";
+  const B = "223e4567-e89b-12d3-a456-426614174000";
+  let send: ReturnType<
+    typeof vi.fn<(b: EventsBody, auth: string) => Promise<SendResult>>
+  >;
+  // What the page holds: the signed-in account, the token a flush would send
+  // ("" while it is about to expire), and whether no one is, for sure.
+  let account: string | null;
+  let auth: string;
+  let signedOut: boolean;
+  let tracker: EventTracker;
+  const cta: AnalyticsEvent = {
+    event: "editor_cta_click",
+    placement: "lobby_map",
+    variant: "deluxe_store",
+  };
+  const sent = () =>
+    send.mock.calls.map(([body, token]) => [
+      token === "" ? null : token,
+      body.events.map((e) => e.event),
+    ]);
+  const signIn = (sub: string | null) => {
+    account = sub;
+    auth = sub === null ? "" : `Bearer ${token(sub)}`;
+    signedOut = sub === null;
+  };
+  // A renewal that went unanswered: the token is gone, the session isn't.
+  const dropToken = () => {
+    account = null;
+    auth = "";
+    signedOut = false;
+  };
+  // Only its subject is read here.
+  const token = (sub: string) =>
+    [
+      base64url.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })),
+      base64url.encode(JSON.stringify({ sub: uuidToBase64url(sub) })),
+      base64url.encode("sig"),
+    ].join(".");
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    send = vi.fn(async () => "ok" as const);
+    signIn(A);
+    tracker = new EventTracker({
+      send,
+      auth: () => auth,
+      account: () => account,
+      signedOut: () => signedOut,
+    });
+  });
+  afterEach(() => {
+    tracker.dispose();
+    vi.useRealTimers();
+  });
+
+  it("sends them with the token of the account they were tracked for", () => {
+    tracker.track(cta);
+    tracker.flush();
+    expect(sent()).toEqual([[auth, ["editor_cta_click"]]]);
+  });
+
+  it("drops them once that account signed out, and keeps the rest", () => {
+    tracker.track(cta);
+    tracker.track(click("flag:a"));
+    signIn(null);
+    tracker.flush();
+    expect(sent()).toEqual([[null, ["item_click"]]]);
+  });
+
+  it("drops them when another account signed in, either way round", () => {
+    tracker.track(cta);
+    signIn(B);
+    tracker.flush();
+    signIn(null);
+    tracker.track(cta);
+    signIn(B);
+    tracker.flush();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("holds them while the account's token is about to expire", () => {
+    tracker.track(cta);
+    auth = "";
+    tracker.flush();
+    expect(send).not.toHaveBeenCalled();
+    signIn(A);
+    tracker.flush();
+    expect(sent()).toEqual([[auth, ["editor_cta_click"]]]);
+  });
+
+  it("holds them while a renewal goes unanswered", () => {
+    tracker.track(cta);
+    dropToken();
+    tracker.flush();
+    expect(send).not.toHaveBeenCalled();
+    signIn(A);
+    tracker.flush();
+    expect(sent()).toEqual([[auth, ["editor_cta_click"]]]);
+  });
+
+  it("counts one tracked during an unanswered renewal as the account last seen", () => {
+    tracker.track(cta);
+    dropToken();
+    tracker.track(cta);
+    signIn(A);
+    tracker.flush();
+    expect(sent()).toEqual([[auth, ["editor_cta_click", "editor_cta_click"]]]);
+  });
+
+  it("drops it when the renewal comes back as another account", () => {
+    tracker.track(cta);
+    dropToken();
+    tracker.track(cta);
+    tracker.flush();
+    signIn(B);
+    tracker.flush();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("sends one tracked with no account ever seen with no token", () => {
+    signIn(null);
+    tracker.track(click("flag:a"));
+    dropToken();
+    tracker.track(cta);
+    tracker.flush();
+    expect(sent()).toEqual([[null, ["item_click", "editor_cta_click"]]]);
+  });
+
+  it("stops waiting for a token that never comes back", () => {
+    tracker.track(cta);
+    dropToken();
+    for (let i = 0; i < 10; i++) tracker.flush();
+    tracker.flush();
+    signIn(A);
+    tracker.flush();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("still sends one that waited less than that", () => {
+    tracker.track(cta);
+    dropToken();
+    for (let i = 0; i < 10; i++) tracker.flush();
+    signIn(A);
+    tracker.flush();
+    expect(sent()).toEqual([[auth, ["editor_cta_click"]]]);
+  });
+
+  it("checks a retried one again", async () => {
+    send.mockResolvedValueOnce("retry");
+    tracker.track(cta);
+    tracker.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    signIn(B);
+    tracker.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a signed-out player's with no token", () => {
+    signIn(null);
+    tracker.track(cta);
+    tracker.flush();
+    expect(sent()).toEqual([[null, ["editor_cta_click"]]]);
+  });
+});
+
 describe("sendEvents and peekAuthHeader", () => {
   const body: EventsBody = {
     platform: "web",

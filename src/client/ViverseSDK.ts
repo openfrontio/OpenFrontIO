@@ -1,4 +1,5 @@
 import type { PortalUser } from "./GamePortal";
+import { on } from "./Lifecycle";
 import { clampUsername } from "./PlayerName";
 import { translateText } from "./Utils";
 
@@ -166,7 +167,7 @@ export class ViverseSDK {
     return new Promise((resolve) => {
       const finish = (reply: WrapperReply | null) => {
         clearTimeout(timer);
-        window.removeEventListener("message", onMessage);
+        stopListening();
         resolve(reply);
       };
       const onMessage = (event: MessageEvent) => {
@@ -193,7 +194,7 @@ export class ViverseSDK {
         });
       };
       const timer = setTimeout(() => finish(null), TOKEN_TIMEOUT_MS);
-      window.addEventListener("message", onMessage);
+      const stopListening = on(window, "message", onMessage);
       window.parent.postMessage({ type: GET_TOKEN, id }, "*");
     });
   }

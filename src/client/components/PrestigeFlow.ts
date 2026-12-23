@@ -13,6 +13,7 @@ import {
   TemplateResult,
 } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { all, on, whileConnected } from "../Lifecycle";
 import { momentShareText, momentShareUrl } from "../MomentShare";
 import { MAX_LEVEL, MAX_PRESTIGE, prestigeAccent } from "../Progression";
 import { fetchProgressionConfig, prestigeMe } from "../ProgressionApi";
@@ -199,22 +200,27 @@ export class PrestigeFlow extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        // Capture, so the overlay sees keys before the page behind it does.
+        on(window, "keydown", this.onKeyDown, true),
+        on(window, "blur", this.onFocusLost),
+        on(document, "visibilitychange", this.onFocusLost),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
     ensureCeremonyStyles();
     this.portal = document.createElement("div");
     document.body.appendChild(this.portal);
-    // Capture, so the overlay sees keys before the page behind it does.
-    window.addEventListener("keydown", this.onKeyDown, true);
-    window.addEventListener("blur", this.onFocusLost);
-    document.addEventListener("visibilitychange", this.onFocusLost);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    window.removeEventListener("keydown", this.onKeyDown, true);
-    window.removeEventListener("blur", this.onFocusLost);
-    document.removeEventListener("visibilitychange", this.onFocusLost);
     // Off the page, the flow is over: a request still out is answered (see
     // confirm()), but no ceremony plays for it.
     this.close();

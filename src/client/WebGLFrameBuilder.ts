@@ -8,7 +8,9 @@ import {
   type NukeExplosionAttributes,
   type NukeExplosionType,
 } from "@openfront/shared/CosmeticSchemas";
+import { STAFF_ROLES } from "@openfront/shared/StaffTag";
 import { colord } from "colord";
+import { staffTagText } from "./components/StaffTag";
 import { getCachedCosmetics } from "./CosmeticsCache";
 import { buildTerrainRowSpans } from "./render/frame/derive/TerrainRowSpans";
 import { uploadFrameData } from "./render/frame/Upload";
@@ -19,6 +21,7 @@ import {
   DEFAULT_NUKE_EXPLOSION_COLOR,
   MAX_NUKE_EXPLOSION_COLORS,
   type NukeExplosionRenderParams,
+  type PlayerNameStatic,
   type UnitState,
 } from "./render/types";
 // Value import from the leaf module (not the ./render/gl barrel) so non-Vite
@@ -239,9 +242,9 @@ export class WebGLFrameBuilder {
    * the map switch live, matching the leaderboard.
    */
   refreshNames(gameView: GameView): void {
-    const displayNames = new Map<string, string>();
+    const displayNames = new Map<string, PlayerNameStatic>();
     for (const p of gameView.players()) {
-      displayNames.set(p.id(), p.displayName());
+      displayNames.set(p.id(), playerNameStatic(p));
     }
     this.view.refreshNames(displayNames);
   }
@@ -588,9 +591,7 @@ export class WebGLFrameBuilder {
 
     return {
       ...p.static,
-      // displayName() honors the anonymous-names setting; static.displayName
-      // is always the real name.
-      displayName: p.displayName(),
+      ...playerNameStatic(p),
       flag: flagUrl,
       crown: crownUrl,
       verified: p.cosmetics.verified === true,
@@ -635,4 +636,19 @@ export class WebGLFrameBuilder {
     }
     if (dirty) this.view.updateEffectPalette(this.effectPalette);
   }
+}
+
+/**
+ * A player's name as the name pass draws it. displayName() honors the
+ * anonymous-names setting (static.displayName is always the real name) and
+ * opens with the staff tag when staffRole() is set; the pass colours that
+ * many glyphs.
+ */
+export function playerNameStatic(p: PlayerView): PlayerNameStatic {
+  const staff = p.staffRole();
+  return {
+    displayName: p.displayName(),
+    staff: staff === null ? 0 : STAFF_ROLES.indexOf(staff) + 1,
+    staffTagLength: staff === null ? 0 : staffTagText(staff).length,
+  };
 }

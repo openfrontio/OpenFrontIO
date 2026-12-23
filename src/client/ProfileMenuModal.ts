@@ -5,6 +5,7 @@ import { getUserMe } from "./Api";
 import { BaseModal } from "./components/BaseModal";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { signedOutNotice } from "./components/ui/SignedOutNotice";
+import { openSignIn } from "./LoginTracking";
 import { translateText } from "./Utils";
 
 /**
@@ -48,7 +49,7 @@ export abstract class ProfileMenuModal extends BaseModal {
     if (this.userMeResponse === false) {
       return signedOutNotice(() => {
         this.close();
-        window.showPage?.("page-account");
+        openSignIn("profile_menu");
       });
     }
     return this.renderSignedIn(this.userMeResponse) as TemplateResult;

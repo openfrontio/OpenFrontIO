@@ -1,21 +1,33 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
+import { on, whileConnected } from "../Lifecycle";
+import { featureSeen } from "../NewFeatures";
 import "./NavAccountMenu";
+import { StoreNewBadgeController } from "../StoreNewBadge";
 import { NavNotificationsController } from "./NavNotificationsController";
+import { FeatureSeenController, newBadge } from "./NewBadge";
 import "./NavUtilityIcons";
 
 @customElement("desktop-nav-bar")
 export class DesktopNavBar extends LitElement {
   private _notifications = new NavNotificationsController(this);
+  protected featureSeenController = new FeatureSeenController(this);
+  // NEW over the Store link while it has something unseen; it replaces
+  // the Store dot meanwhile.
+  private storeNewBadge = new StoreNewBadgeController(this);
 
   createRenderRoot() {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "showPage", this._onShowPage));
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    window.addEventListener("showPage", this._onShowPage);
 
     const current = window.currentPageId;
     if (current) {
@@ -24,11 +36,6 @@ export class DesktopNavBar extends LitElement {
         this._updateActiveState(current);
       });
     }
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener("showPage", this._onShowPage);
   }
 
   private _onShowPage = (e: Event) => {
@@ -87,16 +94,18 @@ export class DesktopNavBar extends LitElement {
             @click=${this._notifications.onStoreClick}
           ></button>
           ${
-            this._notifications.showStoreDot()
-              ? html`
-                  <span
-                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full animate-ping"
-                  ></span>
-                  <span
-                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"
-                  ></span>
-                `
-              : ""
+            this.storeNewBadge.shown()
+              ? newBadge("absolute -top-3.5 -right-6")
+              : this._notifications.showStoreDot()
+                ? html`
+                    <span
+                      class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full animate-ping"
+                    ></span>
+                    <span
+                      class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"
+                    ></span>
+                  `
+                : ""
           }
         </div>
         <div class="relative">
@@ -131,6 +140,18 @@ export class DesktopNavBar extends LitElement {
           data-page="page-clan"
           data-i18n="main.clans"
         ></button>
+        <div class="relative no-game-portal">
+          <button
+            class="nav-menu-item text-white/70 hover:text-malibu-blue font-medium tracking-wider uppercase cursor-pointer transition-colors [&.active]:text-malibu-blue"
+            data-page="page-scenarios"
+            data-i18n="main.scenarios"
+          ></button>
+          ${
+            featureSeen("scenarios")
+              ? ""
+              : newBadge("absolute -top-3.5 -right-6")
+          }
+        </div>
         <!-- Utility cluster: bell, help, settings and the profile control are
              account/notification/utility affordances rather than page links,
              so they sit tight together behind a divider instead of in the nav

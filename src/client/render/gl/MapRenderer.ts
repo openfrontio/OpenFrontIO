@@ -13,6 +13,7 @@
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import { all, type Cleanup, on } from "../../Lifecycle";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type {
   AttackRingInput,
@@ -23,6 +24,7 @@ import type {
   NameEntry,
   NukeTelegraphData,
   NukeTrajectoryData,
+  PlayerNameStatic,
   PlayerState,
   PlayerStatic,
   PlayerStatusData,
@@ -58,6 +60,7 @@ export type GLContextEvent =
 export class MapRenderer {
   private renderer: GPURenderer | null = null;
   private resizeObs: ResizeObserver | null = null;
+  private readonly stopListening: Cleanup;
   // Stored layer data for context-restore re-creation.
   private storedLayers: MapLayer[] = [];
   private storedLayerImages: Map<string, ImageBitmap> = new Map();
@@ -108,11 +111,9 @@ export class MapRenderer {
     });
     this.resizeObs.observe(canvas);
 
-    canvas.addEventListener("webglcontextlost", this.handleContextLost, false);
-    canvas.addEventListener(
-      "webglcontextrestored",
-      this.handleContextRestored,
-      false,
+    this.stopListening = all(
+      on(canvas, "webglcontextlost", this.handleContextLost),
+      on(canvas, "webglcontextrestored", this.handleContextRestored),
     );
   }
 
@@ -344,7 +345,7 @@ export class MapRenderer {
   ): void {
     this.renderer?.updateNames(names, players, snap, statusData);
   }
-  refreshNames(displayNames: Map<string, string>): void {
+  refreshNames(displayNames: Map<string, PlayerNameStatic>): void {
     this.renderer?.refreshNames(displayNames);
   }
   updateRelations(data: Uint8Array, size: number): void {
@@ -501,7 +502,6 @@ export class MapRenderer {
   setHighlightOwner(ownerID: number): void {
     this.renderer?.setHighlightOwner(ownerID);
   }
-  /** Outline these allies (owner smallIDs); an empty list turns it off. */
   setAllies(allyIDs: readonly number[]): void {
     this.renderer?.setAllies(allyIDs);
   }
@@ -523,10 +523,6 @@ export class MapRenderer {
     this.onContextRestored = null;
     this.onContextEvent = null;
     this.renderer?.dispose();
-    this.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
-    this.canvas.removeEventListener(
-      "webglcontextrestored",
-      this.handleContextRestored,
-    );
+    this.stopListening();
   }
 }

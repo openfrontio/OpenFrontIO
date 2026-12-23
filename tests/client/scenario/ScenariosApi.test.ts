@@ -23,6 +23,7 @@ import {
   ScenarioDrafts,
 } from "../../../src/client/scenario/ScenarioDrafts";
 import {
+  apiErrorText,
   handOffNewDraft,
   takeNewDraft,
 } from "../../../src/client/scenario/ScenarioEditorStart";
@@ -41,6 +42,7 @@ import {
   moveDraftToAccount,
   publishScenarioVersion,
   ratingPercent,
+  refusedText,
   renameScenarioDraft,
   reportScenario,
   saveScenarioDocument,
@@ -436,6 +438,33 @@ describe("ScenariosApi", () => {
     await expect(
       publishScenarioVersion(SCENARIO.id, new Uint8Array([1])),
     ).resolves.toBe(error);
+  });
+
+  it("keeps the nation name a publish was refused for, when the API says", async () => {
+    const refusal = (text?: string) =>
+      json(
+        {
+          reason: "x",
+          code: "SCENARIO_TEXT_NOT_ALLOWED",
+          field: "nation",
+          text,
+        },
+        400,
+      );
+    fetchMock.mockResolvedValue(refusal("Hitlerland"));
+    await publishScenarioVersion(SCENARIO.id, new Uint8Array([1]));
+    expect(refusedText()).toBe("Hitlerland");
+    // Tests have no translations: the key says which message it is.
+    expect(apiErrorText("nation_not_allowed", refusedText())).toBe(
+      "scenario_editor.error_nation_named_not_allowed",
+    );
+    // An API that doesn't say leaves the message as it was.
+    fetchMock.mockResolvedValue(refusal());
+    await publishScenarioVersion(SCENARIO.id, new Uint8Array([1]));
+    expect(refusedText()).toBeNull();
+    expect(apiErrorText("nation_not_allowed", refusedText())).toBe(
+      apiErrorText("nation_not_allowed"),
+    );
   });
 
   describe("reading published scenarios", () => {

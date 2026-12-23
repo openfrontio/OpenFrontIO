@@ -1,7 +1,6 @@
 /**
  * HoverHighlightController — pushes the cursor's tile-owner to the WebGL
  * view so the territory + border passes can highlight the hovered player.
- * While the alliance view key is held, it also pushes that player's allies.
  *
  * Replaces the hover path inside the renderer's MapInteraction class (which
  * was bound to the WebGL canvas; that canvas has pointer-events: none in the
@@ -37,7 +36,6 @@ export class HoverHighlightController implements Controller {
     });
   }
 
-  // Alliances can form or end while the key is held.
   tick() {
     if (this.allianceViewHeld) this.updateAllianceView();
   }

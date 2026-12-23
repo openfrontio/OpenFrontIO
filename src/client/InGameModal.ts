@@ -3,6 +3,7 @@
 import "./components/ConfirmDialog";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { gamePortal } from "./GamePortal";
+import { on } from "./Lifecycle";
 import { translateText } from "./Utils";
 
 /**
@@ -15,7 +16,11 @@ import { translateText } from "./Utils";
  * While a pop-up is displayed we report gameplay as stopped to the portal, and
  * resume it once dismissed.
  */
-function showDialog(props: Partial<ConfirmDialog>): Promise<boolean> {
+function showDialog(
+  props: Partial<ConfirmDialog>,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
   const dialog = document.createElement("confirm-dialog") as ConfirmDialog;
   Object.assign(dialog, props);
 
@@ -23,31 +28,41 @@ function showDialog(props: Partial<ConfirmDialog>): Promise<boolean> {
   document.body.appendChild(dialog);
 
   return new Promise<boolean>((resolve) => {
+    let open = true;
     const done = (result: boolean) => {
+      if (!open) return;
+      open = false;
+      stopAbort();
       dialog.remove();
       void gamePortal.gameplayStart();
       resolve(result);
     };
     dialog.addEventListener("confirm", () => done(true));
     dialog.addEventListener("cancel", () => done(false));
+    const stopAbort = on(signal, "abort", () => done(false));
   });
 }
 
 /**
  * In-game replacement for `confirm()`. Resolves true when confirmed.
  * `options` overrides the dialog's presentation (variant, texts, heading)
- * for confirmations that aren't destructive-red by nature.
+ * for confirmations that aren't destructive-red by nature. Aborting `signal`
+ * closes the dialog as if cancelled, for a question that no longer applies.
  */
 export function showInGameConfirm(
   message: string,
   options?: Partial<ConfirmDialog>,
+  signal?: AbortSignal,
 ): Promise<boolean> {
-  return showDialog({
-    message,
-    variant: "danger",
-    buttons: "confirmCancel",
-    ...options,
-  });
+  return showDialog(
+    {
+      message,
+      variant: "danger",
+      buttons: "confirmCancel",
+      ...options,
+    },
+    signal,
+  );
 }
 
 /** In-game replacement for `alert()`. Resolves once dismissed. */

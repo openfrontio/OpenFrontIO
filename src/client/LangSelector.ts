@@ -6,6 +6,7 @@ import { desktopSteamLocale } from "./DesktopShell";
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./LanguageModal";
 import { LanguageModal } from "./LanguageModal";
+import { all, on, whileConnected } from "./Lifecycle";
 import { formatDebugTranslation } from "./Utils";
 
 import en from "../../resources/lang/en.json";
@@ -36,22 +37,24 @@ export class LangSelector extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    this.setupDebugKey();
-    void this.initializeLanguage();
-    window.addEventListener(
-      "language-selected",
-      this.handleLanguageSelected as EventListener,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "language-selected", this.handleLanguageSelected),
+        on(window, "keydown", (e) => {
+          if (e.key?.toLowerCase() === "t") this.debugKeyPressed = true;
+        }),
+        on(window, "keyup", (e) => {
+          if (e.key?.toLowerCase() === "t") this.debugKeyPressed = false;
+        }),
+      ),
     );
   }
 
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener(
-      "language-selected",
-      this.handleLanguageSelected as EventListener,
-    );
+  connectedCallback() {
+    super.connectedCallback();
+    void this.initializeLanguage();
   }
 
   private handleLanguageSelected = (e: CustomEvent) => {
@@ -59,15 +62,6 @@ export class LangSelector extends LitElement {
       void this.changeLanguage(e.detail.lang);
     }
   };
-
-  private setupDebugKey() {
-    window.addEventListener("keydown", (e) => {
-      if (e.key?.toLowerCase() === "t") this.debugKeyPressed = true;
-    });
-    window.addEventListener("keyup", (e) => {
-      if (e.key?.toLowerCase() === "t") this.debugKeyPressed = false;
-    });
-  }
 
   private getClosestSupportedLang(lang: string): string {
     if (!lang) return "en";
@@ -258,6 +252,7 @@ export class LangSelector extends LitElement {
   private applyTranslation() {
     const components = [
       "banned-modal",
+      "warning-modal",
       "single-player-modal",
       "host-lobby-modal",
       "map-picker",
@@ -294,7 +289,6 @@ export class LangSelector extends LitElement {
       "difficulty-info",
       "map-details",
       "atlas-map",
-      "inventory-loadout-bar",
       "inventory-item-tile",
       "purchase-button",
       "currency-display",
@@ -316,6 +310,10 @@ export class LangSelector extends LitElement {
       "tribes-panel",
       "steam-wishlist",
       "steam-wishlist-button",
+      "make-your-own-cta",
+      "lobby-scenario-card",
+      "deluxe-offer",
+      "scenario-browser-modal",
       "streaming-now",
       "tutorial-panel",
       // Re-sends its strings to the clan map frame.

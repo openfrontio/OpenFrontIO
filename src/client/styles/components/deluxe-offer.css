@@ -1,0 +1,683 @@
+/* The OpenFront Deluxe offer (components/deluxe/DeluxeOffer.ts): the feature's
+   art fading into a solid surface, a gold title with a slow shine, the
+   Deluxe extras, and a chamfered Steam button. Three sizes: a card (the
+   scenario detail), a drawer under a modal's header, and a compact box (the
+   end screen). Every colour is the brand palette's or Tailwind's. */
+
+@theme {
+  /* Steam's store button green, top to bottom. */
+  --color-steam-green: #8ec72e;
+  --color-steam-green-dark: #4c7a17;
+}
+
+/* The host: a box, so it has a size to be seen by (DeluxeOffer). */
+deluxe-offer {
+  display: block;
+}
+
+.deluxe-offer {
+  /* The surface; its fade and its text's shadow are mixed from it. */
+  --deluxe-bg: var(--color-surface);
+  --deluxe-gold: var(--color-cyber-yellow);
+  --deluxe-line: rgb(255 255 255 / 0.12);
+  /* Room left of the text for the art to show through. */
+  --deluxe-art-space: calc(var(--spacing) * 40);
+  --deluxe-pad-x: calc(var(--spacing) * 5);
+  --deluxe-pad-y: calc(var(--spacing) * 4.5);
+  --deluxe-gap: calc(var(--spacing) * 6);
+  --deluxe-title-size: var(--text-xl);
+  --deluxe-title-tracking: 0.16em;
+  --deluxe-copy-size: var(--text-sm);
+  --deluxe-copy-measure: 44ch;
+  --deluxe-token-size: calc(var(--spacing) * 8);
+  --deluxe-icon-size: calc(var(--spacing) * 5);
+  --deluxe-text-shadow:
+    0 1px 2px rgb(0 0 0 / 0.9),
+    0 0 6px color-mix(in srgb, var(--color-surface) 75%, black);
+  --deluxe-icon-shadow: drop-shadow(0 1px 2px rgb(0 0 0 / 0.95))
+    drop-shadow(0 0 2px rgb(0 0 0 / 0.75));
+  /* A shine crossing the title, once every this long. */
+  --deluxe-shine-duration: 15s;
+  /* Where on the letters the glint runs, from their middle, and how tall. */
+  --deluxe-shine-y: -2px;
+  --deluxe-shine-band: 6px;
+
+  /* Laid out by its own width, not the window's: the same offer sits in a
+     wide modal, a narrow one, and on a phone. */
+  container: deluxe / inline-size;
+  position: relative;
+  isolation: isolate;
+  display: block;
+  color: var(--color-white);
+  background: var(--deluxe-bg);
+  border: 1px solid var(--deluxe-line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-hud-modal);
+}
+
+/* Full width under a modal's header: a band, not a card. */
+.deluxe-offer--drawer {
+  --deluxe-bg: color-mix(
+    in srgb,
+    var(--color-surface),
+    var(--color-malibu-blue) 8%
+  );
+  --deluxe-pad-y: calc(var(--spacing) * 4);
+  border-width: 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.deluxe-offer--compact {
+  --deluxe-bg: color-mix(
+    in srgb,
+    var(--color-surface),
+    var(--color-malibu-blue) 5%
+  );
+  --deluxe-art-space: calc(var(--spacing) * 20);
+  --deluxe-pad-x: calc(var(--spacing) * 4);
+  --deluxe-pad-y: calc(var(--spacing) * 3.5);
+  --deluxe-gap: calc(var(--spacing) * 4);
+  --deluxe-title-size: var(--text-base);
+  --deluxe-title-tracking: 0.14em;
+  --deluxe-copy-size: var(--text-xs);
+  --deluxe-copy-measure: 36ch;
+  --deluxe-token-size: calc(var(--spacing) * 7);
+  --deluxe-icon-size: calc(var(--spacing) * 4.5);
+}
+
+/* ---- The art, and the surface fading in over it ---- */
+
+.deluxe-offer__art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.deluxe-offer__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left center;
+}
+
+/* Clear at the art's edge, mostly surface behind the text, solid by the
+   button. */
+.deluxe-offer__art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  --fade: var(--deluxe-bg);
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    color-mix(in srgb, var(--fade) 5%, transparent) 12%,
+    color-mix(in srgb, var(--fade) 32%, transparent) 21%,
+    color-mix(in srgb, var(--fade) 58%, transparent) 29%,
+    color-mix(in srgb, var(--fade) 66%, transparent) 38%,
+    color-mix(in srgb, var(--fade) 68%, transparent) 54%,
+    color-mix(in srgb, var(--fade) 86%, transparent) 65%,
+    var(--fade) 76%
+  );
+}
+
+/* Less art to show on the compact box: the fade starts sooner. */
+.deluxe-offer--compact .deluxe-offer__art::after {
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    color-mix(in srgb, var(--fade) 10%, transparent) 10%,
+    color-mix(in srgb, var(--fade) 42%, transparent) 20%,
+    color-mix(in srgb, var(--fade) 64%, transparent) 30%,
+    color-mix(in srgb, var(--fade) 68%, transparent) 54%,
+    color-mix(in srgb, var(--fade) 88%, transparent) 66%,
+    var(--fade) 78%
+  );
+}
+
+.deluxe-offer__badge {
+  position: absolute;
+  top: calc(var(--spacing) * 3);
+  left: calc(var(--spacing) * 3);
+  z-index: 10;
+  padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 1.5);
+  border: 1px solid color-mix(in srgb, var(--color-amber-400) 55%, transparent);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  color: var(--color-amber-300);
+  font-size: 10px;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-wider);
+  text-transform: uppercase;
+}
+
+.deluxe-offer--compact .deluxe-offer__badge {
+  top: calc(var(--spacing) * 2.5);
+  left: calc(var(--spacing) * 2.5);
+}
+
+/* ---- Layout ---- */
+
+.deluxe-offer__content {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--deluxe-gap);
+  padding: var(--deluxe-pad-y) var(--deluxe-pad-x);
+}
+
+/* Room for the close button in the corner. */
+.deluxe-offer--closable .deluxe-offer__content {
+  padding-right: calc(var(--spacing) * 11);
+}
+
+.deluxe-offer__pitch {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 3.5);
+  min-width: min(100%, calc(var(--spacing) * 60));
+  text-align: center;
+}
+
+.deluxe-offer--compact .deluxe-offer__pitch {
+  gap: calc(var(--spacing) * 3);
+  min-width: min(100%, calc(var(--spacing) * 52));
+}
+
+.deluxe-offer__copy {
+  margin: calc(var(--spacing) * 1) auto 0;
+  max-width: var(--deluxe-copy-measure);
+  font-size: var(--deluxe-copy-size);
+  line-height: var(--leading-snug);
+  text-wrap: balance;
+  color: rgb(255 255 255 / 0.95);
+  text-shadow: var(--deluxe-text-shadow);
+}
+
+.deluxe-offer__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+}
+
+.deluxe-offer__notice {
+  flex-basis: 100%;
+  text-align: center;
+}
+
+.deluxe-offer__close {
+  position: absolute;
+  top: calc(var(--spacing) * 2.5);
+  right: calc(var(--spacing) * 2.5);
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  width: calc(var(--spacing) * 6);
+  height: calc(var(--spacing) * 6);
+  border-radius: var(--radius-md);
+  color: rgb(255 255 255 / 0.55);
+}
+
+.deluxe-offer__close:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: var(--color-white);
+}
+
+/* ---- The title: wings and words, a glow and a glint passing over both ---- */
+
+.deluxe-title {
+  --wing-height: 1px;
+  --wing-color: color-mix(in srgb, var(--deluxe-gold) 48%, transparent);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--spacing) * 3);
+}
+
+.deluxe-offer--compact .deluxe-title {
+  gap: calc(var(--spacing) * 2.5);
+}
+
+.deluxe-title__text {
+  position: relative;
+  z-index: 10;
+  margin: 0;
+  font-size: var(--deluxe-title-size);
+  font-weight: var(--font-weight-extrabold);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--deluxe-title-tracking);
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-amber-300);
+  text-shadow: var(--deluxe-text-shadow);
+}
+
+.deluxe-wing {
+  position: relative;
+  z-index: 10;
+  flex: 1;
+  height: var(--wing-height);
+  background: linear-gradient(to right, transparent, var(--wing-color));
+}
+
+.deluxe-wing--end {
+  scale: -1 1;
+}
+
+/* A copy of the row over the real one, shown only where the shine is. */
+.deluxe-title__layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+  pointer-events: none;
+  user-select: none;
+  mask-image: linear-gradient(
+    110deg,
+    transparent 48%,
+    rgb(0 0 0 / 0.85) 49.4%,
+    black 50%,
+    rgb(0 0 0 / 0.85) 50.6%,
+    transparent 52%
+  );
+  mask-size: 260% 100%;
+  mask-repeat: no-repeat;
+  animation: deluxe-shine var(--deluxe-shine-duration) linear infinite;
+}
+
+.deluxe-title__layer .deluxe-title__text {
+  text-shadow: none;
+}
+
+/* Under the words: a soft gold halo. */
+.deluxe-title__glow {
+  --wing-height: 3px;
+  --wing-color: var(--deluxe-gold);
+  z-index: 0;
+  opacity: 0.4;
+  filter: blur(4px);
+  translate: 0 var(--deluxe-shine-y);
+}
+
+.deluxe-title__glow .deluxe-title__text {
+  color: var(--color-yellow-200);
+}
+
+/* Over the words: the glint, on a narrow band of the letters. */
+.deluxe-title__glint {
+  --wing-height: 1.5px;
+  --wing-color: var(--color-yellow-100);
+  z-index: 20;
+  opacity: 0.85;
+}
+
+.deluxe-title__glint .deluxe-title__text {
+  color: var(--color-yellow-100);
+  mask-image: linear-gradient(
+    to bottom,
+    transparent calc(50% + var(--deluxe-shine-y) - var(--deluxe-shine-band)),
+    black calc(50% + var(--deluxe-shine-y)),
+    transparent calc(50% + var(--deluxe-shine-y) + var(--deluxe-shine-band))
+  );
+}
+
+@keyframes deluxe-shine {
+  from {
+    mask-position: 120% 50%;
+  }
+  to {
+    mask-position: -20% 50%;
+  }
+}
+
+/* ---- The extras ---- */
+
+/* One line where it fits. Where it doesn't, an extra goes to the next line
+   whole, rather than "5 Boosters" breaking in two. */
+.deluxe-bonuses {
+  container: deluxe-bonuses / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-around;
+  /* Tight at the least: space-around spreads them out where there's room. */
+  gap: calc(var(--spacing) * 2) var(--spacing);
+}
+
+.deluxe-bonuses__slash {
+  width: 1px;
+  height: calc(var(--deluxe-token-size) * 0.8);
+  background: rgb(255 255 255 / 0.22);
+  transform: skewX(-18deg);
+}
+
+/* Too narrow for all three on one line (about 20rem in English, less on the
+   compact box): a slash would hang at the end of the first line. A longer
+   language can need more than this. */
+@container deluxe-bonuses (width < 21rem) {
+  .deluxe-offer:not(.deluxe-offer--compact) .deluxe-bonuses__slash {
+    display: none;
+  }
+}
+
+@container deluxe-bonuses (width < 19.5rem) {
+  .deluxe-bonuses__slash {
+    display: none;
+  }
+}
+
+/* A button (a toggletip), laid out as the row's text. */
+.deluxe-bonus {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 0.5);
+  white-space: nowrap;
+  border-radius: var(--radius-md);
+  cursor: help;
+  text-shadow: var(--deluxe-text-shadow);
+}
+
+.deluxe-offer--compact .deluxe-bonus {
+  gap: calc(var(--spacing) * 1.5);
+}
+
+/* An outline, which high contrast mode keeps (it drops a box-shadow). */
+.deluxe-bonus:focus-visible {
+  outline: 2px solid var(--color-aquarius);
+  outline-offset: 0;
+}
+
+.deluxe-bonus__title {
+  color: var(--tone-text);
+}
+
+/* An octagonal token, its tone at a third, with a rim. */
+.deluxe-token {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--deluxe-token-size);
+  height: var(--deluxe-token-size);
+  clip-path: polygon(
+    22% 0,
+    78% 0,
+    100% 22%,
+    100% 78%,
+    78% 100%,
+    22% 100%,
+    0 78%,
+    0 22%
+  );
+  background-color: color-mix(in srgb, var(--tone) 33%, transparent);
+  box-shadow: inset 0 0 0 1.5px
+    color-mix(in srgb, var(--tone-rim) 72%, transparent);
+}
+
+.deluxe-token img {
+  width: var(--deluxe-icon-size);
+  height: var(--deluxe-icon-size);
+  filter: var(--deluxe-icon-shadow);
+}
+
+.deluxe-tone-xp {
+  --tone: var(--color-malibu-blue);
+  --tone-rim: var(--color-aquarius);
+  --tone-text: var(--color-aquarius);
+}
+
+.deluxe-tone-caps {
+  --tone: var(--color-amber-600);
+  --tone-rim: var(--color-amber-500);
+  --tone-text: var(--color-amber-400);
+}
+
+.deluxe-tone-cosmetics {
+  --tone: var(--color-yellow-600);
+  --tone-rim: var(--color-cyber-yellow);
+  --tone-text: var(--color-cyber-yellow);
+}
+
+/* Cosmetics get a fine gold hatch. */
+.deluxe-tone-cosmetics.deluxe-token {
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--color-cyber-yellow) 28%, transparent) 0 2px,
+    transparent 2px 6px
+  );
+}
+
+/* ---- The Steam button: chamfered, with a thin ring a gap outside it ---- */
+
+.deluxe-cta {
+  --cta-chamfer: 7.5px;
+  --cta-ring-offset: 4px;
+  --cta-ring-width: 1px;
+  --cta-ring-chamfer: 10px;
+  /* The ring's inner corner, for an even width along its 45° edges. */
+  --cta-ring-inner: calc(
+    var(--cta-ring-chamfer) + var(--cta-ring-width) * 0.414
+  );
+  --cta-ring: color-mix(in srgb, var(--color-aquarius) 38%, transparent);
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  transition: translate 120ms var(--ease-out);
+}
+
+.deluxe-cta:hover {
+  --cta-ring: color-mix(in srgb, var(--color-aquarius) 72%, transparent);
+}
+
+/* The button clips its own outline away: focus shows on the ring instead. */
+.deluxe-cta:has(:focus-visible) {
+  --cta-ring: var(--color-white);
+}
+
+/* High contrast mode paints no backgrounds, so no ring: an outline instead. */
+@media (forced-colors: active) {
+  .deluxe-cta:has(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: var(--cta-ring-offset);
+  }
+}
+
+.deluxe-cta:active {
+  translate: 0 1px;
+}
+
+.deluxe-cta::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--cta-ring-offset));
+  pointer-events: none;
+  background: var(--cta-ring);
+  transition: background-color 150ms var(--ease-out);
+  clip-path: polygon(
+    evenodd,
+    var(--cta-ring-chamfer) 0,
+    calc(100% - var(--cta-ring-chamfer)) 0,
+    100% var(--cta-ring-chamfer),
+    100% calc(100% - var(--cta-ring-chamfer)),
+    calc(100% - var(--cta-ring-chamfer)) 100%,
+    var(--cta-ring-chamfer) 100%,
+    0 calc(100% - var(--cta-ring-chamfer)),
+    0 var(--cta-ring-chamfer),
+    var(--cta-ring-chamfer) 0,
+    var(--cta-ring-inner) var(--cta-ring-width),
+    var(--cta-ring-width) var(--cta-ring-inner),
+    var(--cta-ring-width) calc(100% - var(--cta-ring-inner)),
+    var(--cta-ring-inner) calc(100% - var(--cta-ring-width)),
+    calc(100% - var(--cta-ring-inner)) calc(100% - var(--cta-ring-width)),
+    calc(100% - var(--cta-ring-width)) calc(100% - var(--cta-ring-inner)),
+    calc(100% - var(--cta-ring-width)) var(--cta-ring-inner),
+    calc(100% - var(--cta-ring-inner)) var(--cta-ring-width),
+    var(--cta-ring-inner) var(--cta-ring-width)
+  );
+}
+
+.deluxe-cta__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--spacing) * 2);
+  width: 100%;
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 4);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-wider);
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-white);
+  text-decoration: none;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 0.55);
+  outline: none;
+  background: linear-gradient(
+    to bottom,
+    var(--color-steam-green),
+    var(--color-steam-green-dark)
+  );
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32);
+  clip-path: polygon(
+    var(--cta-chamfer) 0,
+    calc(100% - var(--cta-chamfer)) 0,
+    100% var(--cta-chamfer),
+    100% calc(100% - var(--cta-chamfer)),
+    calc(100% - var(--cta-chamfer)) 100%,
+    var(--cta-chamfer) 100%,
+    0 calc(100% - var(--cta-chamfer)),
+    0 var(--cta-chamfer)
+  );
+  transition: filter 150ms var(--ease-out);
+}
+
+.deluxe-cta:hover .deluxe-cta__button {
+  filter: brightness(1.08);
+}
+
+.deluxe-offer--compact .deluxe-cta__button {
+  min-height: calc(var(--spacing) * 10);
+  padding-block: 0;
+  padding-inline: calc(var(--spacing) * 3.5);
+  font-size: var(--text-xs);
+}
+
+/* ---- Wide enough: the art gets its own room on the left ---- */
+
+@container deluxe (width >= 34rem) {
+  .deluxe-offer__content {
+    padding-left: var(--deluxe-art-space);
+  }
+}
+
+/* Narrow (a phone): the art goes behind the text, under more of the surface;
+   the title shrinks, the extras wrap, and the button takes the full width. */
+@container deluxe (width < 34rem) {
+  .deluxe-offer .deluxe-offer__art::after {
+    background: color-mix(in srgb, var(--fade) 82%, transparent);
+  }
+
+  .deluxe-offer__content {
+    padding-top: calc(var(--deluxe-pad-y) + var(--spacing) * 5);
+  }
+
+  .deluxe-title {
+    --deluxe-title-size: var(--text-base);
+    --deluxe-title-tracking: 0.1em;
+  }
+
+  /* Room to breathe: they wrap here anyway, two and one on a phone. */
+  .deluxe-bonuses {
+    justify-content: center;
+    column-gap: calc(var(--spacing) * 2);
+  }
+
+  .deluxe-bonus {
+    padding-inline: calc(var(--spacing) * 1.5);
+  }
+
+  .deluxe-bonuses__slash {
+    display: none;
+  }
+
+  .deluxe-offer__actions,
+  .deluxe-cta {
+    width: 100%;
+  }
+}
+
+/* ---- The drawer: opens to its content's height ---- */
+
+.deluxe-drawer {
+  --deluxe-drawer-time: 250ms;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--deluxe-drawer-time) var(--ease-in-out),
+    opacity var(--deluxe-drawer-time) var(--ease-in-out);
+}
+
+.deluxe-drawer[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.deluxe-drawer > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The header button that opens it, for a player without the editor. */
+.deluxe-header-button {
+  border: 1px solid
+    color-mix(in srgb, var(--color-cyber-yellow) 45%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-surface),
+    var(--color-malibu-blue) 12%
+  );
+}
+
+.deluxe-header-button:hover,
+.deluxe-header-button[aria-expanded="true"] {
+  background: color-mix(
+    in srgb,
+    var(--color-surface),
+    var(--color-malibu-blue) 22%
+  );
+}
+
+.deluxe-header-button[aria-expanded="true"] {
+  border-color: var(--color-cyber-yellow);
+}
+
+/* A closed drawer's shine isn't seen: it rests. */
+.deluxe-drawer:not([data-open]) .deluxe-title__layer {
+  animation-play-state: paused;
+}
+
+/* Reduce motion: no shine, no slide. */
+:where(.reduce-motion) .deluxe-title__layer {
+  display: none;
+}
+
+:where(.reduce-motion) :is(.deluxe-drawer, .deluxe-cta, .deluxe-cta__button),
+:where(.reduce-motion) .deluxe-cta::before {
+  transition: none;
+}
+
+:where(.reduce-motion) .deluxe-cta:active {
+  translate: none;
+}

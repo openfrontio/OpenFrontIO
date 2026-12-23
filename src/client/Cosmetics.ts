@@ -30,6 +30,7 @@ import {
   PlayerEffect,
   PlayerPattern,
 } from "@openfront/shared/WireSchemas";
+import type { BuyClickResult } from "./Analytics";
 import {
   changeSubscriptionTier,
   getApiBase,
@@ -43,10 +44,16 @@ import {
   currentPublicId,
   currentSessionSub,
   isOtherSession,
+  knownSignedOut,
   sessionUncertain,
   userAuth,
 } from "./Auth";
-import { trackCheckout, trackCheckoutEnd } from "./CheckoutTracking";
+import {
+  currencyOf,
+  trackBuyClick,
+  trackCheckout,
+  trackCheckoutEnd,
+} from "./CheckoutTracking";
 import { isFirstColourOf } from "./ColourSetOffer";
 import {
   cardItemName,
@@ -61,7 +68,7 @@ import {
   clearPendingPurchase,
   hasPendingPurchase,
   peekPendingPurchase,
-} from "./components/inventory/PendingEquip";
+} from "./components/inventory/PendingPurchase";
 import { getCachedCosmetics, setCachedCosmetics } from "./CosmeticsCache";
 import { isDesktopShell } from "./DesktopShell";
 import {
@@ -72,6 +79,8 @@ import {
   waitForExperiments,
 } from "./Experiments";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
+import { on } from "./Lifecycle";
+import { trackLoginPrompt } from "./LoginTracking";
 import {
   classifyPurchaseReturn,
   paymentsProvider,
@@ -80,9 +89,11 @@ import {
   startPlayPurchase,
   startPurchase,
 } from "./Payments";
+import { PURCHASE_REFUSED } from "./PurchaseRefused";
 import { currentPrice } from "./SalePrice";
 import { noteServerDate, serverNow } from "./ServerClock";
-import { storePlatform } from "./StoreTracking";
+import { staffTagProfileRead, staffTagReadEpoch } from "./StaffTagEvents";
+import { storeItemKey, storePlatform } from "./StoreTracking";
 import { STEAM_TIER_CHANGE_IN_APP } from "./SubscriptionPolicy";
 import {
   UserSettings,
@@ -171,20 +182,7 @@ export interface InsufficientCurrency {
 /** Outcome of a purchase: unaffordable details, or void on success/redirect. */
 export type PurchaseResult = InsufficientCurrency | void;
 
-let purchaseReloadStarted = false;
-
-/**
- * True once a purchase has started reloading the page. `purchaseCosmetic`
- * calls `location.reload()` and then returns, so the caller runs again
- * before the page unloads: this is how it tells that apart from a purchase
- * that ended without a reload (failed, cancelled, or not enough currency).
- */
-export function purchaseReloading(): boolean {
-  return purchaseReloadStarted;
-}
-
 function reloadAfterPurchase(): void {
-  purchaseReloadStarted = true;
   window.location.reload();
 }
 
@@ -339,7 +337,7 @@ export function handlePurchaseReturn(
 /**
  * After a Plutonium top-up that started from the end screen ("Get
  * Plutonium"), open the Store on the item the player was buying, ready to
- * buy. True when it did. The record (PendingEquip.ts) is this player's and
+ * buy. True when it did. The record (PendingPurchase.ts) is this player's and
  * fresh, or it is dropped; it is dropped too once the item is owned.
  */
 export async function resumePendingPurchase({
@@ -360,11 +358,11 @@ export async function resumePendingPurchase({
       done();
       resolve(false);
     }, RESUME_WAIT_MS);
+    const stopListening = on(document, "userMeResponse", onUserMe);
     const done = () => {
       clearTimeout(timer);
-      document.removeEventListener("userMeResponse", onUserMe);
+      stopListening();
     };
-    document.addEventListener("userMeResponse", onUserMe);
   });
 }
 
@@ -393,7 +391,7 @@ async function resumePendingPurchaseFor(me: UserMeResponse): Promise<boolean> {
   const onHashChange = () => {
     if (window.location.hash !== startHash) abort.abort();
   };
-  window.addEventListener("hashchange", onHashChange);
+  const stopWatching = on(window, "hashchange", onHashChange);
   try {
     // The Plutonium can lag the redirect (the rail's webhook credits it):
     // say so, and re-check for a while before opening the item to buy.
@@ -419,7 +417,7 @@ async function resumePendingPurchaseFor(me: UserMeResponse): Promise<boolean> {
     const signedInAs = currentPublicId();
     if (signedInAs !== null && signedInAs !== player) return false;
   } finally {
-    window.removeEventListener("hashchange", onHashChange);
+    stopWatching();
     if (resumeAbort === abort) resumeAbort = null;
   }
   window.location.hash = `modal=store&tab=cosmetics&item=${encodeURIComponent(key)}&from=resume_purchase`;
@@ -490,32 +488,47 @@ if (typeof document !== "undefined") {
   document.addEventListener("session-reauth", bump);
   document.addEventListener("session-cleared", bump);
 }
+/**
+ * Call when a profile read starts. The check it returns says whether a
+ * profile that read got still belongs to this session: false after a
+ * sign-out or a portal account change, or once another account holds the
+ * session.
+ */
+export function profileReadSession(): (fresh: UserMeResponse) => boolean {
+  const session = freshUserMeSession;
+  // The session's subject when this read starts: the account it's for.
+  const sub = currentSessionSub();
+  return (fresh) => {
+    if (session !== freshUserMeSession) return false;
+    // An ordinary token refresh can install another account (another tab's
+    // sign-in) with no session event. That's a session for another subject
+    // than the read started under (its publicId may not be known yet), or
+    // one whose known publicId differs. No session for now (a refresh that
+    // failed) isn't another account; a sign-out has its event.
+    const signedInAs = currentPublicId();
+    return !(
+      (sub !== null && isOtherSession(sub)) ||
+      (signedInAs !== null && fresh.player.publicId !== signedInAs)
+    );
+  };
+}
+
 export async function broadcastFreshUserMe(
   beforeBroadcast?: (fresh: UserMeResponse) => void,
 ): Promise<UserMeResponse | false> {
   const requestId = ++freshUserMeRequestId;
-  const session = freshUserMeSession;
-  // The session's subject when this read starts: the account it's for.
-  const sub = currentSessionSub();
+  const readStarted = staffTagReadEpoch();
+  const stillOurs = profileReadSession();
   invalidateUserMe();
   const fresh = await getUserMe();
   if (fresh !== false) beforeBroadcast?.(fresh);
   // A newer refresh owns the broadcast, even if it is still pending or failed.
   if (fresh === false || requestId !== freshUserMeRequestId) return fresh;
-  if (session !== freshUserMeSession) return fresh;
-  // An ordinary token refresh can install another account (another tab's
-  // sign-in) with no session event: a profile read under one account is
-  // never broadcast while another holds the session. That's a session for
-  // another subject than this read started under (its publicId may not be
-  // known yet), or one whose known publicId differs. No session for now (a
-  // refresh that failed) isn't another account; a sign-out has its event.
-  const signedInAs = currentPublicId();
-  if (
-    (sub !== null && isOtherSession(sub)) ||
-    (signedInAs !== null && fresh.player.publicId !== signedInAs)
-  ) {
-    return fresh;
-  }
+  // A profile read under one account is never broadcast once another (or
+  // none) holds the session.
+  if (!stillOurs(fresh)) return fresh;
+  // What is stored now, as the screens are told.
+  staffTagProfileRead(fresh.player.publicId, readStarted);
   document.dispatchEvent(
     new CustomEvent("userMeResponse", {
       detail: fresh,
@@ -765,16 +778,29 @@ export type PurchasePreflight =
  * one fresh read of the profile (the cache dropped first, so an older copy
  * can't decide; broadcast, so the rest of the screen follows). Charges
  * nothing. The purchase itself only runs from the confirm box this leads to.
+ *
+ * A tap it stops is tracked here (buy_click, from `placement`); one it lets
+ * through is tracked by purchaseCosmeticInPlace, once the confirm box sends it.
  */
 export async function checkInPlacePurchase(
   resolved: ResolvedCosmetic,
   method: "hard" | "soft",
+  placement?: StorePlacement,
 ): Promise<PurchasePreflight> {
   const c = resolved.cosmetic;
   if (!c || resolved.type === "subscription" || resolved.type === "pack") {
     return { ok: false };
   }
   const price = currentPrice(c as Pattern | Flag, method) ?? 0;
+  const click = (result: BuyClickResult, shortfall?: number) =>
+    trackCurrencyBuyClick(
+      resolved.key,
+      placement,
+      method,
+      price,
+      result,
+      shortfall,
+    );
   const me = await broadcastFreshUserMe();
   if (me === false) {
     // A 401 on the read clears the session, so no session here means
@@ -786,23 +812,22 @@ export async function checkInPlacePurchase(
     // getAuthHeader, which refreshed the token, and recorded how that
     // refresh went. Don't "align" it into a second refresh.
     const session = await userAuth(false);
-    return {
-      ok: false,
-      reason:
-        session === false && !sessionUncertain() ? "signed_out" : "unreachable",
-    };
+    const reason =
+      session === false && !sessionUncertain() ? "signed_out" : "unreachable";
+    click(reason);
+    return { ok: false, reason };
   }
   const wallet = me.player.currency;
   const balance = method === "hard" ? (wallet?.hard ?? 0) : (wallet?.soft ?? 0);
   if (balance < 0) {
+    click("debt");
     await showInGameAlert(debtMessage(-balance));
     return { ok: false };
   }
   if (balance < price) {
-    return {
-      ok: false,
-      info: inPlaceShortfall(resolved, method, price, me, balance),
-    };
+    const info = inPlaceShortfall(resolved, method, price, me, balance);
+    click("insufficient", info.shortfall);
+    return { ok: false, info };
   }
   return { ok: true, balance, publicId: me.player.publicId };
 }
@@ -866,6 +891,17 @@ export async function purchaseCosmeticInPlace(
   }
   const priced = c as Pattern | Flag;
   const price = currentPrice(priced, method) ?? 0;
+  // One buy_click per press: the confirm box's, or the tap's that opened it
+  // with nothing to check (checkInPlacePurchase tracks the taps it stops).
+  const click = (result: BuyClickResult, shortfall?: number) =>
+    trackCurrencyBuyClick(
+      resolved.key,
+      placement,
+      method,
+      shownAmount ?? price,
+      result,
+      shortfall,
+    );
   const userMe = await getUserMe();
   if (userMe === false) {
     // getUserMe answers (and caches) false for a failed read too: only the
@@ -875,18 +911,20 @@ export async function purchaseCosmeticInPlace(
     // userAuth(false) calls one near expiry signed out despite a good
     // refresh cookie.
     const session = await userAuth();
-    return {
-      kind:
-        session === false && !sessionUncertain() ? "signed_out" : "unreachable",
-    };
+    const kind =
+      session === false && !sessionUncertain() ? "signed_out" : "unreachable";
+    click(kind);
+    return { kind };
   }
   const bound = signedInAs !== undefined;
   if (bound && (signedInAs === null || userMe.player.publicId !== signedInAs)) {
+    click("signed_out");
     return { kind: "signed_out" };
   }
   const wallet = userMe.player.currency;
   const balance = method === "hard" ? (wallet?.hard ?? 0) : (wallet?.soft ?? 0);
   if (balance < 0) {
+    click("debt");
     await showInGameAlert(debtMessage(-balance));
     return { kind: "handled" };
   }
@@ -898,7 +936,12 @@ export async function purchaseCosmeticInPlace(
   // price now decides whether to send (a sale that ended since lets the
   // server answer price_changed); a shortfall is quoted from the price now.
   const needed = lowerPrice(shownAmount, price);
-  if (balance < needed) return shortfall(balance);
+  if (balance < needed) {
+    const info = inPlaceShortfall(resolved, method, price, userMe, balance);
+    click("insufficient", info.shortfall);
+    return { kind: "insufficient", info };
+  }
+  click("sent");
 
   const owned = (fresh: UserMeResponse | false, notice?: string) => {
     if (userMe.player.publicId) {
@@ -1203,11 +1246,19 @@ export async function purchaseCosmetic(
       }
       const message = purchaseOutcomeMessage(
         outcome,
-        isPack
-          ? "store.currency_pack_purchase_success"
-          : "store.subscription_purchase_success",
+        isStarterPack(resolved)
+          ? "store.starter_pack_purchase_success"
+          : isPack
+            ? "store.currency_pack_purchase_success"
+            : "store.subscription_purchase_success",
       );
       if (message !== null) await showInGameAlert(message);
+      // After the message, so the store changing under it can't be what the
+      // player sees first.
+      if (outcome.outcome === "error" && outcome.refreshAccount) {
+        document.dispatchEvent(new Event(PURCHASE_REFUSED));
+        await broadcastFreshUserMe();
+      }
       // A top-up for an item from the end screen: open the Store on it.
       if (isPack && outcome.outcome === "completed") {
         // In page: the profile is as known as it will be.
@@ -1244,8 +1295,19 @@ export async function purchaseCosmetic(
   // than a top-up for an amount the button never showed, and one that started
   // since doesn't block a balance that covers the price now.
   const needed = lowerPrice(shownAmount, price);
+  const click = (result: BuyClickResult, shortfall?: number) =>
+    trackCurrencyBuyClick(
+      resolved.key,
+      placement,
+      method,
+      shownPrice,
+      result,
+      shortfall,
+    );
   const userMe = await getUserMe();
   if (userMe === false) {
+    click(signedOutOrUnreachable());
+    trackLoginPrompt("store");
     await showInGameAlert(translateText("store.login_required"));
     return;
   }
@@ -1260,6 +1322,7 @@ export async function purchaseCosmetic(
   // are told "you need 400 more" with a top-up button that cannot clear a
   // debt. Soft currency can never go negative, so this only fires for hard.
   if (balance < 0) {
+    click("debt");
     await showInGameAlert(debtMessage(-balance));
     return;
   }
@@ -1270,8 +1333,11 @@ export async function purchaseCosmetic(
   const insufficient = (available: number): InsufficientCurrency =>
     currencyShortfall(resolved, method, price, available);
   if (balance < needed) {
-    return insufficient(balance);
+    const info = insufficient(balance);
+    click("insufficient", info.shortfall);
+    return info;
   }
+  click("sent");
 
   const cosmeticType = resolved.type as
     | "pattern"
@@ -1532,6 +1598,49 @@ export function lowerPrice(shown: number | undefined, now: number): number {
 }
 
 /**
+ * A currency buy button press (buy_click): `price` is the one the player was
+ * shown, `shortfall` how much they were short.
+ */
+function trackCurrencyBuyClick(
+  itemKey: string,
+  placement: StorePlacement | undefined,
+  method: "hard" | "soft",
+  price: number | undefined,
+  result: BuyClickResult,
+  shortfall?: number,
+): void {
+  trackBuyClick({
+    item: storeItemKey(itemKey),
+    placement,
+    currency: currencyOf(method),
+    price,
+    result,
+    shortfall,
+  });
+}
+
+/**
+ * buy_click for a tap the caller stops after checkInPlacePurchase let it
+ * through (the Player card tab's re-check, CardPurchase).
+ */
+export function trackStoppedTap(
+  resolved: ResolvedCosmetic,
+  method: "hard" | "soft",
+  placement: StorePlacement | undefined,
+  result: BuyClickResult,
+): void {
+  const c = resolved.cosmetic as Pattern | Flag | undefined;
+  const price = c ? (currentPrice(c, method) ?? 0) : 0;
+  trackCurrencyBuyClick(resolved.key, placement, method, price, result);
+}
+
+// For a press that couldn't read the profile and asks no session (the
+// Store's): no session at all is signed out, anything else the network.
+function signedOutOrUnreachable(): "signed_out" | "unreachable" {
+  return knownSignedOut() ? "signed_out" : "unreachable";
+}
+
+/**
  * Buys a cosmetic pack (plutonium only). Mirrors the single-cosmetic currency
  * flow: a local balance pre-check surfaces the insufficient-funds dialog
  * before any request; a success reloads so every granted item shows as owned.
@@ -1549,8 +1658,19 @@ async function purchasePack(
   const price = currentPrice(pack, "hard") ?? pack.priceHard;
   // As for a single cosmetic: the cheaper of the shown and current price.
   const needed = lowerPrice(shownAmount, price);
+  const click = (result: BuyClickResult, shortfall?: number) =>
+    trackCurrencyBuyClick(
+      `cosmeticPack:${pack.name}`,
+      placement,
+      "hard",
+      shownAmount ?? price,
+      result,
+      shortfall,
+    );
   const userMe = await getUserMe();
   if (userMe === false) {
+    click(signedOutOrUnreachable());
+    trackLoginPrompt("store");
     await showInGameAlert(translateText("store.login_required"));
     return;
   }
@@ -1567,12 +1687,16 @@ async function purchasePack(
   // negative balance, and without this it reads as a very large shortfall
   // with a top-up button that cannot clear a debt.
   if (balance < 0) {
+    click("debt");
     await showInGameAlert(debtMessage(-balance));
     return;
   }
   if (balance < needed) {
-    return insufficient(balance);
+    const info = insufficient(balance);
+    click("insufficient", info.shortfall);
+    return info;
   }
+  click("sent");
 
   const result = await purchaseCosmeticPack(pack.name, placement, {
     expectedAmount: shownAmount ?? price,
@@ -2154,7 +2278,7 @@ export function findPackItem(
  * 409; there is no partial grant), so callers use this to explain why.
  */
 export function ownedPackItems(
-  pack: CosmeticPack,
+  pack: Pick<CosmeticPack, "items">,
   userMeResponse: UserMeResponse | false,
 ): CosmeticPackItem[] {
   const flares =
@@ -2216,6 +2340,15 @@ export type ResolvedCosmetic = {
   packItems?: ResolvedCosmetic[];
 };
 
+/** Whether a store entry is a starter pack, not a plain currency pack. */
+export function isStarterPack(resolved: ResolvedCosmetic): boolean {
+  return (
+    resolved.type === "pack" &&
+    resolved.cosmetic !== null &&
+    "items" in resolved.cosmetic
+  );
+}
+
 /** A pack's card item, looked up in its own catalogue group: owned by its
  * flare. Undefined for any other type, or one the catalogue no longer has. */
 function cardPackItem(
@@ -2240,6 +2373,24 @@ function cardPackItem(
     relationship: flares.includes(key) ? "owned" : "purchasable",
     key,
   };
+}
+
+/**
+ * A pack's items resolved against the catalogue, in pack order. An item whose
+ * cosmetic is no longer there is skipped, so a caller that needs every item
+ * compares the length with `items`.
+ */
+export function resolvePackItems(
+  items: readonly CosmeticPackItem[],
+  resolved: readonly ResolvedCosmetic[],
+  cosmetics: Cosmetics,
+  flares: readonly string[],
+): ResolvedCosmetic[] {
+  return items.flatMap((item) => {
+    const found =
+      findPackItem(item, resolved) ?? cardPackItem(item, cosmetics, flares);
+    return found ? [found] : [];
+  });
 }
 
 /**
@@ -2366,11 +2517,12 @@ export function resolveCosmetics(
   const packFlares =
     userMeResponse === false ? [] : (userMeResponse.player.flares ?? []);
   for (const [packKey, pack] of Object.entries(cosmetics.packs ?? {})) {
-    const packItems = pack.items.flatMap((item) => {
-      const found =
-        findPackItem(item, result) ?? cardPackItem(item, cosmetics, packFlares);
-      return found ? [found] : [];
-    });
+    const packItems = resolvePackItems(
+      pack.items,
+      result,
+      cosmetics,
+      packFlares,
+    );
     result.push({
       type: "cosmeticPack",
       cosmetic: pack,

@@ -18,6 +18,7 @@ export type {
   NukeTelegraphData,
   NukeTrajectoryData,
   PlayerState,
+  PlayerNameStatic,
   PlayerStatic,
   PlayerStatusData,
   RangeWarning,

@@ -16,8 +16,8 @@ uniform float uEmbargoTintRatio;
 uniform float uFriendlyTintRatio;
 uniform vec3 uEmbargoTint;
 uniform vec3 uFriendlyTint;
-uniform int uAllianceView;        // 1 = outline the allies flagged in uIsAlly
-uniform usampler2D uIsAlly;       // R8UI — 1 px per owner. 1 = ally of the hovered player
+uniform int uAllianceView;
+uniform usampler2D uIsAlly;       // R8UI, 1 = ally of the hovered player
 uniform vec3 uAllyColor;
 
 in vec2 vWorldPos;
@@ -27,8 +27,6 @@ uint ownerAt(ivec2 tc) {
   return texelFetch(uTileTex, tc, 0).r & uint(OWNER_MASK);
 }
 
-// True when a tile within ALLY_OUTLINE_TILES of tc belongs to someone else,
-// i.e. tc is on the inside edge of its owner's land.
 bool nearEdge(ivec2 tc, uint owner) {
   ivec2 hi = ivec2(uMapSize) - 1;
   for (int dy = -ALLY_OUTLINE_TILES; dy <= ALLY_OUTLINE_TILES; dy++) {
@@ -47,8 +45,6 @@ void main() {
   uint raw = texelFetch(uTileTex, tc, 0).r;
   uint owner = raw & uint(OWNER_MASK);
 
-  // Alliance view: a thick outline just inside each ally's land. The fill is
-  // left alone, so every player keeps their own color.
   if (uAllianceView != 0 && owner != 0u &&
       texelFetch(uIsAlly, ivec2(int(owner), 0), 0).r == 1u &&
       nearEdge(tc, owner)) {

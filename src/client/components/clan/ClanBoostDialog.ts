@@ -6,6 +6,7 @@ import {
   type ClanBoostTier,
   fetchClanBoostStatus,
 } from "../../ClanApi";
+import { on, whileConnected } from "../../Lifecycle";
 import { translateText } from "../../Utils";
 import "../CapIcon";
 import { formatCurrencyAmount } from "../CurrencyDisplay";
@@ -62,6 +63,13 @@ export class ClanBoostDialog extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    // Capture phase, so this runs before the clan modal's own window Escape
+    // handler (BaseModal) and can stop it: Escape closes this dialog only.
+    whileConnected(this, () => on(window, "keydown", this.onKeydown, true));
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.previouslyFocused =
@@ -70,15 +78,11 @@ export class ClanBoostDialog extends LitElement {
         : null;
     this.portal = document.createElement("div");
     document.body.appendChild(this.portal);
-    // Capture phase, so this runs before the clan modal's own window Escape
-    // handler (BaseModal) and can stop it: Escape closes this dialog only.
-    window.addEventListener("keydown", this.onKeydown, true);
     void this.loadStatus();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    window.removeEventListener("keydown", this.onKeydown, true);
     if (this.portal) {
       litRender(html``, this.portal);
       this.portal.remove();

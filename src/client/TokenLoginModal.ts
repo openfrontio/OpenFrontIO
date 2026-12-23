@@ -2,9 +2,10 @@ import { html } from "lit";
 import { customElement } from "lit/decorators.js";
 import { tempTokenLogin } from "./Auth";
 import { BaseModal } from "./components/BaseModal";
-import "./components/Difficulties";
 import { modalHeader } from "./components/ui/ModalHeader";
+import "./components/Difficulties";
 import { showInGameAlert } from "./InGameModal";
+import { trackEmailLoginFail } from "./LoginTracking";
 import { translateText } from "./Utils";
 
 @customElement("token-login")
@@ -115,12 +116,18 @@ export class TokenLoginModal extends BaseModal {
     this.isAttemptingLogin = false;
   }
 
+  disconnectedCallback(): void {
+    if (this.isOpen()) this.close();
+    super.disconnectedCallback();
+  }
+
   private async tryLogin() {
     const generation = this.loginGeneration;
     if (this.isAttemptingLogin) {
       return;
     }
     if (this.attemptCount > 3) {
+      trackEmailLoginFail();
       this.close();
       void showInGameAlert(translateText("error_modal.login_failed"));
       return;
@@ -141,6 +148,7 @@ export class TokenLoginModal extends BaseModal {
       }
       if (result.status === "failed") {
         // Permanent failures cannot succeed with another attempt.
+        trackEmailLoginFail();
         clearInterval(this.retryInterval);
         this.close();
         const messageKey = {

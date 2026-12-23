@@ -9,7 +9,11 @@ import {
   GAME_ID_REGEX,
   GameConfig,
 } from "@openfront/engine-api/Schemas";
-import type { UserMeResponse, XpBooster } from "@openfront/shared/ApiSchemas";
+import {
+  canKickRole,
+  type UserMeResponse,
+  type XpBooster,
+} from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { EventBus } from "@openfront/shared/EventBus";
 import { boostWouldMoveLobby } from "@openfront/shared/LobbyBoost";
@@ -37,14 +41,17 @@ import {
   translateText,
 } from "../client/Utils";
 import { boostLobby, getApiBase, getUserMe } from "./Api";
+import { userAuth } from "./Auth";
 import { BaseModal } from "./components/BaseModal";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
+import "./scenario/MakeYourOwnCta";
 import "./components/ConfirmDialog";
 import "./components/InsufficientCurrencyDialog";
 import "./components/JingleJamTracker";
 import "./components/PlutoniumIcon";
 import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
+import "./components/FeedbackPollSpot";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
 import { fetchCosmetics, InsufficientCurrency } from "./Cosmetics";
 import {
@@ -53,6 +60,8 @@ import {
   uiAssignment,
 } from "./Experiments";
 import { gamePortal } from "./GamePortal";
+import { showInGameConfirm } from "./InGameModal";
+import { all, on, whileConnected } from "./Lifecycle";
 import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
@@ -63,7 +72,9 @@ import {
   followingUrl,
 } from "./replay/ReplayFollow";
 import { loadLobbyMap, type LobbyScenarioRef } from "./scenario/LobbyScenario";
+import { currentCtaVariant } from "./scenario/MakeYourOwnEnv";
 import {
+  publishedScenarioAuthor,
   publishedScenarioName,
   scenarioThumbnailUrl,
 } from "./scenario/ScenarioName";
@@ -72,6 +83,7 @@ import "./scenario/LobbyScenarioCard";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 import "./components/CopyButton";
 import { lastUserMeResponse } from "./UserMeBroadcast";
+import { UserSettings } from "./UserSettings";
 import "./components/LobbyPlayerView";
 import "./components/LobbyStoreRow";
 import { nationsConfigToSlider } from "./utilities/GameConfigHelpers";
@@ -120,6 +132,8 @@ export class JoinLobbyModal extends BaseModal {
   @state() private serverTimeOffset: number = 0;
   @state() private isConnecting: boolean = true;
   @state() private lobbyCreatorClientID: string | null = null;
+  // Staff get the lobby's kick buttons without being its host.
+  @state() private isStaff = false;
   // Subscriber-hosted private lobbies listed in the public browser, shown on
   // the pre-join form.
   @state() private hostedLobbies: PublicGameInfo[] = [];
@@ -134,6 +148,8 @@ export class JoinLobbyModal extends BaseModal {
   // none, or while boosters are off): a pill each, "2x XP · 2 matches left"
   // and "2x Caps · 3 wins left".
   @state() private activeBoosters: XpBooster[] = [];
+  @state() private userMe: UserMeResponse | false = false;
+  private ctaSettings = new UserSettings();
   // Every public queue, to tell whether a boost would move this lobby up.
   @state() private publicQueues: PublicGames["games"] = {};
   // Boost price from cosmetics.json; the Boost button hides without it.
@@ -187,6 +203,27 @@ export class JoinLobbyModal extends BaseModal {
         ?.spectator === true
     );
   }
+
+  private readonly kickPlayer = async (
+    clientID: string,
+    displayName?: string,
+  ) => {
+    const client = this.players.find((p) => p.clientID === clientID);
+    if (client === undefined) return;
+    const confirmed = await showInGameConfirm(
+      translateText("player_panel.kick_confirm", {
+        name: displayName ?? client.username,
+      }),
+    );
+    if (!confirmed) return;
+    this.dispatchEvent(
+      new CustomEvent("kick-player", {
+        detail: { target: clientID },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  };
 
   private setSpectating(spectator: boolean) {
     this.pendingPlayAttempt = !spectator;
@@ -366,11 +403,16 @@ export class JoinLobbyModal extends BaseModal {
     });
   }
 
+  // One callback for every scenario name asked for: a render while one is
+  // fetched adds no second copy to its waiting list.
+  private onScenarioLoaded = () => this.requestUpdate();
+
   private onUserMe = (event: Event) => {
     this.applyUserMe((event as CustomEvent<UserMeResponse | false>).detail);
   };
 
   private applyUserMe(me: UserMeResponse | false) {
+    this.userMe = me;
     const boosters = me === false ? undefined : me.player.xpBoosters;
     this.activeBoosters = BOOSTER_KINDS.flatMap(
       (kind) => activeBooster(boosters, kind) ?? [],
@@ -451,15 +493,20 @@ export class JoinLobbyModal extends BaseModal {
   /**
    * The lobby_store ui test (infra docs/ui-experiments.md), decided once the
    * lobby is on screen: the treatment shows the store row, control doesn't,
-   * and every arm posts its exposure. No arm (signed out, Steam, not in the
-   * test, groups not loaded yet) is control with no exposure.
+   * and every arm posts its exposure. No arm (signed out, Steam, a game
+   * portal, not in the test, groups not loaded yet) is control with no
+   * exposure.
    */
   private decideStoreArm(): void {
     if (!this.isModalOpen || !this.currentLobbyId || this.isConnecting) return;
     if (this.storeArmAwaitsAccount) return;
     if (this.storeArmDecidedFor === this.currentLobbyId) return;
     this.storeArmDecidedFor = this.currentLobbyId;
-    const arm = uiAssignment(LOBBY_STORE_TEST);
+    // Never on a game portal (CrazyGames, Poki, Viverse): no row and no
+    // exposure, so portal players stay out of the test whatever its audience.
+    const arm = gamePortal.isOnGamePortal()
+      ? null
+      : uiAssignment(LOBBY_STORE_TEST);
     this.showStoreRow = arm !== null && arm.variant !== "control";
     if (arm !== null) void recordExposure(LOBBY_STORE_TEST, "ui");
   }
@@ -524,6 +571,10 @@ export class JoinLobbyModal extends BaseModal {
                   </div>
                 `
               : html`
+                  <feedback-poll-spot
+                    place="lobby"
+                    class="block empty:hidden"
+                  ></feedback-poll-spot>
                   ${this.showStoreRow ? html`<lobby-store-row></lobby-store-row>` : nothing}
                   ${
                     this.players.length > 0
@@ -534,6 +585,9 @@ export class JoinLobbyModal extends BaseModal {
                             .clients=${this.players}
                             .lobbyCreatorClientID=${hostClientID}
                             .currentClientID=${this.currentClientID}
+                            .onKickPlayer=${
+                              this.isStaff ? this.kickPlayer : undefined
+                            }
                             .myFriends=${this.myFriends}
                             .anonymizeNames=${
                               this.gameConfig?.anonymizeNames ?? false
@@ -716,10 +770,10 @@ export class JoinLobbyModal extends BaseModal {
     const scenario = lobby.scenario;
     const customMap = c?.customMap;
     const mapName = scenario
-      ? (publishedScenarioName(scenario.id, () => this.requestUpdate()) ??
+      ? (publishedScenarioName(scenario.id, this.onScenarioLoaded) ??
         translateText("scenario_picker.lobby_label"))
       : customMap
-        ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+        ? (publishedScenarioName(customMap.id, this.onScenarioLoaded) ??
           translateText("custom_maps.lobby_label"))
         : c
           ? (getMapName(c.gameMap) ?? c.gameMap)
@@ -864,6 +918,9 @@ export class JoinLobbyModal extends BaseModal {
     this.leaveLobbyOnClose = true;
     this.hostedLobbiesLoaded = false;
     void this.hostedLobbySocket.start();
+    void userAuth().then((auth) => {
+      this.isStaff = auth !== false && canKickRole(auth.claims.role);
+    });
     void getUserMe().then((userMe) => {
       this.hardBalance =
         userMe === false ? 0 : (userMe.player.currency?.hard ?? 0);
@@ -1044,22 +1101,21 @@ export class JoinLobbyModal extends BaseModal {
     this.requestUpdate();
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("session-reauth", this.onSessionReauth);
-    document.addEventListener(EXPERIMENTS_CHANGED, this.onExperimentsChanged);
-    document.addEventListener("userMeResponse", this.onUserMe);
-    const last = lastUserMeResponse();
-    if (last !== null) this.applyUserMe(last.response);
+  constructor() {
+    super();
+    whileConnected(this, () => {
+      const stop = all(
+        on(document, "session-reauth", this.onSessionReauth),
+        on(document, EXPERIMENTS_CHANGED, this.onExperimentsChanged),
+        on(document, "userMeResponse", this.onUserMe),
+      );
+      const last = lastUserMeResponse();
+      if (last !== null) this.applyUserMe(last.response);
+      return stop;
+    });
   }
 
   disconnectedCallback() {
-    document.removeEventListener("session-reauth", this.onSessionReauth);
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    document.removeEventListener(
-      EXPERIMENTS_CHANGED,
-      this.onExperimentsChanged,
-    );
     this.hostedLobbySocket.stop();
     this.clearCountdownTimer();
     this.stopLobbyUpdates();
@@ -1114,7 +1170,7 @@ export class JoinLobbyModal extends BaseModal {
     // API.
     const customMap = c.customMap;
     const mapName = customMap
-      ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+      ? (publishedScenarioName(customMap.id, this.onScenarioLoaded) ??
         translateText("custom_maps.lobby_label"))
       : getMapName(c.gameMap);
     const thumbnailUrl = customMap
@@ -1132,6 +1188,14 @@ export class JoinLobbyModal extends BaseModal {
     );
     const mapInfo = maps.find((m) => m.type === c.gameMap);
     const showDetails = hasMapDetails(mapInfo);
+    // The credit takes the column's last row; with it hidden (a portal, the
+    // mobile apps) a custom map has no column. It waits for the map's details,
+    // which bring the author, and there is none for a map the API no longer
+    // has: no column left empty for it.
+    const showCta =
+      customMap !== undefined &&
+      currentCtaVariant(this.userMe, this.ctaSettings) !== "hidden" &&
+      publishedScenarioName(customMap.id, this.onScenarioLoaded) !== undefined;
 
     // object-contain, not object-cover: the preview is here to be studied
     // while waiting, so a wide or tall map must show whole rather than cropped
@@ -1148,7 +1212,7 @@ export class JoinLobbyModal extends BaseModal {
         <div
           data-test-map-preview
           class="flex items-center justify-center w-full ${
-            tags.length > 0 || showDetails ? "sm:w-3/5" : ""
+            tags.length > 0 || showDetails || showCta ? "sm:w-3/5" : ""
           } shrink-0 rounded-lg border border-white/10 bg-black/20 overflow-hidden"
         >
           <img
@@ -1162,7 +1226,7 @@ export class JoinLobbyModal extends BaseModal {
           />
         </div>
         ${
-          tags.length > 0 || showDetails
+          tags.length > 0 || showDetails || showCta
             ? html`<div class="flex flex-col gap-3 min-w-0 flex-1">
                 ${
                   tags.length > 0
@@ -1182,6 +1246,17 @@ export class JoinLobbyModal extends BaseModal {
                       >
                         ${renderMapDetails(mapInfo)}
                       </div>`
+                    : html``
+                }
+                ${
+                  customMap && showCta
+                    ? html`<make-your-own-cta
+                        class="mt-auto"
+                        .placement=${"lobby_map"}
+                        .kind=${"map"}
+                        .scenarioId=${customMap.id}
+                        .author=${publishedScenarioAuthor(customMap.id) ?? null}
+                      ></make-your-own-cta>`
                     : html``
                 }
               </div>`

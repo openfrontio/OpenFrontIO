@@ -37,6 +37,7 @@ import {
   invalidateCosmetics,
 } from "../../src/client/Cosmetics";
 import { showInGameAlert } from "../../src/client/InGameModal";
+import { PURCHASE_REFUSED } from "../../src/client/PurchaseRefused";
 import {
   InlineCheckoutSession,
   stripeInlineAvailable,
@@ -340,6 +341,82 @@ describe("inline-checkout wallet row", () => {
       ),
     );
     expect(invalidateCosmetics).toHaveBeenCalled();
+    expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+  });
+});
+
+// A refusal that shows our copy of the account is old. The refreshed account
+// can take this tile off the page, and the card form with it, so the message
+// must be an alert of its own and come first.
+describe("inline-checkout refused with refreshAccount", () => {
+  const refused = {
+    kind: "error",
+    message: "store.starter_pack_item_owned",
+    refreshAccount: true,
+    stage: "checkout",
+  } as never;
+
+  function holdAlert(): () => void {
+    let dismiss = () => {};
+    vi.mocked(showInGameAlert).mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        dismiss = () => resolve(true);
+      }) as never,
+    );
+    return () => dismiss();
+  }
+
+  async function expectMessageThenOneRefresh(dismiss: () => void) {
+    const redraw = vi.fn();
+    document.addEventListener(PURCHASE_REFUSED, redraw, { once: true });
+    await vi.waitFor(() =>
+      expect(showInGameAlert).toHaveBeenCalledWith(
+        "store.starter_pack_item_owned",
+      ),
+    );
+    expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+    expect(redraw).not.toHaveBeenCalled();
+    dismiss();
+    await vi.waitFor(() =>
+      expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1),
+    );
+    // The store redraws even if that refresh fails.
+    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(showInGameAlert).toHaveBeenCalledTimes(1);
+  }
+
+  it("wallet: releases the sheet, says why, then refreshes the account once", async () => {
+    const { session, express } = fakeSession();
+    session.confirm.mockResolvedValue(refused);
+    createMock.mockResolvedValue(session);
+    await renderComponent();
+    const dismiss = holdAlert();
+
+    const paymentFailed = vi.fn();
+    express.fire("confirm", { paymentFailed });
+    await expectMessageThenOneRefresh(dismiss);
+    expect(paymentFailed).toHaveBeenCalled();
+    expect(session.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("card: closes the form, says why, then refreshes the account once", async () => {
+    const { session, payment } = fakeSession();
+    session.confirm.mockResolvedValue(refused);
+    createMock.mockResolvedValue(session);
+    const el = await renderComponent();
+    const dismiss = holdAlert();
+
+    el.querySelector<HTMLButtonElement>(".purchase-sparkle-btn")!.click();
+    await vi.waitFor(() => expect(payment.mount).toHaveBeenCalled());
+    payment.fire("ready", {});
+    await el.updateComplete;
+    [...document.body.querySelectorAll("button")]
+      .find((b) => b.textContent!.includes("store.pay_amount"))!
+      .click();
+    await expectMessageThenOneRefresh(dismiss);
+    await el.updateComplete;
+    expect(document.body.querySelector("[data-payment-element]")).toBeNull();
+    expect(session.confirm).toHaveBeenCalledTimes(1);
   });
 });
 

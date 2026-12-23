@@ -1,4 +1,5 @@
 import { clientPlatform } from "./ClientPlatform";
+import { on } from "./Lifecycle";
 import { Platform } from "./Platform";
 import { followParam } from "./replay/ReplayFollow";
 import type { UserSettings } from "./UserSettings";
@@ -27,8 +28,7 @@ export function launchSteamJoin(gameId: string): () => void {
     go();
     return () => {};
   }
-  window.addEventListener("load", go, { once: true });
-  return () => window.removeEventListener("load", go);
+  return on(window, "load", go, { once: true });
 }
 
 export function canHandOffToSteam(): boolean {

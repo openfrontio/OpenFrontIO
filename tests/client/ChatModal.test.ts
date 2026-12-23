@@ -272,6 +272,34 @@ describe("ChatModal", () => {
     expect(sent[0].target).toBe("small");
   });
 
+  it("finds a staff player by their clan, with or without brackets", async () => {
+    const quill = makePlayerView({
+      data: {
+        name: "Quill",
+        displayName: "[ABC] Quill",
+        clanTag: "ABC",
+        id: "quill",
+        smallID: 6,
+        tilesOwned: 400,
+      },
+      cosmetics: { staff: "mod" },
+    });
+    players.push(quill);
+    modal.openWithSelection("attack", "focus", me, bob);
+    await modal.updateComplete;
+    const search = async (text: string) => {
+      const input = modal.querySelector("input")!;
+      input.value = text;
+      input.dispatchEvent(new Event("input"));
+      await modal.updateComplete;
+      return pickerNames();
+    };
+    expect(quill.displayName()).not.toContain("ABC");
+    for (const q of ["abc", "[abc]", "[ABC] Qu", "quill"]) {
+      expect(await search(q)).toEqual([quill.displayName()]);
+    }
+  });
+
   it("ignores Enter that confirms an IME composition", async () => {
     modal.openWithSelection("attack", "focus", me, bob);
     await modal.updateComplete;

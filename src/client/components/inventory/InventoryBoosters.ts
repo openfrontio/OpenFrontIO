@@ -184,7 +184,7 @@ export class InventoryBoosters extends LitElement {
 
     return html`<section
       data-inventory-boosters
-      class="mb-4 flex flex-col gap-3 rounded-xl border border-white/10 bg-white/5 p-3"
+      class="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/5 p-3"
     >
       <div class="flex flex-wrap items-baseline gap-2">
         <h2 class="text-lg font-black uppercase tracking-wider text-white">
@@ -194,12 +194,14 @@ export class InventoryBoosters extends LitElement {
           >${translateText("xp_booster.owned", { count: boosters.length })}</span
         >
       </div>
-      ${boosterKinds(boosters).map((kind) =>
-        this.renderKind(
-          kind,
-          boosters.filter((b) => b.kind === kind),
-        ),
-      )}
+      <div class="grid gap-3 md:auto-cols-fr md:grid-flow-col md:gap-6">
+        ${boosterKinds(boosters).map((kind) =>
+          this.renderKind(
+            kind,
+            boosters.filter((b) => b.kind === kind),
+          ),
+        )}
+      </div>
       ${this.renderNotice()}
     </section>`;
   }

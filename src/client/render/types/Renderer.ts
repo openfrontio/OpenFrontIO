@@ -31,9 +31,22 @@ export interface PlayerStatic {
   crown?: string;
   /** Plays under the verified account username — blue check next to the name. */
   verified?: boolean;
+  /**
+   * Staff tag at the start of displayName: STAFF_ROLES index + 1, or 0 /
+   * undefined for none. The name pass colours its glyphs.
+   */
+  staff?: number;
+  /** Glyphs of the staff tag (`[TEXT]`) at the start of displayName. */
+  staffTagLength?: number;
   /** Hex color (e.g. "#ff0000"). Populated from territoryColor (live) or palette (replay). */
   color?: string;
 }
+
+/** A player's name as drawn: the string and the staff tag at its start. */
+export type PlayerNameStatic = Pick<
+  PlayerStatic,
+  "displayName" | "staff" | "staffTagLength"
+>;
 
 export interface AttackData {
   attackerID: number;
@@ -114,6 +127,8 @@ export interface UnitState {
   targetTile: number | null;
   troops: number;
   missileTimerQueue: number[];
+  /** Missile silos: Unit.lastDeparture. 0 for other units. */
+  lastDeparture: number;
   level: number;
   veterancy: number;
   hasTrainStation: boolean;

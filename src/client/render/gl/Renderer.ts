@@ -22,6 +22,7 @@ import type {
   NameEntry,
   NukeTelegraphData,
   NukeTrajectoryData,
+  PlayerNameStatic,
   PlayerState,
   PlayerStatic,
   PlayerStatusData,
@@ -968,7 +969,7 @@ export class GPURenderer {
   }
 
   /** Re-resolve player name strings live (e.g. anonymous-names toggle). */
-  refreshNames(displayNames: Map<string, string>): void {
+  refreshNames(displayNames: Map<string, PlayerNameStatic>): void {
     this.namePass.refreshNames(displayNames);
   }
 

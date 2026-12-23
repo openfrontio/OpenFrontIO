@@ -1068,6 +1068,19 @@ describe("StoreModal cosmetic browser", () => {
       expect(keys(store)).toEqual([newFlag.key]);
     });
 
+    it("opens on the category an Inventory link names", async () => {
+      resolvedCatalog = [red, flag];
+      store = document.createElement("store-modal") as StoreModal;
+      store.inline = true;
+      document.body.appendChild(store);
+      await store.updateComplete;
+      store.open({ tab: "cosmetics", sub: "flags" });
+      await vi.waitFor(() => expect(keys(store!)).toEqual([flag.key]));
+      store.close();
+      store.open({ tab: "cosmetics", sub: "patterns" });
+      await vi.waitFor(() => expect(keys(store!)).toEqual([red.key]));
+    });
+
     it("keeps sub=new while the catalog is still loading", async () => {
       const newFlag = withNew(flag, soon());
       resolvedCatalog = [red, newFlag];
@@ -2465,6 +2478,22 @@ describe("StoreModal on the Play rail", () => {
     expect(modal.querySelector("cosmetic-card")).toBeNull();
     expect(modal.querySelector("custom-currency-card")).toBeNull();
     expect(modal.querySelector("[data-store-play-unavailable]")).toBeTruthy();
+  });
+
+  it("says iOS, not Google Play, in the iOS app", async () => {
+    (window as any).openfrontDesktop = { shell: { platform: "ios" } };
+    (window as any).Capacitor = {};
+    try {
+      const modal = await openPacks();
+
+      expect(modal.querySelector("cosmetic-card")).toBeNull();
+      expect(modal.querySelector("custom-currency-card")).toBeNull();
+      expect(
+        modal.querySelector("[data-store-play-unavailable]")?.textContent,
+      ).toContain("store.ios_unavailable");
+    } finally {
+      delete (window as any).Capacitor;
+    }
   });
 
   // A purchase updates the balance by sending the account afresh, and every

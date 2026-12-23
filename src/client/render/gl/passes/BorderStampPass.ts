@@ -4,9 +4,6 @@
  * Always draws at full brightness (after the optional night composite).
  * Reads pre-computed border flags and defense proximity
  * from the BorderComputePass RGBA8 buffer.
- *
- * While the alliance view is on, it also outlines the land of the hovered
- * player's allies.
  */
 
 import type { RenderSettings } from "../RenderSettings";
@@ -22,7 +19,6 @@ import { TILE_DEFINES } from "../utils/TileCodec";
 import borderStampFragSrc from "../shaders/day-night/border-stamp.frag.glsl?raw";
 import borderStampVertSrc from "../shaders/day-night/border-stamp.vert.glsl?raw";
 
-/** Width of the alliance-view outline, in tiles, on the inside of an ally's land. */
 const ALLY_OUTLINE_TILES = 3;
 
 export class BorderStampPass {
@@ -54,7 +50,6 @@ export class BorderStampPass {
   private altView = false;
   private highlightOwner = 0;
   private allianceView = false;
-  /** 1 px per owner smallID: 1 = ally of the player whose alliances are shown. */
   private isAllyCpu = new Uint8Array(getPaletteSize());
   private isAllyTex: WebGLTexture;
 
@@ -149,10 +144,6 @@ export class BorderStampPass {
     this.highlightOwner = ownerID;
   }
 
-  /**
-   * Outline the land of the given allies (owner smallIDs). An empty list
-   * turns the alliance view off.
-   */
   setAllies(allyIDs: readonly number[]): void {
     this.allianceView = allyIDs.length > 0;
     if (!this.allianceView) return;
