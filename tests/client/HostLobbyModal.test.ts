@@ -122,6 +122,8 @@ describe("HostLobbyModal disableClanTags", () => {
   type HostLobbyModalTestAccess = {
     gameMode: GameMode;
     disableClanTags: boolean;
+    winThreshold: boolean;
+    winThresholdValue: number | undefined;
     lobbyId: string;
     renderBody(): unknown;
     putGameConfig(): Promise<void>;
@@ -250,6 +252,26 @@ describe("HostLobbyModal disableClanTags", () => {
 
     access(target).onClose();
     expect(access(target).disableClanTags).toBe(false);
+  });
+
+  it("preserves the win threshold across preset save and load", async () => {
+    const source = new HostLobbyModal();
+    access(source).winThreshold = true;
+    access(source).winThresholdValue = 60;
+    const preset = LobbyPresetConfigSchema.parse(
+      access(source).exportPresetConfig(),
+    );
+
+    const target = new HostLobbyModal();
+    access(target).lobbyId = "WXYZ5678";
+    vi.spyOn(access(target), "loadNationCount").mockResolvedValue();
+    const dispatched: GameConfigPatch[] = [];
+    target.addEventListener("update-game-config", (e: Event) => {
+      dispatched.push((e as CustomEvent).detail.config);
+    });
+    await access(target).importPresetConfig(preset);
+
+    expect(dispatched[0]?.winThresholdTenths).toBe(600);
   });
 
   it("surfaces disable_clan_tags in notableLobbySettings only when Team mode and enabled", () => {
