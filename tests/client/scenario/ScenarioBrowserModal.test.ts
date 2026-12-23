@@ -49,17 +49,33 @@ vi.mock("../../../src/client/ApiBase", () => ({
   getApiBase: () => "https://api.test",
 }));
 
+// The offer counts its clicks: not a call or a timer of the purchase check's.
+const track = vi.hoisted(() => vi.fn());
+vi.mock("../../../src/client/Analytics", () => ({
+  analytics: () => ({ track }),
+}));
+
 const userMe = vi.hoisted(() => ({
   last: null as { response: unknown } | null,
 }));
 vi.mock("../../../src/client/UserMeBroadcast", () => ({
   lastUserMeResponse: () => userMe.last,
+  whenUserMeKnown: (run: (response: unknown) => void) => {
+    if (userMe.last !== null) run(userMe.last.response);
+    else
+      document.addEventListener(
+        "userMeResponse",
+        (e) => run((e as CustomEvent).detail),
+        { once: true },
+      );
+  },
 }));
 
 import { markFeatureSeen } from "../../../src/client/NewFeatures";
 import type { PlayScenarioRequest } from "../../../src/client/scenario/BrowserPick";
 import { newScenarioDocument } from "../../../src/client/scenario/ScenarioDocument";
 import { takeNewDraft } from "../../../src/client/scenario/ScenarioEditorStart";
+import { UserSettings } from "../../../src/client/UserSettings";
 // A value import, so the module loads and the custom element registers.
 import {
   AUTO_DLC_WINDOW_MS,
@@ -113,6 +129,10 @@ const notEntitled = {
 };
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+/** The Deluxe store page, tagged for a placement. */
+const offerUrl = (campaign: string) =>
+  `${SCENARIO_DLC_URL}?utm_source=openfront&utm_medium=link&utm_campaign=${campaign}`;
 
 async function settle(el: ScenarioBrowserModal) {
   await flush();
@@ -422,6 +442,179 @@ describe("<scenario-browser-modal>", () => {
     });
   });
 
+  describe("editor drawer", () => {
+    const toggle = (el: Element) =>
+      el.querySelector<HTMLButtonElement>("[data-editor-drawer-toggle]");
+    const drawer = (el: Element) =>
+      el.querySelector<HTMLElement>("[data-editor-drawer]");
+
+    it("offers Deluxe under the header to a player without it", async () => {
+      userMe.last = notEntitled;
+      const el = await browser();
+      expect(el.querySelector("[data-open-editor]")).toBeNull();
+      expect(toggle(el)!.dataset.editorDrawerToggle).toBe("offer");
+      expect(toggle(el)!.getAttribute("aria-expanded")).toBe("false");
+      // Closed: on the page to slide shut, but out of reach, and without a
+      // second copy of the purchase check.
+      expect(drawer(el)!.hasAttribute("data-open")).toBe(false);
+      expect(drawer(el)!.hasAttribute("inert")).toBe(true);
+      expect(drawer(el)!.querySelector("[data-dlc-bought]")).toBeNull();
+
+      await click(el, "[data-editor-drawer-toggle]");
+      expect(toggle(el)!.getAttribute("aria-expanded")).toBe("true");
+      expect(drawer(el)!.hasAttribute("data-open")).toBe(true);
+      expect(drawer(el)!.hasAttribute("inert")).toBe(false);
+      const offer = drawer(el)!.querySelector("deluxe-offer")!;
+      expect(offer.variant).toBe("drawer");
+      expect(offer.querySelector("a")!.href).toBe(
+        offerUrl("scenario_editor_header"),
+      );
+      // The Steam app's "I've bought Deluxe" works here too.
+      expect(drawer(el)!.querySelector("[data-dlc-bought]")).not.toBeNull();
+
+      await click(el, "[data-editor-drawer] [data-deluxe-close]");
+      expect(drawer(el)!.hasAttribute("data-open")).toBe(false);
+    });
+
+    it("counts a click on the button when it opens the drawer, not when it closes it", async () => {
+      userMe.last = notEntitled;
+      const el = await browser();
+      await click(el, "[data-editor-drawer-toggle]");
+      await click(el, "[data-editor-drawer-toggle]");
+      const clicks = track.mock.calls.filter(
+        ([e]) => e.placement === "scenario_header_button",
+      );
+      expect(clicks).toEqual([
+        [
+          {
+            event: "editor_cta_click",
+            placement: "scenario_header_button",
+            variant: "deluxe_store",
+          },
+        ],
+      ]);
+    });
+
+    it("counts a click before the account answers once it does, as theirs", async () => {
+      // On the web, where who owns the game is the account's to say.
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      userMe.last = null;
+      const el = await browser();
+      await click(el, "[data-editor-drawer-toggle]");
+      const clicks = () =>
+        track.mock.calls.filter(
+          ([e]) => e.placement === "scenario_header_button",
+        );
+      expect(clicks()).toEqual([]);
+      // It answers: they own the game.
+      const ownsGame = { ...notEntitled.response, steamLicence: true };
+      userMe.last = { response: ownsGame };
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: ownsGame }),
+      );
+      expect(clicks()).toEqual([
+        [
+          {
+            event: "editor_cta_click",
+            placement: "scenario_header_button",
+            variant: "deluxe_store",
+          },
+        ],
+      ]);
+    });
+
+    it("leaves Escape to a modal opened over the browser", async () => {
+      userMe.last = notEntitled;
+      const el = await browser();
+      await click(el, "[data-editor-drawer-toggle]");
+      const picker = document.createElement("scenario-browser-picker");
+      document.body.appendChild(picker);
+      await picker.updateComplete;
+      picker.open();
+      await settle(picker);
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(document.activeElement).toBe(document.body);
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await settle(el);
+      expect(picker.isOpen()).toBe(false);
+      expect(drawer(el)!.hasAttribute("data-open")).toBe(true);
+      expect(el.isOpen()).toBe(true);
+    });
+
+    it("closes on Escape before the browser does, and gives focus back to its button", async () => {
+      userMe.last = notEntitled;
+      const el = await browser();
+      await click(el, "[data-editor-drawer-toggle]");
+      drawer(el)!.querySelector<HTMLElement>("[data-deluxe-close]")!.focus();
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement!.dispatchEvent(escape);
+      await el.updateComplete;
+      expect(escape.defaultPrevented).toBe(true);
+      expect(drawer(el)!.hasAttribute("data-open")).toBe(false);
+      expect(el.isOpen()).toBe(true);
+      expect(document.activeElement).toBe(toggle(el));
+    });
+
+    it("lets a click on the sidebar leave with the drawer open", async () => {
+      userMe.last = notEntitled;
+      const el = await browser();
+      await click(el, "[data-editor-drawer-toggle]");
+      expect(await el.confirmBeforeClose()).toBe(true);
+    });
+
+    it("points a Deluxe owner on the web to the Steam app", async () => {
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      const el = await browser();
+      expect(toggle(el)!.dataset.editorDrawerToggle).toBe("steam");
+      await click(el, "[data-editor-drawer-toggle]");
+      expect(track).toHaveBeenCalledWith({
+        event: "editor_cta_click",
+        placement: "scenario_header_button",
+        variant: "web_access",
+      });
+      const link = drawer(el)!.querySelector<HTMLAnchorElement>(
+        "[data-editor-steam-link]",
+      )!;
+      expect(link.href).toContain("/app/3560670/");
+      link.addEventListener("click", (e) => e.preventDefault());
+      link.click();
+      expect(track).toHaveBeenCalledWith({
+        event: "editor_cta_click",
+        placement: "scenario_header",
+        variant: "web_access",
+      });
+      expect(drawer(el)!.textContent).toContain("make_your_own.open_on_steam");
+      expect(drawer(el)!.querySelector("deluxe-offer")).toBeNull();
+    });
+
+    it("isn't there for a player who can open the editor, nor in the picker", async () => {
+      const el = await browser();
+      expect(el.querySelector("[data-open-editor]")).not.toBeNull();
+      expect(toggle(el)).toBeNull();
+      expect(drawer(el)).toBeNull();
+
+      userMe.last = notEntitled;
+      const picker = document.createElement("scenario-browser-picker");
+      document.body.replaceChildren(picker);
+      await picker.updateComplete;
+      picker.open();
+      await settle(picker);
+      expect(
+        picker.renderRoot.querySelector("[data-editor-drawer-toggle]"),
+      ).toBeNull();
+    });
+  });
+
   describe("detail", () => {
     it("plays the pick solo or hosts it", async () => {
       const requests: PlayScenarioRequest[] = [];
@@ -459,96 +652,137 @@ describe("<scenario-browser-modal>", () => {
       expect(el.querySelector("[data-play-solo]")).toBeNull();
       expect(el.querySelector("[data-host]")).toBeNull();
       const link = el.querySelector<HTMLAnchorElement>("[data-dlc-offer] a")!;
-      expect(link.href).toBe(SCENARIO_DLC_URL);
+      expect(link.href).toBe(offerUrl("scenario_offer"));
       expect(link.target).toBe("_blank");
     });
 
-    // The web and the Android shell must behave exactly as before the
-    // purchase check existed: the plain store link and nothing else.
-    describe.each([
-      ["the web", undefined],
-      ["an Android-style shell", {}],
-    ])("the DLC offer on %s", (_name, shell) => {
-      beforeEach(() => {
-        if (shell === undefined) {
-          delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
-        } else {
-          (window as { openfrontDesktop?: unknown }).openfrontDesktop = shell;
-        }
-        vi.useFakeTimers({
-          toFake: [
-            "setInterval",
-            "clearInterval",
-            "setTimeout",
-            "clearTimeout",
-          ],
+    // The web must behave exactly as before the purchase check existed: the
+    // plain store link and nothing else.
+    describe.each([["the web", undefined]])(
+      "the DLC offer on %s",
+      (_name, shell) => {
+        beforeEach(() => {
+          if (shell === undefined) {
+            delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+          } else {
+            (window as { openfrontDesktop?: unknown }).openfrontDesktop = shell;
+          }
+          vi.useFakeTimers({
+            toFake: [
+              "setInterval",
+              "clearInterval",
+              "setTimeout",
+              "clearTimeout",
+            ],
+          });
+          vi.stubGlobal("fetch", vi.fn());
+          userMe.last = notEntitled;
         });
-        vi.stubGlobal("fetch", vi.fn());
+        afterEach(() => vi.unstubAllGlobals());
+
+        async function offerHere() {
+          const el = document.createElement(
+            "scenario-browser-modal",
+          ) as ScenarioBrowserModal;
+          document.body.replaceChildren(el);
+          await el.updateComplete;
+          el.open();
+          for (let i = 0; i < 5; i++) {
+            await vi.advanceTimersByTimeAsync(10);
+            await el.updateComplete;
+          }
+          (el.querySelector("[data-scenario-id]") as HTMLElement).click();
+          for (let i = 0; i < 5; i++) {
+            await vi.advanceTimersByTimeAsync(10);
+            await el.updateComplete;
+          }
+          return el;
+        }
+
+        it("is the Deluxe offer and its store link, nothing more", async () => {
+          const el = await offerHere();
+          const offer = el.querySelector("[data-dlc-offer]")!;
+          const text = (selector: string) =>
+            offer
+              .querySelector(selector)
+              ?.textContent?.replace(/\s+/g, " ")
+              .trim();
+          expect(offer.querySelector("deluxe-offer")!.variant).toBe("card");
+          expect(text(".deluxe-offer__copy")).toBe("deluxe_offer.editor_body");
+          expect(
+            [...offer.querySelectorAll<HTMLElement>("[data-deluxe-bonus]")].map(
+              (b) => b.dataset.deluxeBonus,
+            ),
+          ).toEqual(["xp", "caps", "cosmetics"]);
+          // Joining a friend's lobby is free: under the offer, not in it.
+          expect(text("[data-lobby-free]")).toBe("scenario_browser.lobby_free");
+          expect(text("deluxe-offer [data-lobby-free]")).toBeUndefined();
+          // The one link: Deluxe's store page.
+          const links = offer.querySelectorAll("a");
+          expect(links).toHaveLength(1);
+          expect(links[0].getAttribute("href")).toBe(
+            offerUrl("scenario_offer"),
+          );
+          expect(links[0].target).toBe("_blank");
+          expect(links[0].textContent?.trim()).toBe("scenario_browser.get_dlc");
+          expect(el.querySelector("[data-dlc-bought]")).toBeNull();
+          expect(el.querySelector("[data-dlc-status]")).toBeNull();
+        });
+
+        it("makes no call and creates no timer, whatever the player does", async () => {
+          const el = await offerHere();
+          const link =
+            el.querySelector<HTMLAnchorElement>("[data-dlc-offer] a")!;
+          link.addEventListener("click", (e) => e.preventDefault());
+          link.click();
+          window.dispatchEvent(new Event("focus"));
+          document.dispatchEvent(new Event("visibilitychange"));
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(steam.refresh).not.toHaveBeenCalled();
+          expect(steam.broadcast).not.toHaveBeenCalled();
+          expect(fetch).not.toHaveBeenCalled();
+          expect(vi.getTimerCount()).toBe(0);
+          expect(el.querySelector("[data-dlc-status]")).toBeNull();
+        });
+      },
+    );
+
+    // The Android app must not send the player to another store: no offer,
+    // as in the header, only that joining a lobby is free.
+    it("offers nothing to buy in an Android-style shell", async () => {
+      (window as { openfrontDesktop?: unknown }).openfrontDesktop = {};
+      try {
         userMe.last = notEntitled;
-      });
-      afterEach(() => vi.unstubAllGlobals());
-
-      async function offerHere() {
-        const el = document.createElement(
-          "scenario-browser-modal",
-        ) as ScenarioBrowserModal;
-        document.body.replaceChildren(el);
-        await el.updateComplete;
-        el.open();
-        for (let i = 0; i < 5; i++) {
-          await vi.advanceTimersByTimeAsync(10);
-          await el.updateComplete;
-        }
-        (el.querySelector("[data-scenario-id]") as HTMLElement).click();
-        for (let i = 0; i < 5; i++) {
-          await vi.advanceTimersByTimeAsync(10);
-          await el.updateComplete;
-        }
-        return el;
-      }
-
-      it("is the original markup: the store link and its text, nothing more", async () => {
-        const el = await offerHere();
-        // Lit's marker comments are dropped as nodes, not with a regexp over
-        // the markup.
-        const offer = el.querySelector("[data-dlc-offer]")!.cloneNode(true);
-        const walker = document.createTreeWalker(
-          offer,
-          NodeFilter.SHOW_COMMENT,
-        );
-        const comments: Node[] = [];
-        while (walker.nextNode()) comments.push(walker.currentNode);
-        comments.forEach((c) => c.parentNode!.removeChild(c));
-        const html = (offer as HTMLElement).outerHTML
-          .replace(/\s+/g, " ")
-          .replace(/> </g, "><")
-          .trim();
-        // The template at HEAD (before the purchase check), with its one text
-        // node now the generic early-access sentence plus the lobby sentence.
-        expect(html).toBe(
-          '<div class="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-3" data-dlc-offer="">' +
-            '<div class="flex-1 text-sm text-amber-100"> deluxe_early_access.open_to_owners scenario_browser.lobby_free </div>' +
-            '<a class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-black" target="_blank" rel="noopener" href="https://store.steampowered.com/app/5037540/">scenario_browser.get_dlc</a>' +
-            "</div>",
-        );
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        expect(el.querySelector("[data-dlc-offer]")).toBeNull();
+        // Who can play it, and that joining is free: no Play button unsaid.
+        expect(
+          el.querySelector("[data-dlc-owners-only]")?.textContent,
+        ).toContain("deluxe_early_access.open_to_owners");
+        expect(el.querySelector("[data-lobby-free]")).not.toBeNull();
+        expect(el.querySelector('a[href*="steampowered"]')).toBeNull();
         expect(el.querySelector("[data-dlc-bought]")).toBeNull();
-        expect(el.querySelector("[data-dlc-status]")).toBeNull();
-      });
+      } finally {
+        delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      }
+    });
 
-      it("makes no call and creates no timer, whatever the player does", async () => {
-        const el = await offerHere();
-        const link = el.querySelector<HTMLAnchorElement>("[data-dlc-offer] a")!;
-        link.addEventListener("click", (e) => e.preventDefault());
-        link.click();
-        window.dispatchEvent(new Event("focus"));
-        document.dispatchEvent(new Event("visibilitychange"));
-        await vi.advanceTimersByTimeAsync(60_000);
-        expect(steam.refresh).not.toHaveBeenCalled();
-        expect(steam.broadcast).not.toHaveBeenCalled();
-        expect(fetch).not.toHaveBeenCalled();
-        expect(vi.getTimerCount()).toBe(0);
-        expect(el.querySelector("[data-dlc-status]")).toBeNull();
-      });
+    // Promotions off in the Steam app: no offer, but checking a purchase
+    // isn't a promotion.
+    it("keeps the purchase check, and no offer, in the Steam app with promotions off", async () => {
+      new UserSettings().setHideSaleBanners(true);
+      try {
+        userMe.last = notEntitled;
+        const el = await browser();
+        await click(el, "[data-scenario-id]");
+        expect(el.querySelector("[data-dlc-offer]")).toBeNull();
+        expect(el.querySelector('a[href*="steampowered"]')).toBeNull();
+        expect(el.querySelector("[data-dlc-owners-only]")).not.toBeNull();
+        expect(el.querySelector("[data-dlc-bought]")).not.toBeNull();
+      } finally {
+        new UserSettings().setHideSaleBanners(false);
+      }
     });
 
     describe("DLC purchase check", () => {
@@ -580,7 +814,9 @@ describe("<scenario-browser-modal>", () => {
         await returnToPage(el);
         expect(steam.refresh).not.toHaveBeenCalled();
 
-        const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+        const link = el.querySelector<HTMLAnchorElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!;
         link.addEventListener("click", (e) => e.preventDefault());
         link.click();
         await returnToPage(el);
@@ -591,7 +827,9 @@ describe("<scenario-browser-modal>", () => {
       it("makes at most one automatic check per store trip", async () => {
         steam.refresh.mockResolvedValue(answer({}));
         const el = await offer();
-        const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+        const link = el.querySelector<HTMLAnchorElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!;
         link.addEventListener("click", (e) => e.preventDefault());
         link.click();
         await returnToPage(el);
@@ -611,11 +849,12 @@ describe("<scenario-browser-modal>", () => {
       it("checks when the tab becomes visible again", async () => {
         steam.refresh.mockResolvedValue(answer({}));
         const el = await offer();
-        el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!.addEventListener(
-          "click",
-          (e) => e.preventDefault(),
-        );
-        el.querySelector<HTMLElement>("[data-get-dlc]")!.click();
+        el.querySelector<HTMLAnchorElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!.addEventListener("click", (e) => e.preventDefault());
+        el.querySelector<HTMLElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!.click();
         document.dispatchEvent(new Event("visibilitychange"));
         await settle(el);
         expect(steam.refresh).toHaveBeenCalledTimes(1);
@@ -837,7 +1076,9 @@ describe("<scenario-browser-modal>", () => {
         const el = await offer();
         await click(el, "[data-dlc-bought]");
         expect(status(el)).toBe("rate_limited");
-        const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+        const link = el.querySelector<HTMLAnchorElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!;
         link.addEventListener("click", (e) => e.preventDefault());
         link.click();
         await returnToPage(el);
@@ -856,11 +1097,12 @@ describe("<scenario-browser-modal>", () => {
       it("doesn't check while the modal is closed", async () => {
         steam.refresh.mockResolvedValue(answer({}));
         const el = await offer();
-        el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!.addEventListener(
-          "click",
-          (e) => e.preventDefault(),
-        );
-        el.querySelector<HTMLElement>("[data-get-dlc]")!.click();
+        el.querySelector<HTMLAnchorElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!.addEventListener("click", (e) => e.preventDefault());
+        el.querySelector<HTMLElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!.click();
         el.close();
         await settle(el);
         await returnToPage(el);
@@ -870,11 +1112,12 @@ describe("<scenario-browser-modal>", () => {
       it("makes one call when focus and visibilitychange fire together", async () => {
         steam.refresh.mockResolvedValue(answer({}));
         const el = await offer();
-        el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!.addEventListener(
-          "click",
-          (e) => e.preventDefault(),
-        );
-        el.querySelector<HTMLElement>("[data-get-dlc]")!.click();
+        el.querySelector<HTMLAnchorElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!.addEventListener("click", (e) => e.preventDefault());
+        el.querySelector<HTMLElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!.click();
         window.dispatchEvent(new Event("focus"));
         document.dispatchEvent(new Event("visibilitychange"));
         await settle(el);
@@ -902,11 +1145,12 @@ describe("<scenario-browser-modal>", () => {
       it("forgets the store trip when the account changes", async () => {
         steam.refresh.mockResolvedValue(answer({}));
         const el = await offer();
-        el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!.addEventListener(
-          "click",
-          (e) => e.preventDefault(),
-        );
-        el.querySelector<HTMLElement>("[data-get-dlc]")!.click();
+        el.querySelector<HTMLAnchorElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!.addEventListener("click", (e) => e.preventDefault());
+        el.querySelector<HTMLElement>(
+          "[data-dlc-offer] [data-deluxe-store]",
+        )!.click();
         document.dispatchEvent(
           new CustomEvent("userMeResponse", {
             detail: { player: { publicId: "other", flares: [] } },
@@ -1058,7 +1302,9 @@ describe("<scenario-browser-modal>", () => {
         beforeEach(captureRetryTimers);
         const retryTimers = () => timers.filter((t) => t.ms <= 30_000);
         const storeTrip = async (el: ScenarioBrowserModal) => {
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           await returnToPage(el);
@@ -1487,7 +1733,9 @@ describe("<scenario-browser-modal>", () => {
           let local = false;
           bridge(async () => local);
           const el = await offer();
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           window.dispatchEvent(new Event("focus"));
@@ -1527,7 +1775,9 @@ describe("<scenario-browser-modal>", () => {
           bridge(async () => true);
           const el = await offer();
           expect(steam.refresh.mock.calls).toEqual([["local"]]);
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           window.dispatchEvent(new Event("focus"));
@@ -1614,7 +1864,9 @@ describe("<scenario-browser-modal>", () => {
           steam.refresh.mockResolvedValue(answer({ answered: false }));
           const el = await offer();
           expect(steam.refresh).toHaveBeenCalledTimes(1);
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           await settle(el);
@@ -1629,7 +1881,9 @@ describe("<scenario-browser-modal>", () => {
           bridge(async () => local);
           steam.refresh.mockResolvedValue(answer({}));
           const el = await offer();
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           window.dispatchEvent(new Event("focus"));
@@ -1694,7 +1948,9 @@ describe("<scenario-browser-modal>", () => {
           steam.refresh.mockResolvedValueOnce({ ok: false, code: "not_sent" });
           steam.refresh.mockResolvedValue(answer({}));
           const el = await offer();
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           window.dispatchEvent(new Event("focus"));
@@ -1714,7 +1970,9 @@ describe("<scenario-browser-modal>", () => {
           steam.refresh.mockResolvedValueOnce({ ok: false, code: "not_sent" });
           steam.refresh.mockResolvedValue(answer({}));
           const el = await offer();
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           window.dispatchEvent(new Event("focus"));
@@ -1764,7 +2022,9 @@ describe("<scenario-browser-modal>", () => {
           // Two manual checks use up part of the budget.
           await click(el, "[data-dlc-bought]");
           await click(el, "[data-dlc-bought]");
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           window.dispatchEvent(new Event("focus"));
@@ -1868,7 +2128,9 @@ describe("<scenario-browser-modal>", () => {
           steam.refresh.mockReturnValueOnce(new Promise((r) => (finish = r)));
           steam.refresh.mockResolvedValue(answer({}));
           const el = await offer();
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           window.dispatchEvent(new Event("focus"));
@@ -1894,7 +2156,9 @@ describe("<scenario-browser-modal>", () => {
           steam.refresh.mockReturnValueOnce(new Promise((r) => (finish = r)));
           steam.broadcast.mockResolvedValue(false);
           const el = await offer();
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           window.dispatchEvent(new Event("focus"));
@@ -1917,7 +2181,9 @@ describe("<scenario-browser-modal>", () => {
           const el = await offer();
           expect(status(el)).toBe("rate_limited");
           expect(steam.refresh).toHaveBeenCalledTimes(1);
-          const link = el.querySelector<HTMLAnchorElement>("[data-get-dlc]")!;
+          const link = el.querySelector<HTMLAnchorElement>(
+            "[data-dlc-offer] [data-deluxe-store]",
+          )!;
           link.addEventListener("click", (e) => e.preventDefault());
           link.click();
           await settle(el);

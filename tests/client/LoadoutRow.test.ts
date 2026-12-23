@@ -396,6 +396,7 @@ describe("promoChoice", () => {
     gamesPlayed: 10,
     inIframe: false,
     canWishlist: true,
+    deluxe: false,
     rand: 0.9,
     hasLooks: false,
     canSell: true,
@@ -422,6 +423,19 @@ describe("promoChoice", () => {
     const iframe = { ...base, inIframe: true, hasLooks: true };
     expect(promoChoice(iframe)).toBe("steam");
     expect(promoChoice({ ...iframe, canWishlist: false })).toBe("discord");
+  });
+  it("owns the game, not Deluxe: the Steam turn sells Deluxe", () => {
+    const owner = { ...base, deluxe: true };
+    expect(promoChoice({ ...owner, rand: 0.1 })).toBe("deluxe");
+    expect(promoChoice({ ...owner, rand: 0.4 })).toBe("discord");
+    expect(promoChoice(owner)).toBe("skins");
+    expect(promoChoice({ ...owner, hasLooks: true })).toBe("loadout");
+    expect(promoChoice({ ...owner, gamesPlayed: 2 })).toBe("tutorial");
+    // The Steam app: nothing to wishlist, but Deluxe still takes the turn.
+    expect(promoChoice({ ...owner, canWishlist: false, rand: 0.1 })).toBe(
+      "deluxe",
+    );
+    expect(promoChoice({ ...owner, inIframe: true })).toBe("deluxe");
   });
   it("promotions hidden: never a buy box, the other promos as usual", () => {
     // Steam, so no wishlist either.

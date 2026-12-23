@@ -29,3 +29,23 @@ export function lastUserMeResponse(): {
 export function userMeGeneration(): number {
   return generation;
 }
+
+/**
+ * Runs `run` with the player's account once it has answered: now, if it has,
+ * or at the first broadcast. For what must not go on a guess, such as which
+ * kind of player a click is counted for.
+ */
+export function whenUserMeKnown(
+  run: (response: UserMeResponse | false) => void,
+): void {
+  const known = last;
+  if (known !== null) {
+    run(known.response);
+    return;
+  }
+  document.addEventListener(
+    "userMeResponse",
+    (event) => run((event as CustomEvent<UserMeResponse | false>).detail),
+    { once: true },
+  );
+}

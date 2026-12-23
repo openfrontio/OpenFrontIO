@@ -5,6 +5,8 @@ import { gamePortal } from "../GamePortal";
 import { translateText } from "../Utils";
 
 const STEAM_APP_ID = "3560670";
+/** The Deluxe edition, which carries the scenario editor. */
+export const STEAM_DELUXE_APP_ID = 5037540;
 
 /** Nominal size of Steam's store widget, as published in its embed snippet. */
 const WIDGET_WIDTH = 646;
@@ -36,6 +38,11 @@ function steamWidgetUrl(campaign: string): string {
 /** Store page for OpenFront, tagged for the same UTM dashboard. */
 export function steamStoreUrl(campaign: string): string {
   return steamUrl(`app/${STEAM_APP_ID}/OpenFront/`, "link", campaign);
+}
+
+/** Store page for the Deluxe edition, tagged for the same UTM dashboard. */
+export function steamDeluxeUrl(campaign: string): string {
+  return steamUrl(`app/${STEAM_DELUXE_APP_ID}/`, "link", campaign);
 }
 
 function steamUrl(path: string, medium: string, campaign: string): string {

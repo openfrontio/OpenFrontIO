@@ -1128,6 +1128,19 @@
   "deluxe_early_access": {
     "open_to_owners": "{features} {count, plural, one {is} other {are}} in early access and currently open to Deluxe owners."
   },
+  "deluxe_offer": {
+    "boosters": "{count, plural, one {# Booster} other {# Boosters}}",
+    "caps_tip": "{count} usable boosters giving {multiplier}× the Caps for {wins} wins.",
+    "caps_title": "{multiplier}× Caps",
+    "cosmetics_detail": "Cosmetics",
+    "cosmetics_tip": "Exclusive territory patterns, cosmetics, and an animated gold Deluxe player card.",
+    "cosmetics_title": "Exclusive",
+    "editor_body": "Make your own maps and scenarios in the editor. Deluxe owners get new alpha features {days} days before everyone else on Steam.",
+    "editor_body_compact": "Make maps in the editor and get new alpha features {days} days early on Steam.",
+    "title": "OpenFront Deluxe",
+    "xp_tip": "{count} usable boosters giving {multiplier}× the XP for {matches} matches.",
+    "xp_title": "{multiplier}× XP"
+  },
   "desktop_gate": {
     "back_to_game": "Back to Game",
     "browser_fallback": "Couldn't open your browser automatically — use the link above.",
@@ -2254,6 +2267,14 @@
     "tutorial": "Tutorial",
     "user_avatar_alt": "{username}'s avatar",
     "wiki": "Wiki"
+  },
+  "make_your_own": {
+    "leave_confirm": "Leave this lobby to open the editor?",
+    "link": "Make your own",
+    "made_anon": "Made in the scenario editor.",
+    "made_map": "Map made by {author} in the scenario editor.",
+    "made_scenario": "Scenario made by {author} in the scenario editor.",
+    "open_on_steam": "Open the editor in OpenFront on Steam"
   },
   "map": {
     "achiran": "Achiran",

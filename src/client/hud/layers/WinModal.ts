@@ -65,6 +65,8 @@ import {
 import type { GameXpPanelState } from "../../components/GameXpPanel";
 import type { LegendCeremony } from "../../components/LegendCeremony";
 import type { OfIconName } from "../../components/OfIcon";
+import "../../components/deluxe/DeluxeOffer";
+import "../../components/SteamWishlist";
 import { Controller } from "../../Controller";
 import {
   broadcastFreshUserMe,
@@ -80,7 +82,6 @@ import { COSMETICS_CHANGED } from "../../Experiments";
 import { closedFeedbackPoll, openFeedbackPoll } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
-import "../../components/SteamWishlist";
 import { gamePortal } from "../../GamePortal";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
@@ -111,6 +112,7 @@ import {
   recordPendingXp,
   withPendingXp,
 } from "../../ProvisionalProgress";
+import "../../scenario/MakeYourOwnCta";
 import {
   loadProvisionalXp,
   type ProvisionalXp,
@@ -118,10 +120,12 @@ import {
   reconcileXp,
 } from "../../ProvisionalXpAtDeath";
 import { requeueModeForGame } from "../../RequeueUrl";
+import { currentCtaVariant } from "../../scenario/MakeYourOwnEnv";
 import {
   rateableScenario,
   type RateableScenario,
 } from "../../scenario/RateableScenario";
+import { canUseScenarioEditor } from "../../scenario/ScenarioEditorRoute";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { WIN_OFFER_DELAY_MS } from "../../StarterPackOffer";
 import {
@@ -131,6 +135,7 @@ import {
 } from "../../StarterPackOfferTrigger";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
+import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { UserSettings } from "../../UserSettings";
 import { shareGame } from "../../utilities/ShareGame";
 import { GameView } from "../../view";
@@ -336,6 +341,10 @@ export class WinModal extends LitElement implements Controller {
   @state()
   private scenarioVote: RateableScenario | null = null;
   private scenarioVoteChecked = false;
+  // The published scenario or map just played, for its credit and the
+  // "make your own" promo; set for anyone who played it, signed in or not.
+  @state()
+  private makeYourOwn: RateableScenario | null = null;
   // Polling starts once, at the end of the game.
   private xpPolling = false;
   private xpAbort: AbortController | null = null;
@@ -857,21 +866,71 @@ export class WinModal extends LitElement implements Controller {
       // The Steam desktop build has nothing to wishlist, and the Android app
       // must not send the player to another store — fall through to the
       // other promos so the box is never empty.
-      canWishlist: !isDesktopShell(),
+      // A player with the editor owns Deluxe, so the game too.
+      canWishlist: !isDesktopShell() && !this.hasEditor(),
+      deluxe: this.sellsDeluxe(),
       rand: this.rand,
       hasLooks: looks.length > 0,
       canSell: !promotionsHidden(this.userSettings),
     });
   }
 
+  // Who owns the game but not Deluxe gets Deluxe in the Steam slot: the base
+  // game is no use to them. The same rule as the "make your own" button. A
+  // decoration like the looks: on any failure, the promo is as before.
+  private sellsDeluxe(): boolean {
+    try {
+      return (
+        currentCtaVariant(
+          lastUserMeResponse()?.response ?? false,
+          this.userSettings,
+        ) === "deluxe_store"
+      );
+    } catch (error) {
+      console.warn("Deluxe promo left off the end screen:", error);
+      return false;
+    }
+  }
+
+  private hasEditor(): boolean {
+    try {
+      return canUseScenarioEditor(lastUserMeResponse()?.response ?? false);
+    } catch {
+      return false;
+    }
+  }
+
+  // The "make your own" promo is on this end screen: a custom map or
+  // scenario game, and a player it is for (not a portal, a mobile app, or a
+  // Steam player with promotions off). Where it isn't, the usual promotion
+  // stays.
+  private ctaShown(): boolean {
+    return (
+      this.makeYourOwn !== null &&
+      currentCtaVariant(
+        lastUserMeResponse()?.response ?? false,
+        this.userSettings,
+      ) !== "hidden"
+    );
+  }
+
   innerHtml() {
     // Poki doesn't allow promoting other platforms (see SteamWishlist), and
     // an outbound Discord link is the same kind of thing.
     if (gamePortal.name() === "poki") return nothing;
+    // A game on a map or scenario a player made: its credit, over the Deluxe
+    // offer or, for a player who has the editor, today's promo.
+    if (this.ctaShown()) return this.makeYourOwnPromo();
+    return this.turnPromo();
+  }
 
+  // Today's promo: the looks, or the random turn.
+  private turnPromo() {
     switch (this.promo()) {
       case "steam":
         return this.steamWishlist();
+      case "deluxe":
+        return this.deluxePromo();
       case "discord":
         return this.discordDisplay();
       case "tutorial":
@@ -1059,6 +1118,49 @@ export class WinModal extends LitElement implements Controller {
         })}
       </div>
     `;
+  }
+
+  // Who made the map, and the Deluxe offer to make one, every time: the
+  // moment the offer makes the most sense. A player who already has the
+  // editor gets the credit's own link to it, and today's promo under it. The
+  // credit shows once the map's author is known, and not at all for a map
+  // the API no longer has: the slot is never left empty for it.
+  makeYourOwnPromo(): TemplateResult {
+    const variant = currentCtaVariant(
+      lastUserMeResponse()?.response ?? false,
+      this.userSettings,
+    );
+    const store = variant === "deluxe_store" || variant === "game_store";
+    return html`<div data-win-make-your-own class="flex flex-col gap-2">
+      <make-your-own-cta
+        class="block text-center empty:hidden"
+        .placement=${"end_screen"}
+        .kind=${this.makeYourOwn?.kind ?? "map"}
+        .scenarioId=${this.makeYourOwn?.id ?? ""}
+        .link=${!store}
+      ></make-your-own-cta>
+      ${
+        store
+          ? html`<deluxe-offer
+              data-win-promo="make_your_own"
+              variant="compact"
+              campaign="make_your_own_end_screen"
+              placement="end_screen"
+            ></deluxe-offer>`
+          : this.turnPromo()
+      }
+    </div>`;
+  }
+
+  // The Deluxe offer, in the slot the base game's widget would take. It
+  // counts itself seen once it is on screen (DeluxeOffer).
+  deluxePromo(): TemplateResult {
+    return html`<deluxe-offer
+      data-win-promo="deluxe"
+      variant="compact"
+      campaign="win_modal_deluxe"
+      placement="end_promo"
+    ></deluxe-offer>`;
   }
 
   steamWishlist(): TemplateResult {
@@ -2022,6 +2124,7 @@ export class WinModal extends LitElement implements Controller {
         this.game.scenario(),
       );
       if (target === null || this.game.myPlayer() === null) return;
+      this.makeYourOwn = target;
       await loadScenarioVotePanel();
       this.scenarioVote = target;
     } catch (err) {

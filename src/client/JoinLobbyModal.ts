@@ -45,6 +45,7 @@ import { userAuth } from "./Auth";
 import { BaseModal } from "./components/BaseModal";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
+import "./scenario/MakeYourOwnCta";
 import "./components/ConfirmDialog";
 import "./components/InsufficientCurrencyDialog";
 import "./components/JingleJamTracker";
@@ -69,7 +70,9 @@ import {
   followingUrl,
 } from "./replay/ReplayFollow";
 import { loadLobbyMap, type LobbyScenarioRef } from "./scenario/LobbyScenario";
+import { currentCtaVariant } from "./scenario/MakeYourOwnEnv";
 import {
+  publishedScenarioAuthor,
   publishedScenarioName,
   scenarioThumbnailUrl,
 } from "./scenario/ScenarioName";
@@ -78,6 +81,7 @@ import "./scenario/LobbyScenarioCard";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 import "./components/CopyButton";
 import { lastUserMeResponse } from "./UserMeBroadcast";
+import { UserSettings } from "./UserSettings";
 import "./components/LobbyPlayerView";
 import "./components/LobbyStoreRow";
 import { nationsConfigToSlider } from "./utilities/GameConfigHelpers";
@@ -142,6 +146,8 @@ export class JoinLobbyModal extends BaseModal {
   // none, or while boosters are off): a pill each, "2x XP · 2 matches left"
   // and "2x Caps · 3 wins left".
   @state() private activeBoosters: XpBooster[] = [];
+  @state() private userMe: UserMeResponse | false = false;
+  private ctaSettings = new UserSettings();
   // Every public queue, to tell whether a boost would move this lobby up.
   @state() private publicQueues: PublicGames["games"] = {};
   // Boost price from cosmetics.json; the Boost button hides without it.
@@ -395,11 +401,16 @@ export class JoinLobbyModal extends BaseModal {
     });
   }
 
+  // One callback for every scenario name asked for: a render while one is
+  // fetched adds no second copy to its waiting list.
+  private onScenarioLoaded = () => this.requestUpdate();
+
   private onUserMe = (event: Event) => {
     this.applyUserMe((event as CustomEvent<UserMeResponse | false>).detail);
   };
 
   private applyUserMe(me: UserMeResponse | false) {
+    this.userMe = me;
     const boosters = me === false ? undefined : me.player.xpBoosters;
     this.activeBoosters = BOOSTER_KINDS.flatMap(
       (kind) => activeBooster(boosters, kind) ?? [],
@@ -753,10 +764,10 @@ export class JoinLobbyModal extends BaseModal {
     const scenario = lobby.scenario;
     const customMap = c?.customMap;
     const mapName = scenario
-      ? (publishedScenarioName(scenario.id, () => this.requestUpdate()) ??
+      ? (publishedScenarioName(scenario.id, this.onScenarioLoaded) ??
         translateText("scenario_picker.lobby_label"))
       : customMap
-        ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+        ? (publishedScenarioName(customMap.id, this.onScenarioLoaded) ??
           translateText("custom_maps.lobby_label"))
         : c
           ? (getMapName(c.gameMap) ?? c.gameMap)
@@ -1154,7 +1165,7 @@ export class JoinLobbyModal extends BaseModal {
     // API.
     const customMap = c.customMap;
     const mapName = customMap
-      ? (publishedScenarioName(customMap.id, () => this.requestUpdate()) ??
+      ? (publishedScenarioName(customMap.id, this.onScenarioLoaded) ??
         translateText("custom_maps.lobby_label"))
       : getMapName(c.gameMap);
     const thumbnailUrl = customMap
@@ -1172,6 +1183,14 @@ export class JoinLobbyModal extends BaseModal {
     );
     const mapInfo = maps.find((m) => m.type === c.gameMap);
     const showDetails = hasMapDetails(mapInfo);
+    // The credit takes the column's last row; with it hidden (a portal, the
+    // mobile apps) a custom map has no column. It waits for the map's details,
+    // which bring the author, and there is none for a map the API no longer
+    // has: no column left empty for it.
+    const showCta =
+      customMap !== undefined &&
+      currentCtaVariant(this.userMe, this.ctaSettings) !== "hidden" &&
+      publishedScenarioName(customMap.id, this.onScenarioLoaded) !== undefined;
 
     // object-contain, not object-cover: the preview is here to be studied
     // while waiting, so a wide or tall map must show whole rather than cropped
@@ -1188,7 +1207,7 @@ export class JoinLobbyModal extends BaseModal {
         <div
           data-test-map-preview
           class="flex items-center justify-center w-full ${
-            tags.length > 0 || showDetails ? "sm:w-3/5" : ""
+            tags.length > 0 || showDetails || showCta ? "sm:w-3/5" : ""
           } shrink-0 rounded-lg border border-white/10 bg-black/20 overflow-hidden"
         >
           <img
@@ -1202,7 +1221,7 @@ export class JoinLobbyModal extends BaseModal {
           />
         </div>
         ${
-          tags.length > 0 || showDetails
+          tags.length > 0 || showDetails || showCta
             ? html`<div class="flex flex-col gap-3 min-w-0 flex-1">
                 ${
                   tags.length > 0
@@ -1222,6 +1241,17 @@ export class JoinLobbyModal extends BaseModal {
                       >
                         ${renderMapDetails(mapInfo)}
                       </div>`
+                    : html``
+                }
+                ${
+                  customMap && showCta
+                    ? html`<make-your-own-cta
+                        class="mt-auto"
+                        .placement=${"lobby_map"}
+                        .kind=${"map"}
+                        .scenarioId=${customMap.id}
+                        .author=${publishedScenarioAuthor(customMap.id) ?? null}
+                      ></make-your-own-cta>`
                     : html``
                 }
               </div>`
