@@ -62,6 +62,12 @@ export function isAdminRole(role: string | null | undefined): boolean {
   return role === "admin" || role === "root";
 }
 
+// "mod" is the role shown as "Lead mod". It gets in-game kicking only, none of
+// the other admin powers; the lower "reviewer" role gets neither.
+export function canKickRole(role: string | null | undefined): boolean {
+  return role === "mod" || isAdminRole(role);
+}
+
 /**
  * A join is Steam-authenticated when its verified JWT carries provider="steam"
  * (set by infra only after verifySteamTicket()). Never key this off the

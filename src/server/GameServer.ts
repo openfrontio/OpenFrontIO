@@ -47,6 +47,7 @@ import {
   ServerNewLobbyMessage,
   ServerPongMessage,
   ServerPrestartMessageSchema,
+  ServerKickRefusedMessage,
   ServerRedirectMessage,
   ServerStartGameMessage,
   ServerTurnMessage,
@@ -601,14 +602,37 @@ export class GameServer {
         if (stamped.clientID === target) {
           return finish({ status: 400, error: "cannot kick yourself" });
         }
+        // A host kicks anyone from their own unlisted lobby. A lead mod who
+        // is kicking as staff cannot remove an admin.
+        const asHost = actor.isLobbyCreator && !this.isListed();
+        if (
+          actor.isLeadMod === true &&
+          !asHost &&
+          isAdminRole(this.clients.get(target)?.role)
+        ) {
+          const kicker = this.clients.get(actor.clientID);
+          if (kicker?.ws.readyState === WebSocket.OPEN) {
+            kicker.ws.send(
+              encodeServerMessage(
+                {
+                  type: "kick_refused",
+                  target,
+                } satisfies ServerKickRefusedMessage,
+                this.zbinCtx,
+              ),
+            );
+          }
+          return finish({ status: 403, error: "cannot kick an admin" });
+        }
         const reason =
-          actor.isAdmin && !actor.isLobbyCreator
+          (actor.isAdmin || actor.isLeadMod === true) && !asHost
             ? KICK_REASON_ADMIN
             : KICK_REASON_LOBBY_CREATOR;
         this.log.info("player kicked", {
           kicker: stamped.clientID,
           target,
           isAdmin: actor.isAdmin,
+          isLeadMod: actor.isLeadMod === true,
           isAdminBot: actor.isAdminBot,
           gameID: this.id,
         });
@@ -1106,6 +1130,7 @@ export class GameServer {
           isLobbyCreator: client.clientID === this.lobbyCreatorID,
           isAdmin: isAdminRole(client.role),
           isAdminBot: false,
+          isLeadMod: client.role === "mod",
         });
         if (outcome.status !== 200) {
           this.log.warn(`intent rejected`, {
