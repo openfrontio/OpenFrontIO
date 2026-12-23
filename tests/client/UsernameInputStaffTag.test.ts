@@ -1,0 +1,496 @@
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// SAMPLE data only: every name and id below is made up.
+
+// Each PUT /users/@me/staff_tag waits here until the test answers it, like
+// the real helper asking stillWanted as the request leaves.
+type Pending = {
+  show: boolean;
+  answer: (r: { ok: true; showStaffTag: boolean } | { ok: false }) => void;
+};
+const puts = vi.hoisted(() => [] as Pending[]);
+const setStaffTagVisibility = vi.hoisted(() =>
+  vi.fn(
+    (show: boolean, stillWanted: () => boolean = () => true) =>
+      new Promise<unknown>((resolve) => {
+        if (!stillWanted()) {
+          resolve({ ok: false, code: "cancelled" });
+          return;
+        }
+        puts.push({
+          show,
+          answer: (r) => resolve(r.ok ? r : { ok: false, code: "failed" }),
+        });
+      }),
+  ),
+);
+const me = vi.hoisted(() => ({ current: false as unknown }));
+vi.mock("../../src/client/Api", async (orig) => ({
+  ...(await orig<typeof import("../../src/client/Api")>()),
+  getUserMe: vi.fn(async () => me.current),
+  invalidateUserMe: vi.fn(),
+  setStaffTagVisibility,
+}));
+const session = vi.hoisted(() => ({ publicId: "pubstaff" as string | null }));
+vi.mock("../../src/client/Auth", async (orig) => ({
+  ...(await orig<typeof import("../../src/client/Auth")>()),
+  currentPublicId: () => session.publicId,
+}));
+const broadcastFreshUserMe = vi.hoisted(() =>
+  vi.fn(async () => false as const),
+);
+vi.mock("../../src/client/Cosmetics", async (orig) => ({
+  ...(await orig<typeof import("../../src/client/Cosmetics")>()),
+  broadcastFreshUserMe,
+  fetchCosmetics: vi.fn(async () => null),
+}));
+vi.mock("../../src/client/ClanApi", () => ({
+  checkClanTagOwnership: vi.fn(async (tag: string) => ({ tag, error: null })),
+}));
+vi.mock("../../src/client/CrazyGamesSDK", () => ({
+  crazyGamesSDK: {
+    isOnCrazyGames: () => false,
+    getUsername: async () => null,
+    addAuthListener: () => {},
+  },
+}));
+vi.mock("../../src/client/SteamSDK", () => ({
+  steamSDK: { isOnSteam: () => false, getUser: async () => null },
+}));
+const alerts = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../../src/client/InGameModal", async (orig) => ({
+  ...(await orig<typeof import("../../src/client/InGameModal")>()),
+  showInGameConfirm: vi.fn(async () => false),
+  showInGameAlert: alerts,
+}));
+vi.mock("../../src/client/Utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Utils")>()),
+  translateText: (key: string) => key,
+}));
+
+import "../../src/client/UsernameInput";
+import type { UsernameInput as UsernameInputEl } from "../../src/client/UsernameInput";
+import type { UserSettingModal } from "../../src/client/UserSettingModal";
+import "../../src/client/UserSettingModal";
+import { UserSettings } from "../../src/client/UserSettings";
+
+const CLANS = [
+  { tag: "ABC", name: "Alpha Bravo" },
+  { tag: "NRD", name: "Nerds" },
+];
+
+function profile(
+  player: Partial<UserMeResponse["player"]> & { publicId: string },
+): UserMeResponse {
+  return {
+    user: {},
+    player: { clans: CLANS, flares: [], ...player },
+  } as unknown as UserMeResponse;
+}
+// The web restores a stored clan tag only with a stored name.
+function storeClan(tag: string) {
+  localStorage.setItem("username", "Wren");
+  localStorage.setItem("clanTag", tag);
+}
+const staff = (showStaffTag: boolean, staffRole = "lead_mod") =>
+  profile({ publicId: "pubstaff", staffRole, showStaffTag } as any);
+
+function broadcast(detail: UserMeResponse | false) {
+  me.current = detail;
+  document.dispatchEvent(new CustomEvent("userMeResponse", { detail }));
+}
+
+const flush = async (el?: { updateComplete: Promise<unknown> }) => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  if (el) await el.updateComplete;
+};
+
+async function mount(): Promise<UsernameInputEl> {
+  const el = document.createElement("username-input") as UsernameInputEl;
+  document.body.appendChild(el);
+  await flush(el);
+  return el;
+}
+
+const button = (el: HTMLElement) =>
+  el.querySelector<HTMLButtonElement>("#clan-tag-button")!;
+// The staff role the closed button shows, or null for the clan tag.
+const buttonStaff = (el: HTMLElement) =>
+  button(el)
+    .querySelector("[data-staff-tag]")
+    ?.getAttribute("data-staff-tag") ?? null;
+const staffOption = (el: HTMLElement) =>
+  el.querySelector<HTMLButtonElement>("#clan-tag-staff-option");
+const clanOption = (el: HTMLElement, tag: string) =>
+  [...el.querySelectorAll<HTMLButtonElement>("#clan-tag-menu button")].find(
+    (b) => b.textContent?.includes(tag) && b.id !== "clan-tag-staff-option",
+  )!;
+const noTag = (el: HTMLElement) =>
+  [...el.querySelectorAll<HTMLButtonElement>("#clan-tag-menu button")].find(
+    (b) => b.textContent?.includes("username.clan_clear"),
+  )!;
+
+async function openMenu(el: UsernameInputEl) {
+  await flush(el);
+  if (!el.querySelector("#clan-tag-menu")) button(el).click();
+  await flush(el);
+}
+
+async function answer(i: number, ok: boolean, el: UsernameInputEl) {
+  const p = puts[i];
+  p.answer(ok ? { ok: true, showStaffTag: p.show } : { ok: false });
+  await flush(el);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  new UserSettings().setAnonymizeToggle(false);
+  document.body.innerHTML = "";
+  puts.length = 0;
+  setStaffTagVisibility.mockClear();
+  alerts.mockClear();
+  broadcastFreshUserMe.mockClear();
+  session.publicId = "pubstaff";
+  me.current = false;
+});
+
+afterEach(async () => {
+  // Settle anything left out so the next test's saves start fresh.
+  while (puts.length) puts.shift()!.answer({ ok: false });
+  await flush();
+});
+
+describe("home name bar: staff tag", () => {
+  it("changes nothing for a player who isn't staff", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(profile({ publicId: "pubplain" }));
+    session.publicId = "pubplain";
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+    expect(button(el).textContent).toContain("ABC");
+    await openMenu(el);
+    expect(staffOption(el)).toBeNull();
+    expect(el.querySelector("#clan-tag-menu")!.textContent).not.toContain(
+      "username.clan_staff_tag",
+    );
+    clanOption(el, "NRD").click();
+    await flush(el);
+    expect(el.getClanTag()).toBe("NRD");
+    expect(setStaffTagVisibility).not.toHaveBeenCalled();
+  });
+
+  it("shows the staff tag on the button when it's on, and the clan when off", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    broadcast(staff(false));
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+    expect(button(el).textContent).toContain("ABC");
+  });
+
+  it("shows OF TEAM for a root account", async () => {
+    const el = await mount();
+    broadcast(staff(true, "of_team"));
+    await flush(el);
+    expect(buttonStaff(el)).toBe("of_team");
+  });
+
+  it("lists the staff tag first, selected when on, with no clan checked", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    const opt = staffOption(el)!;
+    expect(opt.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      opt.querySelector("[data-staff-tag]")?.getAttribute("data-staff-tag"),
+    ).toBe("lead_mod");
+    expect(clanOption(el, "ABC").querySelector("svg")).toBeNull();
+    const menu = el.querySelector("#clan-tag-menu")!;
+    expect(menu.textContent!.indexOf("username.clan_staff_tag")).toBeLessThan(
+      menu.textContent!.indexOf("username.clan_your_clans"),
+    );
+  });
+
+  it("picking the staff tag turns it on and keeps the clan tag", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(false));
+    await openMenu(el);
+    expect(staffOption(el)!.getAttribute("aria-pressed")).toBe("false");
+    staffOption(el)!.click();
+    await flush(el);
+    expect(puts.map((p) => p.show)).toEqual([true]);
+    expect(buttonStaff(el)).toBe("lead_mod"); // shown at once
+    await answer(0, true, el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    expect(el.getClanTag()).toBe("ABC");
+    expect(localStorage.getItem("clanTag")).toBe("ABC");
+  });
+
+  it("picking a clan sets it and turns the staff tag off", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click();
+    await flush(el);
+    expect(el.getClanTag()).toBe("NRD");
+    expect(puts.map((p) => p.show)).toEqual([false]);
+    await answer(0, true, el);
+    expect(buttonStaff(el)).toBeNull();
+    expect(button(el).textContent).toContain("NRD");
+  });
+
+  it("picking the clan already stored still turns the staff tag off", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "ABC").click();
+    await flush(el);
+    expect(puts.map((p) => p.show)).toEqual([false]);
+    await answer(0, true, el);
+    expect(button(el).textContent).toContain("ABC");
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("No tag clears the clan tag and turns the staff tag off", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    noTag(el).click();
+    await flush(el);
+    expect(el.getClanTag()).toBeNull();
+    expect(puts.map((p) => p.show)).toEqual([false]);
+  });
+
+  it("a typed tag turns the staff tag off once, when it's entered", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+    for (const v of ["X", "XY", "XYZ"]) {
+      input.value = v;
+      input.dispatchEvent(new Event("input"));
+      await flush(el);
+    }
+    expect(setStaffTagVisibility).not.toHaveBeenCalled();
+    input.dispatchEvent(new Event("change"));
+    await flush(el);
+    expect(puts.map((p) => p.show)).toEqual([false]);
+    // Closing afterwards doesn't send it again.
+    button(el).click();
+    await flush(el);
+    expect(setStaffTagVisibility).toHaveBeenCalledTimes(1);
+  });
+
+  it("closing the menu commits a valid typed tag", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+    input.value = "XYZ";
+    input.dispatchEvent(new Event("input"));
+    await flush(el);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await flush(el);
+    expect(el.querySelector("#clan-tag-menu")).toBeNull();
+    expect(puts.map((p) => p.show)).toEqual([false]);
+  });
+
+  it("closing the menu without a valid typed tag changes nothing", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+    input.value = "X"; // too short
+    input.dispatchEvent(new Event("input"));
+    await flush(el);
+    input.dispatchEvent(new Event("change"));
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    await flush(el);
+    expect(el.querySelector("#clan-tag-menu")).toBeNull();
+    expect(setStaffTagVisibility).not.toHaveBeenCalled();
+    expect(buttonStaff(el)).toBe("lead_mod");
+    // Opening and closing again without typing doesn't either.
+    await openMenu(el);
+    button(el).click();
+    await flush(el);
+    expect(setStaffTagVisibility).not.toHaveBeenCalled();
+  });
+
+  it("if only the staff save fails, the clan is set and the button shows the staff tag still on", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click();
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull(); // shown at once
+    await answer(0, false, el);
+    expect(el.getClanTag()).toBe("NRD");
+    expect(buttonStaff(el)).toBe("lead_mod");
+    expect(alerts).toHaveBeenCalledWith("user_setting.show_staff_tag_failed");
+    await openMenu(el);
+    expect(staffOption(el)!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a failed turn-on goes back to off", async () => {
+    const el = await mount();
+    broadcast(staff(false));
+    await openMenu(el);
+    staffOption(el)!.click();
+    await flush(el);
+    await answer(0, false, el);
+    expect(buttonStaff(el)).toBeNull();
+    expect(alerts).toHaveBeenCalledTimes(1);
+  });
+
+  it("quick repeated picks: saves go one at a time and the last one wins", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // off
+    await openMenu(el);
+    staffOption(el)!.click(); // on
+    await openMenu(el);
+    clanOption(el, "ABC").click(); // off
+    await openMenu(el);
+    staffOption(el)!.click(); // on: the last pick
+    await flush(el);
+    // Only the first is out; the next waits for it.
+    expect(puts.map((p) => p.show)).toEqual([false]);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await answer(0, true, el);
+    // The two in between were dropped; the last went out.
+    expect(puts.map((p) => p.show)).toEqual([false, true]);
+    // A profile read meanwhile doesn't flash the older answer.
+    broadcast(staff(false));
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await answer(1, true, el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    expect(setStaffTagVisibility).toHaveBeenCalledTimes(2);
+    expect(el.getClanTag()).toBe("ABC");
+  });
+
+  it("a save that fails while a newer one waits doesn't set the button back", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // off
+    await openMenu(el);
+    staffOption(el)!.click(); // on
+    await flush(el);
+    await answer(0, false, el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await answer(1, true, el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+  });
+
+  it("another account signing in during a save gets nothing from it", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click();
+    await flush(el);
+    session.publicId = "pubother";
+    broadcast(
+      profile({
+        publicId: "pubother",
+        staffRole: "mod",
+        showStaffTag: true,
+      } as any),
+    );
+    await flush(el);
+    await answer(0, true, el);
+    expect(buttonStaff(el)).toBe("mod");
+    expect(alerts).not.toHaveBeenCalled();
+  });
+
+  it("signing out during a save leaves no staff tag and no alert", async () => {
+    const el = await mount();
+    broadcast(staff(false));
+    await openMenu(el);
+    staffOption(el)!.click();
+    await flush(el);
+    session.publicId = null;
+    broadcast(false);
+    await flush(el);
+    await answer(0, false, el);
+    expect(buttonStaff(el)).toBeNull();
+    expect(alerts).not.toHaveBeenCalled();
+  });
+
+  it("opening the menu before /users/@me has loaded adds the staff tag once it does", async () => {
+    const el = await mount();
+    await openMenu(el);
+    expect(staffOption(el)).toBeNull();
+    broadcast(staff(true));
+    await flush(el);
+    expect(staffOption(el)).not.toBeNull();
+  });
+
+  it("anonymized, the button shows the clan tag, not the hidden staff tag", async () => {
+    new UserSettings().setAnonymizeToggle(true);
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+  });
+});
+
+describe("home name bar and Settings stay in step", () => {
+  type Modal = UserSettingModal & { updateComplete: Promise<unknown> };
+  async function mountSettings(): Promise<Modal> {
+    const s = document.createElement("user-setting") as Modal;
+    document.body.appendChild(s);
+    await s.updateComplete;
+    s.open({ tab: "gameplay" });
+    await s.updateComplete;
+    return s;
+  }
+  const toggle = (s: HTMLElement) =>
+    s.querySelector<HTMLElement & { checked: boolean }>(
+      "setting-toggle#show-staff-tag-toggle",
+    )!;
+
+  it("a pick in the menu moves the Settings switch once saved", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    const s = await mountSettings();
+    expect(toggle(s).checked).toBe(true);
+    await openMenu(el);
+    clanOption(el, "NRD").click();
+    await flush(el);
+    await answer(0, true, el);
+    await s.updateComplete;
+    expect(toggle(s).checked).toBe(false);
+  });
+
+  it("the Settings switch moves the button once saved", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    const s = await mountSettings();
+    const input = toggle(s).querySelector<HTMLInputElement>("input")!;
+    input.checked = false;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush(el);
+    await answer(0, true, el);
+    await s.updateComplete;
+    expect(buttonStaff(el)).toBeNull();
+  });
+});

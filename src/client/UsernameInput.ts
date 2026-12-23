@@ -1,5 +1,6 @@
 import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { sanitizeClanTag } from "@openfront/shared/SharedUtil";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import { html, LitElement } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
@@ -7,6 +8,7 @@ import maskIcon from "../../resources/images/MaskIcon.svg?raw";
 import { translateText } from "../client/Utils";
 import { getUserMe, invalidateUserMe } from "./Api";
 import { checkClanTagOwnership } from "./ClanApi";
+import { staffTagTemplate } from "./components/StaffTag";
 import { verifiedBadge } from "./components/ui/VerifiedBadge";
 import { fetchCosmetics } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
@@ -27,6 +29,14 @@ import {
   type ClaimGrace,
   type ResolvedPlayerName,
 } from "./PlayerName";
+import {
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+  staffTagConfirmations,
+  withLatestStaffTag,
+  withSaveSince,
+} from "./StaffTagEvents";
+import { saveStaffTag } from "./StaffTagSave";
 import {
   parseSteamGrantStore,
   STEAM_GRANT_NOTICE_KEY,
@@ -209,6 +219,20 @@ export class UsernameInput extends LitElement {
   // What the picker's free-text field shows. Separate from clanTag so it can
   // stay empty while a listed clan is selected (see toggleClanMenu).
   @state() private clanDraft: string = "";
+  // Typed into the free-text field since the menu opened and not yet
+  // committed (see commitClanDraft).
+  private clanDraftEdited = false;
+  // Staff only: the account's staff role and "Show staff tag", from
+  // /users/@me and confirmed saves (null role: not staff, no staff option).
+  @state() private staffTag: {
+    publicId: string | null;
+    role: StaffRole | null;
+    show: boolean;
+  } = { publicId: null, role: null, show: true };
+  // The choice a save from this menu is out for, kept over profile reads
+  // until it settles, and the number of the newest such save.
+  private staffTagPending: { publicId: string; show: boolean } | null = null;
+  private staffTagSaves = 0;
   private _isValid: boolean = true;
   private _lastValidatedLang: string | null = null;
 
@@ -248,6 +272,7 @@ export class UsernameInput extends LitElement {
     // portal sign-in.
     document.addEventListener("userMeResponse", (event: Event) => {
       this.userMe = (event as CustomEvent).detail as UserMeResponse | false;
+      this.readStaffTag(this.userMe);
       this.applyVerifiedPreference();
     });
     whileConnected(this, () =>
@@ -255,6 +280,7 @@ export class UsernameInput extends LitElement {
         ...CLAN_MEMBERSHIP_EVENTS.map((type) =>
           on(document, type, this.handleClanMembershipChange),
         ),
+        on(document, STAFF_TAG_SAVED_EVENT, this.onStaffTagSaved),
         on(document, "pointerdown", this.handleDocumentPointerDown, {
           capture: true,
         }),
@@ -310,6 +336,7 @@ export class UsernameInput extends LitElement {
     // the page-load snapshot.
     if (opts.fresh) invalidateUserMe();
     const gen = ++this.userMeGen;
+    const confirmedBefore = staffTagConfirmations();
     return getUserMe().then((me) => {
       // Superseded: a newer refresh is in flight and will do this itself.
       if (gen !== this.userMeGen) return false;
@@ -319,24 +346,26 @@ export class UsernameInput extends LitElement {
       // not this: clearing the session announces itself (see Auth).
       if (me === false) return false;
       this.userMe = me;
+      this.readStaffTag(withSaveSince(me, confirmedBefore));
       this.applyVerifiedPreference();
       return true;
     });
   }
 
   private toggleClanMenu = () => {
-    this.clanMenuOpen = !this.clanMenuOpen;
     if (this.clanMenuOpen) {
-      this.refreshMembership({ fresh: true });
-      // Tracked separately from clanTag so typing a tag that matches a listed
-      // clan doesn't blank the field mid-keystroke.
-      const active = this.clanTag.toUpperCase();
-      this.clanDraft = this.myClans().some(
-        (c) => c.tag.toUpperCase() === active,
-      )
-        ? ""
-        : this.clanTag;
+      this.closeClanMenu();
+      return;
     }
+    this.clanMenuOpen = true;
+    this.clanDraftEdited = false;
+    this.refreshMembership({ fresh: true });
+    // Tracked separately from clanTag so typing a tag that matches a listed
+    // clan doesn't blank the field mid-keystroke.
+    const active = this.clanTag.toUpperCase();
+    this.clanDraft = this.myClans().some((c) => c.tag.toUpperCase() === active)
+      ? ""
+      : this.clanTag;
   };
 
   // Bound for the element's lifetime rather than with the menu, so no stray
@@ -344,12 +373,12 @@ export class UsernameInput extends LitElement {
   private handleDocumentPointerDown = (e: Event) => {
     if (!this.clanMenuOpen) return;
     if (e.composedPath().includes(this)) return;
-    this.clanMenuOpen = false;
+    this.closeClanMenu();
   };
 
   private handleClanMenuKeydown(e: KeyboardEvent) {
     if (e.key !== "Escape") return;
-    this.clanMenuOpen = false;
+    this.closeClanMenu();
     this.querySelector<HTMLElement>("#clan-tag-button")?.focus();
   }
 
@@ -358,15 +387,89 @@ export class UsernameInput extends LitElement {
   private selectClan(tag: string | null) {
     this.clanTag = tag ?? "";
     this.clanDraft = "";
+    this.clanDraftEdited = false;
     this.clanMenuOpen = false;
     this.validateAndStore();
     this.startClanCheck();
+    // Choosing a clan tag (or none) over the staff tag.
+    void this.showStaffTag(false);
+  }
+
+  private closeClanMenu() {
+    this.commitClanDraft();
+    this.clanMenuOpen = false;
+  }
+
+  // A valid tag typed into the free-text field is a choice of that tag over
+  // the staff tag: made once, when it is entered (Enter, leaving the field
+  // or closing the menu), not on each keystroke. Leaving it empty or invalid
+  // changes nothing.
+  private commitClanDraft() {
+    if (!this.clanDraftEdited) return;
+    this.clanDraftEdited = false;
+    const draft = this.clanDraft;
+    if (draft === "" || !validateClanTag(draft).isValid) return;
+    void this.showStaffTag(false);
+  }
+
+  private readStaffTag(userMe: UserMeResponse | false | null): void {
+    const player = userMe ? userMe.player : null;
+    const publicId = player?.publicId ?? null;
+    const pending = this.staffTagPending;
+    this.staffTag = {
+      publicId,
+      role: player?.staffRole ?? null,
+      show:
+        pending !== null && pending.publicId === publicId
+          ? pending.show
+          : player?.showStaffTag !== false,
+    };
+  }
+
+  // A save confirmed here or in Settings.
+  private onStaffTagSaved = (event: Event) => {
+    const saved = (event as CustomEvent<StaffTagSaved>).detail;
+    if (saved.publicId !== this.staffTag.publicId) return;
+    this.staffTag = { ...this.staffTag, show: saved.showStaffTag };
+  };
+
+  // The staff tag other players see in place of the clan tag, or null.
+  private shownStaffRole(): StaffRole | null {
+    return this.staffTag.show ? this.staffTag.role : null;
+  }
+
+  // Staff only: show or hide the staff tag. The clan tag is left as it is,
+  // so the player stays in that clan. Shown at once; set back if the save
+  // fails (Settings' switch follows when it's confirmed).
+  private async showStaffTag(show: boolean) {
+    const account = this.staffTag.publicId;
+    if (account === null || this.staffTag.role === null) return;
+    if (this.staffTag.show === show) return;
+    const before = this.staffTag.show;
+    const forAccount = () => this.staffTag.publicId === account;
+    const save = ++this.staffTagSaves;
+    this.staffTagPending = { publicId: account, show };
+    this.staffTag = { ...this.staffTag, show };
+    const result = await saveStaffTag(account, show, forAccount);
+    if (save === this.staffTagSaves) this.staffTagPending = null;
+    if (!forAccount()) return;
+    if (result.kind === "saved") {
+      this.staffTag = { ...this.staffTag, show: result.show };
+    } else if (result.kind === "failed" && result.rollBack) {
+      this.staffTag = { ...this.staffTag, show: before };
+    }
+  }
+
+  private selectStaffTag() {
+    this.clanDraftEdited = false;
+    this.clanMenuOpen = false;
+    void this.showStaffTag(true);
   }
 
   // "Browse clans" has to name the tab explicitly: showPage alone opens the
   // modal on its default my-clans tab, which is not what the label promises.
   private openClanBrowser = () => {
-    this.clanMenuOpen = false;
+    this.closeClanMenu();
     window.showPage?.("page-clan");
     void customElements.whenDefined("clan-modal").then(() => {
       document
@@ -783,6 +886,7 @@ export class UsernameInput extends LitElement {
     void getUserMe().then((me) => {
       if (this.userMe !== null) return;
       this.userMe = me;
+      this.readStaffTag(withLatestStaffTag(me));
       this.applyVerifiedPreference();
     });
     // Captured before loadStoredUsername(), which — when nothing is stored —
@@ -1065,6 +1169,9 @@ export class UsernameInput extends LitElement {
   private renderClanControl() {
     const tag = this.clanTag;
     const invalid = this.clanTagOwnershipError !== "";
+    // What other players see: the staff tag, in place of the clan tag, unless
+    // the player is anonymized (the staff tag is never shown then).
+    const staff = this.anonymizeActive ? null : this.shownStaffRole();
     return html`
       <!-- Escape is bound here, not on the menu: the trigger keeps focus and
            is the menu's sibling, so a menu-level handler never sees it. -->
@@ -1090,12 +1197,19 @@ export class UsernameInput extends LitElement {
           title=${translateText("username.clan_label")}
           @click=${this.toggleClanMenu}
         >
-          <span
-            class="min-w-0 flex-1 truncate text-base font-semibold uppercase text-left ${
-              tag ? "text-white" : "text-white/45"
-            }"
-            >${tag || translateText("username.tag")}</span
-          >
+          ${
+            staff
+              ? html`<span
+                  class="flex min-w-0 flex-1 overflow-hidden whitespace-nowrap"
+                  >${staffTagTemplate(staff, true, "text-xs")}</span
+                >`
+              : html`<span
+                  class="min-w-0 flex-1 truncate text-base font-semibold uppercase text-left ${
+                    tag ? "text-white" : "text-white/45"
+                  }"
+                  >${tag || translateText("username.tag")}</span
+                >`
+          }
           ${
             this.clanCheckPending
               ? html`<span
@@ -1126,7 +1240,8 @@ export class UsernameInput extends LitElement {
 
   private renderClanMenu() {
     const clans = this.myClans();
-    const active = this.clanTag.toUpperCase();
+    // With the staff tag shown, no clan entry is the one other players see.
+    const active = this.shownStaffRole() ? "" : this.clanTag.toUpperCase();
     return html`
       <div
         id="clan-tag-menu"
@@ -1134,6 +1249,7 @@ export class UsernameInput extends LitElement {
         aria-labelledby="clan-tag-button"
         class="absolute left-0 top-full z-50 mt-1.5 w-[17rem] max-w-[80vw] rounded-xl border border-white/15 bg-surface/95 p-1.5 shadow-xl backdrop-blur-md"
       >
+        ${this.renderStaffTagOption()}
         ${
           clans.length > 0
             ? html`
@@ -1200,6 +1316,7 @@ export class UsernameInput extends LitElement {
             type="text"
             .value=${this.clanDraft}
             @input=${this.handleClanTagChange}
+            @change=${() => this.commitClanDraft()}
             placeholder=${translateText("username.tag")}
             minlength="${MIN_CLAN_TAG_LENGTH}"
             maxlength="${MAX_CLAN_TAG_LENGTH}"
@@ -1230,6 +1347,51 @@ export class UsernameInput extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  // Staff only: their staff tag, above their clans. Picking it shows it in
+  // place of the clan tag; the clan tag stays stored.
+  private renderStaffTagOption() {
+    const role = this.staffTag.role;
+    if (role === null) return null;
+    const selected = this.staffTag.show;
+    return html`
+      <div
+        class="px-2 pt-1 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-white/40"
+      >
+        ${translateText("username.clan_staff_tag")}
+      </div>
+      <button
+        type="button"
+        id="clan-tag-staff-option"
+        aria-pressed=${selected ? "true" : "false"}
+        class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer ${
+          selected ? "bg-malibu-blue/25" : "hover:bg-white/10"
+        }"
+        @click=${() => this.selectStaffTag()}
+      >
+        <span class="min-w-0 flex-1">${staffTagTemplate(role, true)}</span>
+        ${selected ? this.renderCheck() : null}
+      </button>
+      <div class="mt-1.5 border-t border-white/10 pt-1.5"></div>
+    `;
+  }
+
+  private renderCheck() {
+    return html`<svg
+      viewBox="0 0 24 24"
+      class="w-4 h-4 shrink-0 text-malibu-blue"
+      aria-hidden="true"
+    >
+      <path
+        d="M5 12.5l4.5 4.5L19 7"
+        stroke="currentColor"
+        stroke-width="2.5"
+        fill="none"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      ></path>
+    </svg>`;
   }
 
   // Name field. Verified and anonymized play swap the free-text input for a
@@ -1460,6 +1622,7 @@ export class UsernameInput extends LitElement {
     }
     this.clanTag = val;
     this.clanDraft = val;
+    this.clanDraftEdited = true;
     this.validateAndStore();
     this.startClanCheck();
   }

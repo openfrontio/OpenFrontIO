@@ -17,8 +17,6 @@ import "./components/baseComponents/setting/SettingNumber";
 // This type is erased at runtime; retain the import to register the setting.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/baseComponents/setting/SettingSelect";
-import { setStaffTagVisibility } from "./Api";
-import { currentPublicId } from "./Auth";
 import { SettingSelect } from "./components/baseComponents/setting/SettingSelect";
 import "./components/baseComponents/setting/SettingSlider";
 import "./components/baseComponents/setting/SettingToggle";
@@ -34,7 +32,6 @@ import {
 } from "./components/ui/HudScaleSetting";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { reduceMotionSetting } from "./components/ui/ReduceMotionSetting";
-import { broadcastFreshUserMe } from "./Cosmetics";
 import {
   desktopDisplay,
   DISPLAY_SETTLE_TIMEOUT_MS,
@@ -47,7 +44,6 @@ import {
   type DesktopDisplaySnapshot,
 } from "./DesktopDisplay";
 import { isDesktopShell } from "./DesktopShell";
-import { showInGameAlert } from "./InGameModal";
 import { KeyboardLayoutController } from "./KeyboardLayout";
 import { all, type Cleanup, on, whileConnected } from "./Lifecycle";
 import { pushMapLayerState } from "./MapLayerSettings";
@@ -56,12 +52,11 @@ import type { AudioControls } from "./sound/CuePlayer";
 import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
 import {
-  announceStaffTagSaved,
   STAFF_TAG_SAVED_EVENT,
   type StaffTagSaved,
-  staffTagConfirmations,
   withLatestStaffTag,
 } from "./StaffTagEvents";
+import { saveStaffTag } from "./StaffTagSave";
 import { canHandOffToSteam } from "./SteamHandoff";
 import type { UIState } from "./UIState";
 import { lastUserMeResponse } from "./UserMeBroadcast";
@@ -528,59 +523,26 @@ export class UserSettingModal extends BaseModal {
   // effect from the next game joined.
   private async toggleShowStaffTag(e: Event) {
     const show = (e.target as HTMLInputElement).checked;
-    const confirmedBefore = staffTagConfirmations();
     // The account the choice is for. A refresh of the same account's profile
     // while the save is out doesn't change it; a sign-out or another
     // account's sign-in does, and then neither gets this choice.
     const account = this.staffTag.publicId;
+    if (account === null) return;
     const before = this.staffTag.show;
-    const forAccount = () =>
-      account !== null && this.staffTag.publicId === account;
+    const forAccount = () => this.staffTag.publicId === account;
     this.staffTag = { ...this.staffTag, show };
     this.staffTagBusy = true;
     // Rendered before the request: a broadcast that sets the switch back
     // while it's out then reaches the box too.
     await this.updateComplete;
-    const result = await setStaffTagVisibility(
-      show,
-      () => forAccount() && currentPublicId() === account,
-    );
+    const result = await saveStaffTag(account, show, forAccount);
     this.staffTagBusy = false;
-    if (result.ok) {
-      if (forAccount()) {
-        this.staffTag = { ...this.staffTag, show: result.showStaffTag };
-      }
-      // Every screen that shows the choice applies it now, whether or not
-      // the profile re-read below works; that read refreshes the rest.
-      if (account !== null && currentPublicId() === account) {
-        announceStaffTagSaved({
-          publicId: account,
-          showStaffTag: result.showStaffTag,
-        });
-      }
-      void broadcastFreshUserMe().catch(() => false);
-      return;
-    }
-    // Signed out, or another account now (its broadcast may not have come
-    // yet): their own broadcast sets the switch.
-    const signedInAs = currentPublicId();
-    if (
-      result.code === "logged_out" ||
-      !forAccount() ||
-      (signedInAs !== null && signedInAs !== account)
-    ) {
-      return;
-    }
-    // Same account, not saved (an error, or the token couldn't be read). A
-    // newer save confirmed meanwhile (the other settings instance) has set
-    // the switch already.
-    if (staffTagConfirmations() === confirmedBefore) {
+    if (!forAccount()) return;
+    if (result.kind === "saved") {
+      this.staffTag = { ...this.staffTag, show: result.show };
+    } else if (result.kind === "failed" && result.rollBack) {
       this.staffTag = { ...this.staffTag, show: before };
     }
-    void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
-    // The answer may be lost after the API stored the choice: re-read the
-    // profile, whose broadcast sets the switch to what is stored.
-    void broadcastFreshUserMe().catch(() => false);
   }
 
   // Staff only: hide the staff tag and show the clan tag instead.

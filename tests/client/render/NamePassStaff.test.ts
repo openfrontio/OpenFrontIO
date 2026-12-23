@@ -91,23 +91,30 @@ describe("name shader staff colours", () => {
       /vec3 staffTagColor\(int role, float t\) \{([^}]*)\}/,
     );
     if (!body) throw new Error("staffTagColor missing");
-    const branches = new Map<number, string>();
-    let fallback = "";
+    // Each return's colours: [solid] or [from, to] of mix(from, to, t).
+    const colours = (ret: string) => {
+      const mix = ret.match(/mix\((STAFF_\w+),\s*(STAFF_\w+),\s*t\)/);
+      if (mix) return [mix[1], mix[2]];
+      const solid = ret.match(/(STAFF_\w+)/);
+      if (!solid) throw new Error(`no colour in ${ret}`);
+      return [solid[1]];
+    };
+    const branches = new Map<number, string[]>();
+    let fallback: string[] = [];
     for (const line of body[1].split("\n")) {
-      const m = line.match(
-        /if \(role == (\d+)\) return (?:mix\()?(STAFF_\w+?)(?:_A)?\b/,
-      );
-      if (m) branches.set(Number(m[1]), m[2]);
-      const f = line.match(/^\s*return (?:mix\()?(STAFF_\w+?)(?:_A)?\b/);
-      if (f) fallback = f[1];
+      const m = line.match(/if \(role == (\d+)\) return (.*);/);
+      if (m) branches.set(Number(m[1]), colours(m[2]));
+      else {
+        const f = line.match(/^\s*return (.*);/);
+        if (f) fallback = colours(f[1]);
+      }
     }
-    const colourOf = (n: number) => branches.get(n) ?? fallback;
-    expect(STAFF_ROLES.map((r, i) => colourOf(i + 1))).toEqual([
-      "STAFF_JR_MOD",
-      "STAFF_MOD",
-      "STAFF_LEAD_MOD",
-      "STAFF_ADMIN",
-      "STAFF_OF_TEAM",
+    expect(STAFF_ROLES.map((r, i) => branches.get(i + 1) ?? fallback)).toEqual([
+      ["STAFF_JR_MOD"],
+      ["STAFF_MOD"],
+      ["STAFF_LEAD_MOD_A", "STAFF_LEAD_MOD_B"],
+      ["STAFF_ADMIN_A", "STAFF_ADMIN_B"],
+      ["STAFF_OF_TEAM_A", "STAFF_OF_TEAM_B"],
     ]);
   });
 });
