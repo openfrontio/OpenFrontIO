@@ -7,7 +7,6 @@ import type {
 } from "@openfront/engine-api/Schemas";
 import type {
   CapsBoosterBonus,
-  FeedbackRound,
   GameXpEligible,
   GameXpResponse,
   Progress,
@@ -79,12 +78,14 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
-import { closedFeedbackPoll, openFeedbackPoll } from "../../FeedbackPollApi";
+import { promptPlace } from "../../FeedbackPlacement";
+import { type FeedbackPrompt, feedbackPrompt } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import { gamePortal } from "../../GamePortal";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
+import { trackLoginPrompt } from "../../LoginTracking";
 import type { MatchmakingMode } from "../../Matchmaking";
 import {
   gameShareMoment,
@@ -361,7 +362,7 @@ export class WinModal extends LitElement implements Controller {
   // the account it was read for. Kept until the player closes it: their own
   // answer must not take the thanks away.
   @state()
-  private feedback: { round: FeedbackRound; account: string } | null = null;
+  private feedback: FeedbackPrompt | null = null;
   // The account to ask why it hasn't prestiged. Never beside the poll.
   @state()
   private prestigeReasonFor: string | null = null;
@@ -940,6 +941,15 @@ export class WinModal extends LitElement implements Controller {
         return nothing;
       case "loadout": {
         const looks = this.lookRows();
+        // Its buy buttons say "Sign in to buy" while signed out. On a phone
+        // they show once the row is opened, which the row reports itself.
+        if (
+          this.isVisible &&
+          !this.signedIn &&
+          window.matchMedia?.("(min-width: 640px)").matches
+        ) {
+          trackLoginPrompt("end_game");
+        }
         return html`<loadout-row
           .looks=${looks === "pending" ? [] : looks}
           .owned=${
@@ -1449,29 +1459,23 @@ export class WinModal extends LitElement implements Controller {
   private userMeCall = 0;
 
   // The server's XP result has been shown in full, so the game is over for
-  // good: ask for feedback, unless the player answered or closed this round.
-  // With no poll to show, the prestige question can take its place.
+  // good: ask for feedback, unless the player answered or closed this round, or
+  // is asked somewhere else. With no poll to show, the prestige question can
+  // take its place.
   private async offerFeedbackPoll(): Promise<void> {
     if (this.feedbackChecked) return;
     this.feedbackChecked = true;
     const call = this.userMeCall;
     const account = await resolveXpAccount();
     if (account.kind !== "signed_in") return;
-    const { publicId: me, feedbackPoll } = account.me.player;
-    const round = openFeedbackPoll(account.me);
     const prompt =
-      typeof me === "string" &&
-      me !== "" &&
-      round !== null &&
-      !feedbackPoll?.dismissed &&
-      !closedFeedbackPoll(me, round.id)
-        ? { round, account: me }
-        : null;
+      promptPlace() === "end_screen" ? feedbackPrompt(account.me) : null;
     // The prestige question goes by this game's XP, so only for the account
     // that earned it: another may have signed in during the reveal.
     const publicId =
       prompt?.account ??
-      (this.xpView.kind === "result" && me === this.xpPublicId
+      (this.xpView.kind === "result" &&
+      account.me.player.publicId === this.xpPublicId
         ? prestigeReasonPrompt(account.me, this.xpView.data)
         : null);
     if (publicId === null) return;

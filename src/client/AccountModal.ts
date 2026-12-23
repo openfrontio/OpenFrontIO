@@ -76,6 +76,12 @@ import { showInGameAlert } from "./InGameModal";
 import { consumeLinkResult } from "./LinkResult";
 import "./GameStatsModal";
 import { consumeLoginResult, LoginResult } from "./LoginResult";
+import {
+  forgetLoginTrigger,
+  trackEmailLoginFail,
+  trackLoginPrompt,
+  trackLoginStart,
+} from "./LoginTracking";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
 import "./PlayerProfileModal";
@@ -1319,6 +1325,8 @@ export class AccountModal extends BaseModal {
     // of them. The Android shell keeps the web captions: Google signs in
     // there in place, through the shell's native sheet.
     const viaBrowser = isSteamShell();
+    // Rendered while closed too (the page is mounted inline).
+    if (this.isOpen()) trackLoginPrompt("account");
     return html`
       <div class="flex items-center justify-center p-6 min-h-full">
         <div
@@ -1475,7 +1483,9 @@ export class AccountModal extends BaseModal {
       return;
     }
 
+    const attemptId = trackLoginStart("email");
     const success = await sendMagicLink(this.email);
+    if (!success) trackEmailLoginFail(attemptId);
     await showInGameAlert(
       success
         ? translateText("account_modal.recovery_email_sent", {
@@ -1503,18 +1513,22 @@ export class AccountModal extends BaseModal {
   }
 
   private handleDiscordLogin() {
+    trackLoginStart("discord");
     void discordLogin();
   }
 
   private handleGoogleLogin() {
+    trackLoginStart("google");
     void googleLogin();
   }
 
   private handleSteamLogin() {
+    trackLoginStart("steam");
     steamLogin();
   }
 
   private handleAppleLogin() {
+    trackLoginStart("apple");
     void appleLogin();
   }
 
@@ -1699,6 +1713,7 @@ export class AccountModal extends BaseModal {
   }
 
   protected onClose(): void {
+    forgetLoginTrigger();
     this.dispatchEvent(
       new CustomEvent("close", { bubbles: true, composed: true }),
     );

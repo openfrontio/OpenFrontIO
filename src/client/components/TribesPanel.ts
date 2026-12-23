@@ -17,11 +17,12 @@ import {
 } from "../Api";
 import { fetchCosmetics, InsufficientCurrency } from "../Cosmetics";
 import { showInGameConfirm } from "../InGameModal";
+import { openSignIn } from "../LoginTracking";
 import { translateText } from "../Utils";
-import { renderLoadingSpinner } from "./BaseModal";
 import "./InsufficientCurrencyDialog";
 import "./PlutoniumIcon";
 import "./TribeStatsView";
+import { renderLoadingSpinner } from "./BaseModal";
 
 const MAX_TRIBE_NAME_LENGTH = 100;
 
@@ -423,7 +424,7 @@ export class TribesPanel extends LitElement {
       </p>
       <button
         class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold uppercase tracking-wider text-sm transition-colors cursor-pointer"
-        @click=${() => window.showPage?.("page-account")}
+        @click=${() => openSignIn("tribes")}
       >
         ${translateText("main.sign_in")}
       </button>

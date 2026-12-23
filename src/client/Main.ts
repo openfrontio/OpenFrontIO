@@ -117,6 +117,7 @@ import {
   SendToggleGameStartTimer,
   SendUpdateGameConfigIntentEvent,
 } from "./LobbyEvents";
+import { resolveLoginReturn } from "./LoginTracking";
 import type { MatchmakingModal, MatchmakingMode } from "./Matchmaking";
 import {
   hideMenuChrome,
@@ -195,6 +196,7 @@ import {
 } from "./TurnstileToken";
 // Before the first userMeResponse, for the modals that load after it.
 import { loadExperiments } from "./Experiments";
+import { startFeedbackPlacement } from "./FeedbackPlacement";
 import { classicReplayHref } from "./replay/ReplayEntry";
 import {
   parseReplayViewerFollow,
@@ -484,6 +486,10 @@ class Client {
     // Same reason: the session's entry (join link, creator link) is read from
     // the URL the page was served at.
     startAnalyticsSession();
+    // Also before anything reads the hash: a sign-in's return strips its
+    // new_account here (see LoginTracking). Its end is sent after the first
+    // auth check, below, so that it goes out as the new account.
+    const sendLoginReturn = resolveLoginReturn();
     applyHudOpacity(this.userSettings.hudOpacity());
     applyHudScale(this.userSettings);
     applyReducedMotion(this.userSettings);
@@ -1324,8 +1330,10 @@ class Client {
 
     const initialAuthGeneration = authGeneration;
     const initialAuth = await userAuth();
+    sendLoginReturn();
     // The player's store experiment groups, in parallel with the profile.
     // Signed out (or on Steam) this settles at once with no request.
+    startFeedbackPlacement();
     void loadExperiments().catch(() => undefined);
     if (initialAuth === false) {
       // Not logged in: apply the signed-out profile directly.

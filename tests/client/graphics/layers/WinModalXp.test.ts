@@ -443,6 +443,22 @@ describe("WinModal XP section", () => {
       expect(card()).toBeNull();
     });
 
+    it.each([
+      ["home", false],
+      ["lobby", false],
+      ["off", true],
+    ])("placement test arm %s: shown is %s", async (arm, shown) => {
+      sessionStorage.setItem("experimentsForced", `feedback_placement:${arm}`);
+      try {
+        await finishGame(withPoll());
+        await finishReveal();
+        await settle();
+        expect(card() !== null).toBe(shown);
+      } finally {
+        sessionStorage.removeItem("experimentsForced");
+      }
+    });
+
     it("stays away after Not now in the menu, with the old profile cached", async () => {
       closeFeedbackPoll("me", round.id);
       await finishGame(withPoll());

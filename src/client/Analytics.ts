@@ -13,6 +13,11 @@ import type { DeluxePlacement } from "./components/deluxe/DeluxeOffer";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
 import { currentGameVersion } from "./GameVersion";
+import type {
+  LoginFailReason,
+  LoginMethod,
+  LoginTrigger,
+} from "./LoginTracking";
 import { Platform } from "./Platform";
 import type {
   ProgressionViewSource,
@@ -108,6 +113,42 @@ export type AnalyticsEvent =
       price?: number;
       result: BuyClickResult;
       shortfall?: number;
+    }
+  | { event: "login_prompt_shown"; trigger: LoginTrigger }
+  | {
+      event: "login_start";
+      method: LoginMethod;
+      trigger: LoginTrigger;
+      attempt_id: string;
+    }
+  | {
+      event: "login_fail";
+      method: LoginMethod;
+      reason: LoginFailReason;
+      attempt_id?: string;
+    }
+  | {
+      event: "login_complete";
+      method: LoginMethod;
+      new_account?: boolean;
+      previous_public_id?: string;
+      attempt_id?: string;
+    }
+  | {
+      event: "lobby_join";
+      kind: "public" | "private" | "singleplayer" | "ranked" | "casual";
+      mode: "ffa" | "team";
+    }
+  | {
+      event: "lobby_exit";
+      seconds: number;
+      outcome: "started" | "left" | "kicked" | "error" | "spectating";
+    }
+  | {
+      event: "game_leave";
+      seconds: number;
+      outcome: "finished" | "quit" | "disconnected";
+      game_id: string;
     }
   | {
       event: "ad_slot";
