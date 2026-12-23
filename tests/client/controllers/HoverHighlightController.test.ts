@@ -92,8 +92,11 @@ describe("HoverHighlightController", () => {
     });
 
     it("turns off over unowned land", () => {
+      ally(player1, player2);
       setAllianceViewHeld(new AllianceViewEvent(true));
       moveMouse(new MouseMoveEvent(200, 200));
+      expect(view.setAllies).toHaveBeenLastCalledWith([player2.smallID()]);
+
       moveMouse(new MouseMoveEvent(205, 200));
       expect(view.setAllies).toHaveBeenLastCalledWith([]);
     });

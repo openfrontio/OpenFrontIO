@@ -571,6 +571,7 @@ export class InputHandler {
   /** Re-read the player's keybinds and rebuild the key dispatch table. */
   private buildKeybindTable() {
     this.uiState.preventStacking = false;
+    this.setAllianceView(false);
     this.keybinds = this.userSettings.keybinds(Platform.isMac);
     this.keybindAndEvent = [];
 
@@ -671,11 +672,6 @@ export class InputHandler {
       this.alternateView = false;
       this.eventBus.emit(new AlternateViewEvent(false));
     });
-    this.addKeybindAndEvent(
-      this.keybinds.allianceView,
-      () => this.setAllianceView(false),
-      { ignoreShift: true },
-    );
     const resetKey = this.keybinds.resetGfx ?? "KeyR";
     const ignoreShift =
       this.keybinds.altKey === "ShiftLeft" ||
@@ -1091,6 +1087,13 @@ export class InputHandler {
           e.code === "MetaRight"
         ) {
           this.uiState.preventStacking = false;
+        }
+        if (
+          e.code === this.parseKeybind(this.keybinds.allianceView).code ||
+          e.code === "MetaLeft" ||
+          e.code === "MetaRight"
+        ) {
+          this.setAllianceView(false);
         }
         const isTextInput = this.isTextInputTarget(e.target);
         if (isTextInput && !this.activeKeys.has(e.code)) {

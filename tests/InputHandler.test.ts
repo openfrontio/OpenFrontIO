@@ -2762,6 +2762,32 @@ describe("InputHandler teardown (OPE-411)", () => {
       expect(allianceViewStates(emit)).toEqual([true, false]);
     });
 
+    it("ends when V is released in a text input", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
+      input.dispatchEvent(
+        new KeyboardEvent("keyup", { code: "KeyV", bubbles: true }),
+      );
+      input.remove();
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
+    it("ends when Cmd is released", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
+      window.dispatchEvent(new KeyboardEvent("keyup", { code: "MetaLeft" }));
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
+    it("ends when the keybinds change", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
+      inputHandler["buildKeybindTable"]();
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
     it("ignores paste shortcuts", () => {
       const emit = vi.spyOn(eventBus, "emit");
       window.dispatchEvent(
