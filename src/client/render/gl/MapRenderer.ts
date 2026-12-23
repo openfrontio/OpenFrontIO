@@ -68,6 +68,7 @@ export class MapRenderer {
   private layerVisibility = new Map<string, boolean>();
   private layerAlpha = new Map<string, number>();
   private layerDestroyedMasks = new Map<string, Uint8Array>();
+  private allyIDs: readonly number[] = [];
 
   /**
    * Called after a lost WebGL context is restored and the renderer has been
@@ -137,6 +138,7 @@ export class MapRenderer {
 
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width > 0) this.renderer.resize(rect.width, rect.height);
+    if (this.allyIDs.length > 0) this.renderer.setAllies(this.allyIDs);
   };
 
   private handleContextLost = (e: Event) => {
@@ -503,6 +505,7 @@ export class MapRenderer {
     this.renderer?.setHighlightOwner(ownerID);
   }
   setAllies(allyIDs: readonly number[]): void {
+    this.allyIDs = allyIDs;
     this.renderer?.setAllies(allyIDs);
   }
   setMouseWorldPos(x: number, y: number): void {

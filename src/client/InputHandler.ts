@@ -1088,8 +1088,10 @@ export class InputHandler {
         ) {
           this.uiState.preventStacking = false;
         }
+        const allianceHold = this.parseKeybind(this.keybinds.allianceView);
         if (
-          e.code === this.parseKeybind(this.keybinds.allianceView).code ||
+          e.code === allianceHold.code ||
+          (allianceHold.shift && !e.shiftKey) ||
           e.code === "MetaLeft" ||
           e.code === "MetaRight"
         ) {

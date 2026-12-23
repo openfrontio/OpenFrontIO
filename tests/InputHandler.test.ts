@@ -2781,6 +2781,16 @@ describe("InputHandler teardown (OPE-411)", () => {
       expect(allianceViewStates(emit)).toEqual([true, false]);
     });
 
+    it("ends when Shift is released first on a Shift keybind", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      inputHandler["keybinds"].allianceView = "Shift+KeyV";
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { code: "KeyV", shiftKey: true }),
+      );
+      window.dispatchEvent(new KeyboardEvent("keyup", { code: "ShiftLeft" }));
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
     it("ends when the keybinds change", () => {
       const emit = vi.spyOn(eventBus, "emit");
       window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));

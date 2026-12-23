@@ -20,6 +20,7 @@ import { GameView, UnitView } from "../view";
 export class HoverHighlightController implements Controller {
   private lastOwnerID = 0;
   private allianceViewHeld = false;
+  private lastMouseMove: MouseMoveEvent | null = null;
 
   constructor(
     private game: GameView,
@@ -32,12 +33,20 @@ export class HoverHighlightController implements Controller {
     this.eventBus.on(MouseMoveEvent, (e) => this.onMouseMove(e));
     this.eventBus.on(AllianceViewEvent, (e) => {
       this.allianceViewHeld = e.active;
+      this.refreshHover();
       this.updateAllianceView();
     });
   }
 
   tick() {
-    if (this.allianceViewHeld) this.updateAllianceView();
+    if (!this.allianceViewHeld) return;
+    this.refreshHover();
+    this.updateAllianceView();
+  }
+
+  // The map can move under a still cursor, e.g. when panning with the keyboard.
+  private refreshHover() {
+    if (this.lastMouseMove) this.onMouseMove(this.lastMouseMove);
   }
 
   private navalHighlightEnabled(): boolean {
@@ -63,6 +72,7 @@ export class HoverHighlightController implements Controller {
   }
 
   private onMouseMove(e: MouseMoveEvent): void {
+    this.lastMouseMove = e;
     const world = this.transformHandler.screenToWorldCoordinatesFloat(e.x, e.y);
     this.view.setMouseWorldPos(world.x, world.y);
 

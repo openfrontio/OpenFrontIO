@@ -91,6 +91,20 @@ describe("HoverHighlightController", () => {
       expect(view.setAllies).toHaveBeenLastCalledWith([]);
     });
 
+    it("follows the map when it moves under a still cursor", () => {
+      ally(player1, player2);
+      moveMouse(new MouseMoveEvent(205, 200));
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      expect(view.setAllies).toHaveBeenLastCalledWith([]);
+
+      transformHandler.screenToWorldCoordinates = (x: number, y: number) => ({
+        x: x - 5,
+        y,
+      });
+      ui.tick();
+      expect(view.setAllies).toHaveBeenLastCalledWith([player2.smallID()]);
+    });
+
     it("turns off over unowned land", () => {
       ally(player1, player2);
       setAllianceViewHeld(new AllianceViewEvent(true));

@@ -10,6 +10,7 @@ const stub = vi.hoisted(() => ({
   failConstruct: false,
   failLayers: false,
   memory: { bytes: 0, peakBytes: 0, reset: () => {} },
+  setAllies: vi.fn(),
 }));
 
 vi.mock("../../src/client/render/gl/Renderer", () => ({
@@ -30,6 +31,7 @@ vi.mock("../../src/client/render/gl/Renderer", () => ({
     setLayerAlpha() {}
     setLayerDestroyedMask() {}
     flushTileDrip() {}
+    setAllies = stub.setAllies;
   },
 }));
 
@@ -106,6 +108,18 @@ describe("MapRenderer context loss", () => {
 
     expect(stub.constructed).toBe(2);
     expect(reupload).toHaveBeenCalledOnce();
+    view.dispose();
+  });
+
+  it("outlines the same allies again on restore", () => {
+    const { view, canvas } = makeRenderer();
+    view.setAllies([2, 5]);
+    canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    stub.setAllies.mockClear();
+
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+
+    expect(stub.setAllies).toHaveBeenCalledWith([2, 5]);
     view.dispose();
   });
 
