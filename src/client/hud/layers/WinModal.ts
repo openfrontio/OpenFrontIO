@@ -7,7 +7,6 @@ import type {
 } from "@openfront/engine-api/Schemas";
 import type {
   CapsBoosterBonus,
-  FeedbackRound,
   GameXpEligible,
   GameXpResponse,
   Progress,
@@ -77,7 +76,8 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
-import { closedFeedbackPoll, openFeedbackPoll } from "../../FeedbackPollApi";
+import { promptPlace } from "../../FeedbackPlacement";
+import { type FeedbackPrompt, feedbackPrompt } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
@@ -96,6 +96,8 @@ import {
 import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
 import "../../components/FeedbackPollCard";
+import "../../components/PrestigeReasonCard";
+import { prestigeReasonPrompt } from "../../PrestigeReasonApi";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import { resolveXpAccount } from "../../ProgressionAccount";
 import {
@@ -352,7 +354,10 @@ export class WinModal extends LitElement implements Controller {
   // the account it was read for. Kept until the player closes it: their own
   // answer must not take the thanks away.
   @state()
-  private feedback: { round: FeedbackRound; account: string } | null = null;
+  private feedback: FeedbackPrompt | null = null;
+  // The account to ask why it hasn't prestiged. Never beside the poll.
+  @state()
+  private prestigeReasonFor: string | null = null;
   // Asked at most once per game.
   private feedbackChecked = false;
   // The provisional figure shown at death (or, for a player still in the
@@ -482,6 +487,15 @@ export class WinModal extends LitElement implements Controller {
                     .account=${this.feedback.account}
                     @feedback-closed=${() => (this.feedback = null)}
                   ></feedback-poll-card>`
+            }
+            ${
+              this.prestigeReasonFor === null
+                ? nothing
+                : html`<prestige-reason-card
+                    .account=${this.prestigeReasonFor}
+                    @prestige-reason-closed=${() =>
+                      (this.prestigeReasonFor = null)}
+                  ></prestige-reason-card>`
             }
             ${this.innerHtml()}
           </div>
@@ -1311,7 +1325,9 @@ export class WinModal extends LitElement implements Controller {
     if (me === undefined) return;
     const call = ++this.userMeCall;
     if (me !== false) {
-      if (me.player.publicId !== this.feedback?.account) this.feedback = null;
+      const { publicId } = me.player;
+      if (publicId !== this.feedback?.account) this.feedback = null;
+      if (publicId !== this.prestigeReasonFor) this.prestigeReasonFor = null;
       this.signedIn = true;
       this.viewerAccount = me.player.publicId ?? null;
       this.viewerFlares = me.player.flares ?? [];
@@ -1322,6 +1338,7 @@ export class WinModal extends LitElement implements Controller {
     if (knownSignedOut()) {
       this.signedIn = false;
       this.feedback = null;
+      this.prestigeReasonFor = null;
       this.viewerAccount = null;
       this.viewerFlares = [];
       return;
@@ -1340,23 +1357,33 @@ export class WinModal extends LitElement implements Controller {
     if (!this.signedIn) {
       this.viewerAccount = null;
       this.feedback = null;
+      this.prestigeReasonFor = null;
     }
     this.viewerFlares = [];
   }
   private userMeCall = 0;
 
   // The server's XP result has been shown in full, so the game is over for
-  // good: ask for feedback, unless the player answered or closed this round.
+  // good: ask for feedback, unless the player answered or closed this round, or
+  // is asked somewhere else. With no poll to show, the prestige question can
+  // take its place.
   private async offerFeedbackPoll(): Promise<void> {
     if (this.feedbackChecked) return;
     this.feedbackChecked = true;
     const call = this.userMeCall;
     const account = await resolveXpAccount();
     if (account.kind !== "signed_in") return;
-    const { publicId, feedbackPoll } = account.me.player;
-    const round = openFeedbackPoll(account.me);
-    if (!publicId || round === null || feedbackPoll?.dismissed) return;
-    if (closedFeedbackPoll(publicId, round.id)) return;
+    const prompt =
+      promptPlace() === "end_screen" ? feedbackPrompt(account.me) : null;
+    // The prestige question goes by this game's XP, so only for the account
+    // that earned it: another may have signed in during the reveal.
+    const publicId =
+      prompt?.account ??
+      (this.xpView.kind === "result" &&
+      account.me.player.publicId === this.xpPublicId
+        ? prestigeReasonPrompt(account.me, this.xpView.data)
+        : null);
+    if (publicId === null) return;
     // Signed out, or someone else signed in, while this was looked up.
     const now = this.viewerAccount;
     const left = !this.signedIn || (now !== null && now !== publicId);
@@ -1365,7 +1392,8 @@ export class WinModal extends LitElement implements Controller {
     // token for now isn't another account; one not known yet is (as in
     // FeedbackPollCard).
     if (currentSessionSub() !== null && currentPublicId() !== publicId) return;
-    this.feedback = { round, account: publicId };
+    if (prompt !== null) this.feedback = prompt;
+    else this.prestigeReasonFor = publicId;
   }
 
   // The finished game is left for the Inventory's Player card tab.

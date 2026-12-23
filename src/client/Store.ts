@@ -77,6 +77,7 @@ import {
   resolveCosmetics,
   ResolvedCosmetic,
 } from "./Cosmetics";
+import { isIosAppShell } from "./DesktopShell";
 import { matchesStoreItem } from "./EquippedCosmetics";
 import {
   COSMETICS_CHANGED,
@@ -2778,7 +2779,8 @@ export class StoreModal extends BaseModal {
     // On BOTH rails: the Steam rail sells custom amounts since OPE-337, so
     // there is no longer a rail on which this card is a dead button. Not in
     // the Android app, though, where Play sells only its fixed packs; there a
-    // Play that could not price them says so instead.
+    // Play that could not price them says so instead. The iOS app takes the
+    // same branch (it sells nothing yet), so it names iOS, not Google Play.
     const playOnly = sellsOnlyThroughPlay();
     const grid = this.renderBrowser(this.visibleGroups, {
       emptyTranslationKey: "store.no_packs",
@@ -2795,7 +2797,11 @@ export class StoreModal extends BaseModal {
               data-store-play-unavailable
               class="w-full py-8 text-center text-sm font-bold uppercase tracking-wider text-white/40"
             >
-              ${translateText("store.play_unavailable")}
+              ${translateText(
+                isIosAppShell()
+                  ? "store.ios_unavailable"
+                  : "store.play_unavailable",
+              )}
             </div>`
           : undefined,
       gridClass:

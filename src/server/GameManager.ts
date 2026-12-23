@@ -65,10 +65,17 @@ export class GameManager {
     gameID: GameID,
     lastTurn: number = 0,
     identityUpdate?: { username: string; clanTag: string | null },
+    hideStaff: boolean = false,
   ): boolean {
     const game = this.games.get(gameID);
     if (!game) return false;
-    return game.rejoinClient(ws, persistentID, lastTurn, identityUpdate);
+    return game.rejoinClient(
+      ws,
+      persistentID,
+      lastTurn,
+      identityUpdate,
+      hideStaff,
+    );
   }
 
   createGame(

@@ -321,6 +321,85 @@ describe("WinModal XP section", () => {
     expect(panel()!.querySelector("[data-xp-left-early]")).toBeNull();
   });
 
+  describe("prestige question", () => {
+    const card = () => modal.querySelector("prestige-reason-card");
+    const at100 = { prestige: 0, level: 100, xpInLevel: 0, xpForNext: 0 };
+    let accounts = 0;
+    async function finishGame(
+      player: object,
+      before: object = at100,
+      // Whoever is signed in once the XP has been shown.
+      switchTo: string | null = null,
+    ) {
+      const publicId = `asked${++accounts}`;
+      currentPublicId.mockReturnValue(publicId);
+      const me = {
+        ...signedIn,
+        player: {
+          ...signedIn.player,
+          publicId,
+          askPrestigeReason: true,
+          ...player,
+        },
+      };
+      getUserMe.mockResolvedValue(me);
+      const after = {
+        ...at100,
+        lifetimeXp: 1,
+        legend: false,
+        canPrestige: true,
+      };
+      stubXpEndpoint([() => json(eligible({ before, after }))]);
+      await mount(makeGame({ ended: true }));
+      await settle(3_000);
+      expect(card()).toBeNull();
+      if (switchTo !== null) {
+        currentPublicId.mockReturnValue(switchTo);
+        getUserMe.mockResolvedValue({
+          ...me,
+          player: { ...me.player, publicId: switchTo },
+        });
+      }
+      await finishReveal();
+      await settle();
+    }
+
+    it("comes once the XP has been shown in full", async () => {
+      await finishGame({});
+      expect(card()).not.toBeNull();
+    });
+
+    it("stays away in the game that reached level 100", async () => {
+      await finishGame({}, { ...at100, level: 99, xpForNext: 400 });
+      expect(card()).toBeNull();
+    });
+
+    it("lets the feedback poll go first", async () => {
+      const round = { id: "9001", extraQuestion: null, rewardGames: 10 };
+      await finishGame({
+        feedbackPoll: { round, answered: false, dismissed: false },
+      });
+      expect(modal.querySelector("feedback-poll-card")).not.toBeNull();
+      expect(card()).toBeNull();
+    });
+
+    it("isn't asked of another account over this one's XP", async () => {
+      await finishGame({}, at100, "switched");
+      expect(card()).toBeNull();
+    });
+
+    it("goes when another account signs in", async () => {
+      await finishGame({});
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", {
+          detail: { ...signedIn, player: { publicId: "other" } },
+        }),
+      );
+      await settle();
+      expect(card()).toBeNull();
+    });
+  });
+
   describe("feedback poll", () => {
     const round = { id: "7", extraQuestion: null, rewardGames: 10 };
     // Each test its own round: closing one is remembered for the page.
@@ -362,6 +441,22 @@ describe("WinModal XP section", () => {
       await settle();
       expect(xpState()).toBe("result");
       expect(card()).toBeNull();
+    });
+
+    it.each([
+      ["home", false],
+      ["lobby", false],
+      ["off", true],
+    ])("placement test arm %s: shown is %s", async (arm, shown) => {
+      sessionStorage.setItem("experimentsForced", `feedback_placement:${arm}`);
+      try {
+        await finishGame(withPoll());
+        await finishReveal();
+        await settle();
+        expect(card() !== null).toBe(shown);
+      } finally {
+        sessionStorage.removeItem("experimentsForced");
+      }
     });
 
     it("stays away after Not now in the menu, with the old profile cached", async () => {

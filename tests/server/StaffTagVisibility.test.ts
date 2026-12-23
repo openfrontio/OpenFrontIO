@@ -4,6 +4,7 @@ import { GameServer } from "../../src/server/GameServer";
 import {
   NameVisibility,
   withoutStaffTrackers,
+  cardForJoin,
 } from "../../src/server/NameVisibility";
 import { staffRoleForJoin } from "../../src/server/Privilege";
 import { makeClient, mockLogger } from "../util/GameServerHarness";
@@ -139,6 +140,7 @@ describe("staff tag in the in-game start payload", () => {
                 publicId: "bob-pub",
                 trackers: [
                   { stat: "cases_reviewed", value: 42 },
+                  { stat: "players_banned", value: 7 },
                   { stat: "wins", value: 3 },
                 ],
               },
@@ -171,10 +173,10 @@ describe("staff tag in the in-game start payload", () => {
   it("keeps it for the player themselves", () => {
     const player = startInfoFor("bob", { anonymizeNames: true }, TEAMS);
     expect(player("bob").cosmetics?.staff).toBe("mod");
-    expect(player("bob").card.trackers).toHaveLength(2);
+    expect(player("bob").card.trackers).toHaveLength(3);
   });
 
-  it("drops the staff-only Cases tracker from the card on a teammate-only reveal", () => {
+  it("drops the staff-only trackers (Cases, Players banned) from the card on a teammate-only reveal", () => {
     const player = startInfoFor("alice", { anonymizeNames: true }, TEAMS);
     expect(player("bob").card).toEqual({
       background: "bg",
@@ -182,10 +184,11 @@ describe("staff tag in the in-game start payload", () => {
     });
   });
 
-  it("keeps the Cases tracker where the tag shows", () => {
+  it("keeps the staff trackers where the tag shows", () => {
     const player = startInfoFor("alice", {});
     expect(player("bob").card.trackers.map((t: any) => t.stat)).toEqual([
       "cases_reviewed",
+      "players_banned",
       "wins",
     ]);
   });
@@ -219,9 +222,43 @@ describe("withoutStaffTrackers", () => {
     expect(
       withoutStaffTrackers({
         background: "bg",
-        trackers: [{ stat: "cases_reviewed", value: 9 }, { stat: "wins" }],
+        trackers: [
+          { stat: "cases_reviewed", value: 9 },
+          { stat: "players_banned", value: 4 },
+          { stat: "wins" },
+        ],
       }),
     ).toEqual({ background: "bg", trackers: [{ stat: "wins" }] });
     expect(withoutStaffTrackers(undefined)).toBeUndefined();
+  });
+});
+
+describe("cardForJoin", () => {
+  const card = {
+    background: "bg",
+    trackers: [
+      { stat: "cases_reviewed", value: 9 },
+      { stat: "players_banned", value: 4 },
+      { stat: "wins", value: 1 },
+    ],
+  };
+  const stats = (c: typeof card | undefined) => c?.trackers.map((t) => t.stat);
+
+  it("keeps the staff trackers while the tag shows", () => {
+    expect(cardForJoin(card, { anonymized: false, staffRole: "mod" })).toBe(
+      card,
+    );
+  });
+
+  it('drops them when the player turned "Show staff tag" off', () => {
+    expect(
+      stats(cardForJoin(card, { anonymized: false, staffRole: null })),
+    ).toEqual(["wins"]);
+  });
+
+  it("drops them when the player plays anonymised", () => {
+    expect(
+      stats(cardForJoin(card, { anonymized: true, staffRole: "admin" })),
+    ).toEqual(["wins"]);
   });
 });

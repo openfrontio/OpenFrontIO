@@ -19,7 +19,7 @@ export class PlayerModerationModal extends LitElement {
 
   @property({ type: Boolean }) open: boolean = false;
   @property({ type: Boolean }) alreadyKicked: boolean = false;
-  @property({ type: Boolean }) isAdmin: boolean = false;
+  @property({ type: Boolean }) isStaff: boolean = false;
 
   createRenderRoot() {
     return this;
@@ -44,9 +44,9 @@ export class PlayerModerationModal extends LitElement {
     }
   };
 
-  private canKick(my: PlayerView, other: PlayerView): boolean {
+  private canKick(my: PlayerView | null, other: PlayerView): boolean {
     return (
-      (my.isLobbyCreator() || this.isAdmin) &&
+      ((my?.isLobbyCreator() ?? false) || this.isStaff) &&
       other !== my &&
       other.type() === PlayerType.Human &&
       !!other.clientID()
@@ -60,7 +60,7 @@ export class PlayerModerationModal extends LitElement {
     const other = this.target;
     const eventBus = this.eventBus;
 
-    if (!my || !other) return;
+    if (!other) return;
     if (!this.canKick(my, other) || this.alreadyKicked) return;
     if (!eventBus) return;
 
@@ -84,7 +84,7 @@ export class PlayerModerationModal extends LitElement {
 
     const my = this.myPlayer;
     const other = this.target;
-    if (!my || !other) return html``;
+    if (!other) return html``;
 
     const canKick = this.canKick(my, other);
     const alreadyKicked = this.alreadyKicked;

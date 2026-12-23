@@ -11,6 +11,9 @@ import { requestSignal } from "./ProgressionApi";
 // The feedback poll (API: lib/FeedbackPoll.ts). The open round arrives on
 // /users/@me as `player.feedbackPoll`; these are the two writes.
 
+/** Where the player answered or closed a round, for the placement test. */
+export type FeedbackSource = "end_screen" | "menu" | "home" | "lobby";
+
 const key = (account: string, roundId: string) => `${account}:${roundId}`;
 
 // The rounds done with on this page (answered, or closed by the server), by
@@ -48,6 +51,9 @@ export function openFeedbackPoll(
 const closedRounds = new Set<string>();
 const closedStorageKey = (account: string) => `feedback-poll-closed:${account}`;
 
+/** Dispatched on `document` when a round is closed ("Not now") on this page. */
+export const FEEDBACK_POLL_CLOSED = "feedback-poll-closed";
+
 export function closeFeedbackPoll(account: string, roundId: string): void {
   closedRounds.add(key(account, roundId));
   try {
@@ -55,6 +61,7 @@ export function closeFeedbackPoll(account: string, roundId: string): void {
   } catch {
     // No storage: this page still remembers.
   }
+  document.dispatchEvent(new CustomEvent(FEEDBACK_POLL_CLOSED));
 }
 
 export function closedFeedbackPoll(account: string, roundId: string): boolean {
@@ -64,6 +71,20 @@ export function closedFeedbackPoll(account: string, roundId: string): boolean {
   } catch {
     return false;
   }
+}
+
+export type FeedbackPrompt = { round: FeedbackRound; account: string };
+
+/** The round to ask this player about, unless they answered or closed it. */
+export function feedbackPrompt(
+  me: UserMeResponse | false | null,
+): FeedbackPrompt | null {
+  const round = openFeedbackPoll(me);
+  if (round === null || me === null || me === false) return null;
+  const { publicId, feedbackPoll } = me.player;
+  if (!publicId || feedbackPoll?.dismissed) return null;
+  if (closedFeedbackPoll(publicId, round.id)) return null;
+  return { round, account: publicId };
 }
 
 export type FeedbackAnswerResult =
@@ -77,11 +98,11 @@ export type FeedbackAnswerResult =
   | { status: "other_account" }
   | { status: "error" };
 
-// `account` is who the poll was opened for. The server credits whoever the
-// token belongs to, and getting it can refresh it into another account (another
-// tab's sign-in), so it is checked after: an account not known yet isn't
-// `account`, whose public id came with the round.
-async function post(
+// Posts to /users/@me/<path>. `account` is who the question was opened for. The
+// server credits whoever the token belongs to, and getting it can refresh it
+// into another account (another tab's sign-in), so it is checked after: an
+// account not known yet isn't `account`, whose public id came with the question.
+export async function postAs(
   path: string,
   body: object,
   account: string,
@@ -89,7 +110,7 @@ async function post(
   const authorization = await getAuthHeader();
   if (authorization === "") return "signed_out";
   if (currentPublicId() !== account) return "other_account";
-  return fetch(`${getApiBase()}/users/@me/feedback_poll/${path}`, {
+  return fetch(`${getApiBase()}/users/@me/${path}`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -108,12 +129,13 @@ export async function submitFeedbackAnswer(
     score: number;
     reason?: string;
     extraAnswer?: string;
+    source: FeedbackSource;
   },
   account: string,
 ): Promise<FeedbackAnswerResult> {
   try {
-    const res = await post(
-      "answer",
+    const res = await postAs(
+      "feedback_poll/answer",
       { ...answer, gameVersion: currentGameVersion().slice(0, 32) },
       account,
     );
@@ -138,13 +160,18 @@ export async function submitFeedbackAnswer(
   }
 }
 
-// POST /users/@me/feedback_poll/dismiss: the end screen stops asking.
+// POST /users/@me/feedback_poll/dismiss: the player isn't asked again.
 export async function dismissFeedbackPoll(
   roundId: string,
   account: string,
+  source: FeedbackSource,
 ): Promise<boolean> {
   try {
-    const res = await post("dismiss", { roundId }, account);
+    const res = await postAs(
+      "feedback_poll/dismiss",
+      { roundId, source },
+      account,
+    );
     return typeof res !== "string" && res.ok;
   } catch {
     return false;

@@ -10,6 +10,7 @@ import {
   closeFeedbackPoll,
   dismissFeedbackPoll,
   type FeedbackAnswerResult,
+  type FeedbackSource,
   retireFeedbackRound,
   submitFeedbackAnswer,
 } from "../FeedbackPollApi";
@@ -29,8 +30,8 @@ type Outcome = Exclude<
 
 /**
  * One feedback round: a 1-10 score, an optional reason and the round's extra
- * question if it has one, for an XP booster. Shown on the end screen and in
- * a dialog from the account menu. Fires `feedback-closed` when the player is
+ * question if it has one, for an XP booster. Shown on the end screen, in a
+ * dialog from the account menu, and in a feedback-poll-spot. Fires `feedback-closed` when the player is
  * done with it.
  */
 @customElement("feedback-poll-card")
@@ -40,10 +41,18 @@ export class FeedbackPollCard extends LitElement {
   // an answer that lands after a switch isn't shown to the new one.
   @property({ attribute: false }) account!: string;
 
+  // Where the card is, sent with the answer.
+  @property({ attribute: false }) source: FeedbackSource = "end_screen";
+
   @state() private score: number | null = null;
   @state() private busy = false;
   @state() private failed: Failure | null = null;
   @state() private outcome: Outcome | null = null;
+
+  /** Answered, or found closed: only the message about it is left. */
+  get done(): boolean {
+    return this.outcome !== null;
+  }
 
   createRenderRoot() {
     return this;
@@ -94,6 +103,7 @@ export class FeedbackPollCard extends LitElement {
         score: this.score,
         reason: this.text("reason"),
         extraAnswer: this.text("extra"),
+        source: this.source,
       },
       this.account,
     );
@@ -115,7 +125,7 @@ export class FeedbackPollCard extends LitElement {
     if (this.busy) return;
     if (this.sameAccount()) {
       closeFeedbackPoll(this.account, this.round.id);
-      void dismissFeedbackPoll(this.round.id, this.account);
+      void dismissFeedbackPoll(this.round.id, this.account, this.source);
     }
     this.close();
   }
@@ -387,6 +397,7 @@ export class FeedbackPollDialog extends LitElement {
         class="block [&>section]:mt-0"
         .round=${this.round}
         .account=${this.account}
+        .source=${"menu"}
         @feedback-closed=${this.close}
       ></feedback-poll-card>
     </dialog>`;
