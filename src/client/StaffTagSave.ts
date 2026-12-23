@@ -25,24 +25,37 @@ export type StaffTagSaveResult =
   | { kind: "dropped" };
 
 let asked = 0;
-// Shows not yet settled, per account, from any caller: each may still be
-// stored. The name bar keeps showing the tag while any is.
+// Saves not yet settled, per account and choice, from any caller. Each
+// counts until its outcome is known: a failed one may still have been
+// stored, so it counts until the profile re-read after it answers. The name
+// bar keeps showing the tag while any show counts.
 const showsOut = new Map<string, number>();
+const hidesOut = new Map<string, number>();
 export const STAFF_TAG_SAVES_CHANGED_EVENT = "staff-tag-saves-changed";
 
-/** Shows asked for `account` that haven't settled yet. */
+/** Shows asked for `account` whose outcome isn't known yet. */
 export function staffTagShowsOut(account: string): number {
   return showsOut.get(account) ?? 0;
 }
 
-function countShow(account: string, by: 1 | -1): void {
-  const n = (showsOut.get(account) ?? 0) + by;
-  if (n > 0) showsOut.set(account, n);
-  else showsOut.delete(account);
+/** Hides asked for `account` whose outcome isn't known yet. */
+export function staffTagHidesOut(account: string): number {
+  return hidesOut.get(account) ?? 0;
+}
+
+function count(account: string, show: boolean, by: 1 | -1): void {
+  const map = show ? showsOut : hidesOut;
+  const n = (map.get(account) ?? 0) + by;
+  if (n > 0) map.set(account, n);
+  else map.delete(account);
   if (typeof document !== "undefined") {
     document.dispatchEvent(new Event(STAFF_TAG_SAVES_CHANGED_EVENT));
   }
 }
+
+// The longest a failed show keeps counting while its re-read is out (the
+// read has its own timeout; this only makes sure the count is released).
+const REREAD_WAIT_MS = 15_000;
 // The save out now, if any; the next one waits for it.
 let current: Promise<unknown> | null = null;
 
@@ -60,16 +73,29 @@ export function saveStaffTag(
   confirmedBefore: number = staffTagConfirmations(),
 ): Promise<StaffTagSaveResult> {
   const mine = ++asked;
-  const start = () =>
+  const start = (): Promise<Outcome> =>
     mine === asked
       ? runSave(account, show, stillWanted, confirmedBefore)
-      : Promise.resolve({ kind: "dropped" } as const);
+      : Promise.resolve({ result: { kind: "dropped" }, reread: null });
   // With nothing out it leaves at once, so the request is sent before this
   // returns.
-  if (show) countShow(account, 1);
-  const queued: Promise<StaffTagSaveResult> =
+  count(account, show, 1);
+  const outcome: Promise<Outcome> =
     current === null ? start() : current.then(start, start);
-  const run = show ? queued.finally(() => countShow(account, -1)) : queued;
+  const run = outcome.then((o) => o.result);
+  // Released once the outcome is known: for a failed save, once its re-read
+  // has answered (or after REREAD_WAIT_MS). This doesn't hold up the queue.
+  void outcome
+    .then((o) =>
+      o.reread !== null
+        ? Promise.race([
+            o.reread,
+            new Promise((r) => setTimeout(r, REREAD_WAIT_MS)),
+          ])
+        : undefined,
+    )
+    .catch(() => undefined)
+    .then(() => count(account, show, -1));
   const settled = run.then(
     () => undefined,
     () => undefined,
@@ -89,12 +115,18 @@ export function staffTagSavesSettled(): Promise<void> | null {
   return current === null ? null : current.then(() => undefined);
 }
 
+type Outcome = {
+  result: StaffTagSaveResult;
+  // The profile re-read a failed save started, or null.
+  reread: Promise<unknown> | null;
+};
+
 async function runSave(
   account: string,
   show: boolean,
   stillWanted: () => boolean,
   confirmedBefore: number,
-): Promise<StaffTagSaveResult> {
+): Promise<Outcome> {
   const result = await setStaffTagVisibility(
     show,
     () => stillWanted() && currentPublicId() === account,
@@ -109,7 +141,10 @@ async function runSave(
       });
     }
     void broadcastFreshUserMe().catch(() => false);
-    return { kind: "saved", show: result.showStaffTag };
+    return {
+      result: { kind: "saved", show: result.showStaffTag },
+      reread: null,
+    };
   }
   const signedInAs = currentPublicId();
   if (
@@ -117,14 +152,17 @@ async function runSave(
     !stillWanted() ||
     (signedInAs !== null && signedInAs !== account)
   ) {
-    return { kind: "elsewhere" };
+    return { result: { kind: "elsewhere" }, reread: null };
   }
   void showInGameAlert(translateText("user_setting.show_staff_tag_failed"));
   // The answer may be lost after the API stored the choice: re-read the
   // profile, whose broadcast sets the controls to what is stored.
-  void broadcastFreshUserMe().catch(() => false);
+  const reread = broadcastFreshUserMe().catch(() => false);
   return {
-    kind: "failed",
-    rollBack: staffTagConfirmations() === confirmedBefore,
+    result: {
+      kind: "failed",
+      rollBack: staffTagConfirmations() === confirmedBefore,
+    },
+    reread,
   };
 }

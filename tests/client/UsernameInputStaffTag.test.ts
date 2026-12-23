@@ -1015,6 +1015,83 @@ describe("home name bar and Settings stay in step", () => {
     expect(buttonStaff(el)).toBe("lead_mod");
   });
 
+  it("picking the staff tag while a Settings hide is out still sends a show", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    const s = await mountSettings();
+    await flipSettings(s, false); // Settings: hide, out
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await openMenu(el);
+    staffOption(el)!.click(); // bar: show, the later choice
+    await flush(el);
+    await answer(0, true, el); // Settings' hide is stored
+    await answer(1, true, el); // then the bar's show
+    expect(puts.map((p) => p.show)).toEqual([false, true]);
+    expect(buttonStaff(el)).toBe("lead_mod");
+  });
+
+  it("a Settings show that fails keeps the tag up until the re-read answers", async () => {
+    let answerReread: (v: false) => void = () => {};
+    broadcastFreshUserMe.mockImplementationOnce(
+      () => new Promise<false>((r) => (answerReread = r)),
+    );
+    const el = await mount();
+    broadcast(staff(false));
+    const s = await mountSettings();
+    await flipSettings(s, true); // Settings: show, out
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await answer(0, false, el); // fails (it may still have been stored)
+    expect(buttonStaff(el)).toBe("lead_mod");
+    answerReread(false); // the re-read answers, nothing broadcast
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("a failed Settings show that the re-read finds stored ends shown", async () => {
+    let answerReread: () => void = () => {};
+    broadcastFreshUserMe.mockImplementationOnce(
+      () =>
+        new Promise<false>((r) => {
+          answerReread = () => {
+            broadcast(staff(true)); // the server did store it
+            r(false);
+          };
+        }),
+    );
+    const el = await mount();
+    broadcast(staff(false));
+    const s = await mountSettings();
+    await flipSettings(s, true);
+    await flush(el);
+    await answer(0, false, el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+    answerReread();
+    await flush(el);
+    expect(buttonStaff(el)).toBe("lead_mod");
+  });
+
+  it("while a failed hide's re-read is out, picking the staff tag still sends a show", async () => {
+    let answerReread: () => void = () => {};
+    broadcastFreshUserMe.mockImplementationOnce(
+      () => new Promise<false>((r) => (answerReread = () => r(false))),
+    );
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // hide, out
+    await flush(el);
+    await answer(0, false, el); // fails; it may still have been stored
+    expect(buttonStaff(el)).toBe("lead_mod");
+    await openMenu(el);
+    staffOption(el)!.click();
+    await flush(el);
+    expect(puts.map((p) => p.show)).toEqual([false, true]);
+    answerReread();
+    await flush(el);
+  });
+
   it("a hide from Settings shows on the bar only once it is stored", async () => {
     const el = await mount();
     broadcast(staff(true));

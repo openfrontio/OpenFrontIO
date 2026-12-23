@@ -39,6 +39,7 @@ import {
 import {
   saveStaffTag,
   STAFF_TAG_SAVES_CHANGED_EVENT,
+  staffTagHidesOut,
   staffTagSavesSettled,
   staffTagShowsOut,
 } from "./StaffTagSave";
@@ -524,14 +525,12 @@ export class UsernameInput extends LitElement {
   private async showStaffTag(show: boolean) {
     const account = this.staffTag.publicId;
     if (account === null || this.staffRoleHere() === null) return;
-    // Nothing to do if this is already the pick, unless hiding while a show
-    // (say from Settings) is still out: that one may yet be stored.
-    if (
-      this.staffTag.show === show &&
-      (show || staffTagShowsOut(account) === 0)
-    ) {
-      return;
-    }
+    // Nothing to do if this is already the pick, unless the opposite (say
+    // from Settings) is still out: that one may yet be stored.
+    const opposite = show
+      ? staffTagHidesOut(account)
+      : staffTagShowsOut(account);
+    if (this.staffTag.show === show && opposite === 0) return;
     const forAccount = () => this.staffTag.publicId === account;
     if (this.staffTagPending?.publicId !== account) {
       this.staffTagStored = this.staffTag.show;
