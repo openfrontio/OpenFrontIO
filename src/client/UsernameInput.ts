@@ -466,7 +466,9 @@ export class UsernameInput extends LitElement {
     if (account === null || this.staffRoleHere() === null) return;
     if (this.staffTag.show === show) return;
     const forAccount = () => this.staffTag.publicId === account;
-    if (this.staffTagPending === null) this.staffTagStored = this.staffTag.show;
+    if (this.staffTagPending?.publicId !== account) {
+      this.staffTagStored = this.staffTag.show;
+    }
     const save = ++this.staffTagSaves;
     this.staffTagPending = { publicId: account, show };
     this.staffTag = { ...this.staffTag, show };
@@ -477,9 +479,10 @@ export class UsernameInput extends LitElement {
     if (!forAccount()) return;
     if (result.kind === "saved") {
       this.staffTag = { ...this.staffTag, show: result.show };
-    } else if (result.kind === "failed") {
-      // Back to the stored choice as last known. The profile re-read the
-      // save started then sets what is stored.
+    } else if (result.kind === "failed" || result.kind === "dropped") {
+      // Back to the stored choice as last known (dropped: Settings asked a
+      // newer save, whose answer then sets the button). A failed save's
+      // profile re-read then sets what is stored.
       this.staffTag = { ...this.staffTag, show: this.staffTagStored };
     }
   }

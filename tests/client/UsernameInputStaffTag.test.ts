@@ -460,6 +460,29 @@ describe("home name bar: staff tag", () => {
     expect(alerts).not.toHaveBeenCalled();
   });
 
+  it("a failed save for the next account goes back to that account's choice", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // account A: off, out
+    await flush(el);
+    session.publicId = "pubother";
+    broadcast(
+      profile({
+        publicId: "pubother",
+        staffRole: "mod",
+        showStaffTag: false,
+      } as any),
+    );
+    await openMenu(el);
+    staffOption(el)!.click(); // account B: on, waits
+    await flush(el);
+    await answer(0, true, el); // A's save ends; B's goes out
+    expect(buttonStaff(el)).toBe("mod");
+    await answer(1, false, el);
+    expect(buttonStaff(el)).toBeNull(); // B's stored choice: off
+  });
+
   it("signing out during a save leaves no staff tag and no alert", async () => {
     const el = await mount();
     broadcast(staff(false));
