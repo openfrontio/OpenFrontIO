@@ -907,7 +907,10 @@ async function doRefreshJwt(): Promise<void> {
 // A portal guest's /auth/refresh. The token rotates on every use, and the
 // server revokes the guest if a replaced token is sent again, so tabs of the
 // portal (which share localStorage) take turns: each reads the token only
-// once the previous refresh has stored its replacement.
+// once the previous refresh has stored its replacement. A response this tab
+// never stored (a reload or closed tab mid-request, a timeout) leaves the old
+// token here; the server accepts it once more for 60s after the rotation, so
+// the next load within that keeps the guest. One after it starts a new guest.
 async function doPortalGuestRefresh(): Promise<void> {
   if (typeof navigator !== "undefined" && navigator.locks) {
     return navigator.locks.request(PORTAL_GUEST_TOKEN_KEY, () =>
