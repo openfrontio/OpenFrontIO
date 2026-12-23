@@ -58,10 +58,12 @@ export function withSaveSince(
   before: number,
 ): UserMeResponse | false {
   if (confirmations === before) return me;
-  if (me === false || newestSaved?.publicId !== me.player.publicId) return me;
+  const saved = newestSaved;
+  if (me === false || saved === null) return me;
+  if (saved.publicId !== me.player?.publicId) return me;
   return {
     ...me,
-    player: { ...me.player, showStaffTag: newestSaved.showStaffTag },
+    player: { ...me.player, showStaffTag: saved.showStaffTag },
   };
 }
 
@@ -72,9 +74,12 @@ export function withSaveSince(
 export function withLatestStaffTag(
   me: UserMeResponse | false,
 ): UserMeResponse | false {
-  if (me === false || lastSaved?.publicId !== me.player.publicId) return me;
+  const saved = lastSaved;
+  // Nothing saved yet (or since the last broadcast): the profile as it is.
+  if (me === false || saved === null) return me;
+  if (saved.publicId !== me.player?.publicId) return me;
   return {
     ...me,
-    player: { ...me.player, showStaffTag: lastSaved.showStaffTag },
+    player: { ...me.player, showStaffTag: saved.showStaffTag },
   };
 }
