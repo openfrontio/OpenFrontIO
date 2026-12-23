@@ -57,6 +57,11 @@ export function showFloatingTooltip(
         hoverable ? "pointer-events-auto" : "pointer-events-none"
       } fixed z-[10030] w-max max-w-64 rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-left text-xs normal-case tracking-normal text-white shadow-xl"
       @pointerenter=${hoverable ? cancelHideSoon : null}
+      @mousedown=${
+        // A press on it leaves focus where it is: the anchor's blur would
+        // hide it under the pointer.
+        hoverable ? (e: MouseEvent) => e.preventDefault() : null
+      }
       @pointerleave=${
         hoverable
           ? (e: PointerEvent) => {

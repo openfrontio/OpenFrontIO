@@ -194,13 +194,13 @@ export class DeluxeOffer extends LitElement {
 
   private track(event: "editor_cta_impression" | "editor_cta_click") {
     const placement = this.placement;
-    whenUserMeKnown((me) =>
-      analytics().track({
-        event,
-        placement,
-        variant: offerAudience(me, this.settings),
-      }),
-    );
+    whenUserMeKnown((me) => {
+      // Not for a player the offer isn't for (seen or clicked before their
+      // account said they have the editor): their host takes it away.
+      const variant = offerAudience(me, this.settings);
+      if (variant === null) return;
+      analytics().track({ event, placement, variant });
+    });
   }
 
   private onStoreLink = () => {
@@ -325,7 +325,11 @@ export class DeluxeOffer extends LitElement {
         const el = e.currentTarget as HTMLElement;
         if (focusVisible(el)) show(el);
       }}
-      @blur=${hideFloatingTooltip}
+      @blur=${(e: FocusEvent) => {
+        // Its own tooltip only: focus leaving for the next bonus mustn't
+        // hide the one its hover just showed.
+        if (floatingTooltipAnchor() === e.currentTarget) hideFloatingTooltip();
+      }}
       @click=${(e: MouseEvent) => {
         const el = e.currentTarget as HTMLElement;
         // A key's click (Enter, Space) has no press count.
@@ -381,15 +385,17 @@ export class DeluxeOffer extends LitElement {
 
 /**
  * For an offer's analytics: whether the player owns the game, as their
- * account says.
+ * account says; null for one it isn't offered to (who has the editor, or
+ * where purchases are hidden).
  */
 export function offerAudience(
   userMe: UserMeResponse | false,
   settings: UserSettings,
-): DeluxeAudience {
-  return currentCtaVariant(userMe, settings) === "game_store"
-    ? "game_store"
-    : "deluxe_store";
+): DeluxeAudience | null {
+  const variant = currentCtaVariant(userMe, settings);
+  return variant === "game_store" || variant === "deluxe_store"
+    ? variant
+    : null;
 }
 
 // Focused the way that shows where focus is: by key, not by a press.

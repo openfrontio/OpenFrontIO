@@ -146,6 +146,18 @@ describe("<deluxe-offer>", () => {
     ]);
   });
 
+  it("drops a click before the account answers if it says they have the editor", async () => {
+    const el = await mount();
+    const link = el.querySelector<HTMLAnchorElement>("[data-deluxe-store]")!;
+    link.addEventListener("click", (e) => e.preventDefault());
+    link.click();
+    // A Deluxe owner on the web: the offer isn't theirs, and goes.
+    answer({ player: { scenarioEditor: true }, steamLicence: true });
+    await Promise.resolve();
+    expect(clicks()).toEqual([]);
+    expect(impressions()).toEqual([]);
+  });
+
   it("never counts a box with no size, which reads as wholly in view", async () => {
     userMe.last = { response: false };
     entry = {
@@ -222,6 +234,19 @@ describe("<deluxe-offer>", () => {
       expect(tooltip()).not.toBeNull();
       press(bonus, "mouse");
       expect(tooltip()).not.toBeNull();
+    });
+
+    it("keeps the tooltip a hover showed when focus leaves another bonus", async () => {
+      const el = await mount();
+      const xp = el.querySelector<HTMLButtonElement>("[data-deluxe-bonus=xp]")!;
+      const caps = el.querySelector<HTMLButtonElement>(
+        "[data-deluxe-bonus=caps]",
+      )!;
+      xp.focus();
+      pointer(caps, "pointerenter", "mouse");
+      // A click on caps moves focus off xp.
+      caps.focus();
+      expect(tooltip()?.textContent?.trim()).toBe("deluxe_offer.caps_tip");
     });
 
     it("toggles it on Enter", async () => {

@@ -92,6 +92,16 @@ describe("showFloatingTooltip", () => {
     expect(tooltip()).toBeNull();
   });
 
+  it("keeps focus on its anchor when a hoverable one is pressed", () => {
+    showFloatingTooltip(anchor, html`Tip`, { hoverable: true });
+    const down = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+    });
+    tooltip()!.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+  });
+
   it("hides on a press anywhere but its anchor and itself", () => {
     const elsewhere = document.createElement("div");
     document.body.appendChild(elsewhere);
