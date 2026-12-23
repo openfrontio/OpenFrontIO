@@ -39,6 +39,10 @@ const PERSISTENT_ID_KEY = "player_persistent_id";
 // iframe, which never gets the refresh cookie, so the guest's token is kept
 // here and sent in the /auth/refresh body instead (doPortalGuestRefresh).
 const PORTAL_GUEST_TOKEN_KEY = "portal_guest_token";
+// That guest's JWT subject, kept beside its token so a portal sign-in, even
+// on the page a VIVERSE sign-in reloads to, can record the guest it leaves
+// behind (doPortalLogin). WARNING: DO NOT EXPOSE THIS ID
+const PORTAL_GUEST_SUB_KEY = "portal_guest_sub";
 
 // Prefix for caching the active publicId returned by /users/@me keyed by
 // the player's persistent ID (sub claim in JWT). Keyed by persistent ID rather
@@ -73,10 +77,6 @@ let __sessionReplacements = 0;
 // first userAuth()), then "settled" (a 401, a rejection, a success or a
 // logout) or "unreachable".
 let __lastExchange: "none" | "settled" | "unreachable" = "none";
-
-// The session is a portal guest's (doPortalGuestRefresh), so a portal
-// sign-in that replaces it leaves that guest behind.
-let __portalGuest = false;
 
 let __sessionState: DesktopSessionState = { status: "unknown" };
 
@@ -583,7 +583,6 @@ function announceLoggedOut(): void {
 export function clearLocalSession(): void {
   const hadSession = __jwt !== null;
   __jwt = null;
-  __portalGuest = false;
   __lastExchange = "settled";
   updateUserSettingsForJwt(null);
   localStorage.removeItem(PERSISTENT_ID_KEY);
@@ -912,12 +911,22 @@ async function doRefreshJwt(): Promise<void> {
 // token here; the server accepts it once more for 60s after the rotation, so
 // the next load within that keeps the guest. One after it starts a new guest.
 async function doPortalGuestRefresh(): Promise<void> {
-  if (typeof navigator !== "undefined" && navigator.locks) {
-    return navigator.locks.request(PORTAL_GUEST_TOKEN_KEY, () =>
-      portalGuestRefresh(),
-    );
+  if (typeof navigator === "undefined" || !navigator.locks) {
+    return portalGuestRefresh();
   }
-  return portalGuestRefresh();
+  let started = false;
+  try {
+    await navigator.locks.request(PORTAL_GUEST_TOKEN_KEY, () => {
+      started = true;
+      return portalGuestRefresh();
+    });
+  } catch (e) {
+    if (started) throw e;
+    // The lock itself was refused (a SecurityError in an opaque-origin or
+    // sandboxed iframe): refresh without it rather than not at all.
+    console.warn("Portal guest lock unavailable", e);
+    await portalGuestRefresh();
+  }
 }
 
 async function portalGuestRefresh(): Promise<void> {
@@ -956,12 +965,11 @@ async function portalGuestRefresh(): Promise<void> {
     // Absent from an API that predates portal guests: nothing to keep, and
     // the next load starts a new guest, as it always has.
     if (typeof json.guestToken === "string") {
-      storePortalGuestToken(json.guestToken);
+      storePortalGuestToken(json.guestToken, decodeJwt(jwt).sub);
     }
     __expiresAt = Date.now() + expiresIn * 1000;
     __lastExchange = "settled";
     __jwt = jwt;
-    __portalGuest = true;
     updateUserSettingsForJwt(jwt);
   } catch (e) {
     console.warn("Refresh failed", e);
@@ -980,19 +988,45 @@ function readPortalGuestToken(): string | null {
   }
 }
 
-function storePortalGuestToken(token: string): void {
+function storePortalGuestToken(token: string, sub: string | undefined): void {
   try {
     localStorage.setItem(PORTAL_GUEST_TOKEN_KEY, token);
+    if (sub === undefined) localStorage.removeItem(PORTAL_GUEST_SUB_KEY);
+    else localStorage.setItem(PORTAL_GUEST_SUB_KEY, sub);
   } catch {
     // As above.
+  }
+}
+
+// The persistent id (base64url) of the guest whose token is stored, if any.
+// WARNING: DO NOT EXPOSE THIS ID
+function readPortalGuestSub(): string | null {
+  try {
+    return localStorage.getItem(PORTAL_GUEST_SUB_KEY);
+  } catch {
+    return null;
   }
 }
 
 function forgetPortalGuestToken(): void {
   try {
     localStorage.removeItem(PORTAL_GUEST_TOKEN_KEY);
+    localStorage.removeItem(PORTAL_GUEST_SUB_KEY);
   } catch {
     // As above.
+  }
+}
+
+// The publicId of the guest this browser kept, if a portal sign-in is about
+// to leave one behind (the portal account is its own; nothing is merged).
+// Only a guest whose /users/@me answered on this browser has a cached one.
+function portalGuestPublicId(): string | null {
+  const sub = readPortalGuestSub();
+  if (readPortalGuestToken() === null || sub === null) return null;
+  try {
+    return getCachedPublicId(base64urlToUuid(sub));
+  } catch {
+    return null;
   }
 }
 
@@ -1062,10 +1096,14 @@ async function doPortalLogin(
     console.log(`${portal} login succeeded`);
     __lastExchange = "settled";
     __jwt = jwt;
-    __portalGuest = false;
+    // Read before updateUserSettingsForJwt drops the guest's in-memory
+    // publicId. Every sign-in reaches here: in place (CrazyGames, Poki), a
+    // retry after a failed exchange, or the page VIVERSE reloads to.
+    const guestPublicId = portalGuestPublicId();
     // Signed in: the guest this browser kept is done with.
     forgetPortalGuestToken();
     updateUserSettingsForJwt(jwt);
+    if (guestPublicId !== null) trackGuestSignedIn(guestPublicId, portal);
   } catch (e) {
     console.warn(`${portal} login failed`, e);
     __jwt = null;
@@ -1148,22 +1186,9 @@ export async function reauthAfterPortalChange(): Promise<UserAuth> {
         await __refreshPromise.catch(() => {});
       }
       __sessionReplacements++;
-      // The guest a portal sign-in leaves behind: the portal account is its
-      // own, nothing is merged into it.
-      const guestPublicId = __portalGuest ? currentPublicId() : null;
       __jwt = null;
       __expiresAt = 0;
-      const result = await userAuth();
-      const portal = gamePortal.name();
-      if (
-        result !== false &&
-        !__portalGuest &&
-        guestPublicId !== null &&
-        portal !== null
-      ) {
-        trackGuestSignedIn(guestPublicId, portal);
-      }
-      return result;
+      return await userAuth();
     } finally {
       __reauthPromise = null;
     }

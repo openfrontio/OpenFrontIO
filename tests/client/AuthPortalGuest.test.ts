@@ -30,6 +30,7 @@ const { getApiBase } = await import("../../src/client/ApiBase");
 const { ClientEnv } = await import("../../src/client/ClientEnv");
 
 const KEY = "portal_guest_token";
+const SUB_KEY = "portal_guest_sub";
 const GUEST = "123e4567-e89b-12d3-a456-426614174000";
 const ACCOUNT = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
 
@@ -111,6 +112,7 @@ describe("portal guest refresh", () => {
     expect(body(0)).toEqual({ portal: true });
     expect(init.credentials).toBeUndefined();
     expect(localStorage.getItem(KEY)).toBe("first");
+    expect(localStorage.getItem(SUB_KEY)).toBe(uuidToBase64url(GUEST));
   });
 
   it("a returning guest sends its token and keeps the replacement", async () => {
@@ -155,11 +157,41 @@ describe("portal guest refresh", () => {
 
   it("a portal sign-in drops the guest token", async () => {
     localStorage.setItem(KEY, "first");
+    localStorage.setItem(SUB_KEY, uuidToBase64url(GUEST));
     portal.getUserToken.mockResolvedValue("portal-token");
     answer({ status: 200, body: { jwt: jwtFor(ACCOUNT), expiresIn: 900 } });
     expect(await userAuth()).not.toBe(false);
     expect(fetchMock.mock.calls[0][0]).toBe(`${getApiBase()}/auth/crazygames`);
     expect(localStorage.getItem(KEY)).toBeNull();
+    expect(localStorage.getItem(SUB_KEY)).toBeNull();
+  });
+
+  it("a sign-in on a fresh page records the guest it leaves behind", async () => {
+    // VIVERSE reloads the page to sign in: nothing in memory, only storage.
+    portal.name.mockReturnValue("viverse");
+    localStorage.setItem(KEY, "first");
+    localStorage.setItem(SUB_KEY, uuidToBase64url(GUEST));
+    localStorage.setItem(PUBLIC_ID_CACHE_PREFIX + GUEST, "GuestPub1");
+    portal.getUserToken.mockResolvedValue("portal-token");
+    answer({ status: 200, body: { jwt: jwtFor(ACCOUNT), expiresIn: 900 } });
+    expect(await userAuth()).not.toBe(false);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${getApiBase()}/auth/viverse`);
+    expect(tracking.trackGuestSignedIn).toHaveBeenCalledExactlyOnceWith(
+      "GuestPub1",
+      "viverse",
+    );
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(localStorage.getItem(SUB_KEY)).toBeNull();
+  });
+
+  it("a sign-in with no guest token records nothing", async () => {
+    localStorage.setItem(SUB_KEY, uuidToBase64url(GUEST));
+    localStorage.setItem(PUBLIC_ID_CACHE_PREFIX + GUEST, "GuestPub1");
+    portal.getUserToken.mockResolvedValue("portal-token");
+    answer({ status: 200, body: { jwt: jwtFor(ACCOUNT), expiresIn: 900 } });
+    expect(await userAuth()).not.toBe(false);
+    expect(tracking.trackGuestSignedIn).not.toHaveBeenCalled();
+    expect(localStorage.getItem(SUB_KEY)).toBeNull();
   });
 
   it("signing in from a guest records the guest left behind", async () => {
@@ -178,6 +210,30 @@ describe("portal guest refresh", () => {
       "crazygames",
     );
     expect(localStorage.getItem(KEY)).toBeNull();
+    expect(localStorage.getItem(SUB_KEY)).toBeNull();
+  });
+
+  it("a sign-in retried after a 503 records the guest once", async () => {
+    localStorage.setItem(PUBLIC_ID_CACHE_PREFIX + GUEST, "GuestPub1");
+    answer({
+      status: 200,
+      body: { jwt: jwtFor(GUEST), expiresIn: 900, guestToken: "first" },
+    });
+    await userAuth();
+
+    portal.getUserToken.mockResolvedValue("portal-token");
+    answer({ status: 503 });
+    expect(await reauthAfterPortalChange()).toBe(false);
+    expect(tracking.trackGuestSignedIn).not.toHaveBeenCalled();
+
+    answer({ status: 200, body: { jwt: jwtFor(ACCOUNT), expiresIn: 900 } });
+    expect(await userAuth()).not.toBe(false);
+    expect(tracking.trackGuestSignedIn).toHaveBeenCalledExactlyOnceWith(
+      "GuestPub1",
+      "crazygames",
+    );
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(localStorage.getItem(SUB_KEY)).toBeNull();
   });
 
   it("a sign-in that fails records nothing", async () => {
@@ -193,6 +249,30 @@ describe("portal guest refresh", () => {
     expect(await reauthAfterPortalChange()).toBe(false);
     expect(tracking.trackGuestSignedIn).not.toHaveBeenCalled();
     expect(localStorage.getItem(KEY)).toBe("first");
+    expect(localStorage.getItem(SUB_KEY)).toBe(uuidToBase64url(GUEST));
+  });
+
+  it("refreshes without the tab lock when the lock is refused", async () => {
+    const request = vi.fn(async () => {
+      throw new DOMException("opaque origin", "SecurityError");
+    });
+    Object.defineProperty(navigator, "locks", {
+      value: { request },
+      configurable: true,
+    });
+    try {
+      localStorage.setItem(KEY, "first");
+      answer({
+        status: 200,
+        body: { jwt: jwtFor(GUEST), expiresIn: 900, guestToken: "second" },
+      });
+      expect(await userAuth()).not.toBe(false);
+      expect(request).toHaveBeenCalledOnce();
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(localStorage.getItem(KEY)).toBe("second");
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
   });
 
   it("off a portal, /auth/refresh is the cookie refresh, unchanged", async () => {
