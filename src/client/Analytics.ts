@@ -3,7 +3,7 @@ import type {
   StorePlacement,
 } from "@openfront/shared/ApiSchemas";
 import { getApiBase } from "./ApiBase";
-import { peekAuthHeader } from "./Auth";
+import { currentSessionSub, peekAuthHeader, sessionSubOf } from "./Auth";
 import type { DeluxePlacement } from "./components/deluxe/DeluxeOffer";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
@@ -31,6 +31,12 @@ import { generateCryptoRandomUUID } from "./Utils";
 // sent once more with the next one, then dropped. Each event carries a random
 // event_id, so a batch the API stored but whose answer was lost is stored once
 // when it is sent again.
+//
+// The API takes whose events they are from the token a batch is sent with,
+// read when it is sent. Most events are true whoever sends them, but some
+// describe the account that was signed in when they happened: those go only
+// with that account's token, wait while it is being renewed, and are dropped
+// once that account is gone (signed out, or another account signed in).
 
 const FLUSH_MS = 30_000;
 // The API takes at most 50 events a request. Browsers cap all in-flight
@@ -38,6 +44,12 @@ const FLUSH_MS = 30_000;
 // flush of several hundred queued events would lose the later batches; the
 // 30 s flush keeps the queue far below that.
 const MAX_BATCH = 50;
+// The events whose fields describe the signed-in account (what it can open or
+// owns): sent only as the account they were tracked for.
+const ACCOUNT_EVENTS: ReadonlySet<AnalyticsEvent["event"]> = new Set([
+  "editor_cta_impression",
+  "editor_cta_click",
+]);
 // The API's pattern for client_version.
 const CLIENT_VERSION_RE = /^[A-Za-z0-9._+-]{1,32}$/;
 
@@ -201,12 +213,14 @@ function clientVersion(): string {
 
 // Fire and forget, with keepalive so the request outlives the page on
 // pagehide. Not sendBeacon: it can't send the token that says whose events
-// these are. Nothing about the body or player is logged.
-export async function sendEvents(body: EventsBody): Promise<SendResult> {
+// these are. Nothing about the body or player is logged. `auth` is the cached
+// token, read synchronously: analytics never triggers a refresh, and fetch
+// must be issued in this tick so it survives pagehide.
+export async function sendEvents(
+  body: EventsBody,
+  auth: string = peekAuthHeader(),
+): Promise<SendResult> {
   try {
-    // Read the cached token synchronously: analytics never triggers a refresh,
-    // and fetch must be issued in this tick so it survives pagehide.
-    const auth = peekAuthHeader();
     const response = await fetch(`${getApiBase()}/events`, {
       method: "POST",
       keepalive: true,
@@ -225,11 +239,22 @@ export async function sendEvents(body: EventsBody): Promise<SendResult> {
 }
 
 export interface EventTrackerDeps {
-  send?: (body: EventsBody) => Promise<SendResult>;
+  send?: (body: EventsBody, auth: string) => Promise<SendResult>;
+  // The bearer header to send with, "" for none (peekAuthHeader).
+  auth?: () => string;
+  // The signed-in account's subject, null for none (currentSessionSub).
+  account?: () => string | null;
 }
 
 export class EventTracker {
-  private readonly send: (body: EventsBody) => Promise<SendResult>;
+  private readonly send: (
+    body: EventsBody,
+    auth: string,
+  ) => Promise<SendResult>;
+  private readonly auth: () => string;
+  private readonly account: () => string | null;
+  // The account an ACCOUNT_EVENTS event was tracked for (null: none).
+  private readonly trackedFor = new WeakMap<QueuedEvent, string | null>();
   // One per page load.
   private readonly sessionId = generateCryptoRandomUUID();
   private queue: QueuedEvent[] = [];
@@ -242,6 +267,8 @@ export class EventTracker {
 
   constructor(deps: EventTrackerDeps = {}) {
     this.send = deps.send ?? sendEvents;
+    this.auth = deps.auth ?? (() => peekAuthHeader());
+    this.account = deps.account ?? (() => currentSessionSub());
     this.interval = setInterval(() => this.flush(), FLUSH_MS);
     this.stopListening = all(
       on(window, "pagehide", this.onPageHide),
@@ -270,11 +297,21 @@ export class EventTracker {
   }
 
   track(event: AnalyticsEvent): void {
-    this.queue.push({
+    const queued: QueuedEvent = {
       ...event,
       event_id: generateCryptoRandomUUID(),
       client_ts: Date.now(),
-    });
+    };
+    if (ACCOUNT_EVENTS.has(event.event)) {
+      let account: string | null = null;
+      try {
+        account = this.account();
+      } catch {
+        // Unknown: tracked as no one's.
+      }
+      this.trackedFor.set(queued, account);
+    }
+    this.queue.push(queued);
   }
 
   flush(): void {
@@ -282,7 +319,38 @@ export class EventTracker {
     const fresh = this.queue;
     this.retrying = [];
     this.queue = [];
-    const events = [...retrying, ...fresh];
+    // Analytics never surfaces an error: no token readable is none.
+    let auth = "";
+    let session: string | null = null;
+    try {
+      auth = this.auth();
+      session = this.account();
+    } catch {
+      // Sent as no one; an account's events are dropped below.
+    }
+    const sender = auth.startsWith("Bearer ")
+      ? sessionSubOf(auth.slice("Bearer ".length))
+      : null;
+    // An account's event goes with its token. Its account still signed in
+    // but without a usable token (one about to expire, not renewed yet): it
+    // waits for the next flush, where it is checked again.
+    const fate = (e: QueuedEvent): "send" | "wait" | "drop" => {
+      if (!this.trackedFor.has(e)) return "send";
+      const account = this.trackedFor.get(e);
+      if (account === sender) return "send";
+      return account !== null && account === session ? "wait" : "drop";
+    };
+    const events: QueuedEvent[] = [];
+    for (const e of retrying) {
+      const f = fate(e);
+      if (f === "send") events.push(e);
+      else if (f === "wait") this.retrying.push(e);
+    }
+    for (const e of fresh) {
+      const f = fate(e);
+      if (f === "send") events.push(e);
+      else if (f === "wait") this.queue.push(e);
+    }
     if (events.length === 0) return;
     const firstTry = new Set(fresh);
     const base = {
@@ -293,7 +361,7 @@ export class EventTracker {
     };
     for (let i = 0; i < events.length; i += MAX_BATCH) {
       const batch = events.slice(i, i + MAX_BATCH);
-      void this.send({ ...base, events: batch }).then((result) => {
+      void this.send({ ...base, events: batch }, auth).then((result) => {
         if (result !== "retry") return;
         this.retrying.push(...batch.filter((e) => firstTry.has(e)));
       });
