@@ -233,6 +233,10 @@ export class UsernameInput extends LitElement {
   // until it settles, and the number of the newest such save.
   private staffTagPending: { publicId: string; show: boolean } | null = null;
   private staffTagSaves = 0;
+  // While saves from this menu are out: the stored choice as last known
+  // (before the first of them, or confirmed since). A failed newest save
+  // goes back to it.
+  private staffTagStored = true;
   private _isValid: boolean = true;
   private _lastValidatedLang: string | null = null;
 
@@ -416,6 +420,10 @@ export class UsernameInput extends LitElement {
     const player = userMe ? userMe.player : null;
     const publicId = player?.publicId ?? null;
     const pending = this.staffTagPending;
+    // A profile read while our saves are out is the stored choice then.
+    if (pending !== null && pending.publicId === publicId) {
+      this.staffTagStored = player?.showStaffTag !== false;
+    }
     this.staffTag = {
       publicId,
       role: player?.staffRole ?? null,
@@ -430,12 +438,24 @@ export class UsernameInput extends LitElement {
   private onStaffTagSaved = (event: Event) => {
     const saved = (event as CustomEvent<StaffTagSaved>).detail;
     if (saved.publicId !== this.staffTag.publicId) return;
+    // An older save of ours (or Settings') confirmed while a newer pick is
+    // still out: the button keeps showing the newer pick.
+    if (this.staffTagPending?.publicId === saved.publicId) {
+      this.staffTagStored = saved.showStaffTag;
+      return;
+    }
     this.staffTag = { ...this.staffTag, show: saved.showStaffTag };
   };
 
+  // The staff role the name bar deals with: none while anonymized, since
+  // the staff tag is never shown then (the bar behaves as for non-staff).
+  private staffRoleHere(): StaffRole | null {
+    return this.anonymizeActive ? null : this.staffTag.role;
+  }
+
   // The staff tag other players see in place of the clan tag, or null.
   private shownStaffRole(): StaffRole | null {
-    return this.staffTag.show ? this.staffTag.role : null;
+    return this.staffTag.show ? this.staffRoleHere() : null;
   }
 
   // Staff only: show or hide the staff tag. The clan tag is left as it is,
@@ -443,20 +463,24 @@ export class UsernameInput extends LitElement {
   // fails (Settings' switch follows when it's confirmed).
   private async showStaffTag(show: boolean) {
     const account = this.staffTag.publicId;
-    if (account === null || this.staffTag.role === null) return;
+    if (account === null || this.staffRoleHere() === null) return;
     if (this.staffTag.show === show) return;
-    const before = this.staffTag.show;
     const forAccount = () => this.staffTag.publicId === account;
+    if (this.staffTagPending === null) this.staffTagStored = this.staffTag.show;
     const save = ++this.staffTagSaves;
     this.staffTagPending = { publicId: account, show };
     this.staffTag = { ...this.staffTag, show };
     const result = await saveStaffTag(account, show, forAccount);
-    if (save === this.staffTagSaves) this.staffTagPending = null;
+    // A newer pick is out: it decides the button when it settles.
+    if (save !== this.staffTagSaves) return;
+    this.staffTagPending = null;
     if (!forAccount()) return;
     if (result.kind === "saved") {
       this.staffTag = { ...this.staffTag, show: result.show };
-    } else if (result.kind === "failed" && result.rollBack) {
-      this.staffTag = { ...this.staffTag, show: before };
+    } else if (result.kind === "failed") {
+      // Back to the stored choice as last known. The profile re-read the
+      // save started then sets what is stored.
+      this.staffTag = { ...this.staffTag, show: this.staffTagStored };
     }
   }
 
@@ -1352,7 +1376,7 @@ export class UsernameInput extends LitElement {
   // Staff only: their staff tag, above their clans. Picking it shows it in
   // place of the clan tag; the clan tag stays stored.
   private renderStaffTagOption() {
-    const role = this.staffTag.role;
+    const role = this.staffRoleHere();
     if (role === null) return null;
     const selected = this.staffTag.show;
     return html`

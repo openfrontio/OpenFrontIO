@@ -386,6 +386,46 @@ describe("home name bar: staff tag", () => {
     expect(el.getClanTag()).toBe("ABC");
   });
 
+  it("an older save confirming doesn't flip the button, and a pick in between still counts", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // off: out
+    await openMenu(el);
+    staffOption(el)!.click(); // on: waits
+    await flush(el);
+    await answer(0, true, el); // the off is confirmed
+    expect(buttonStaff(el)).toBe("lead_mod"); // still the newer pick
+    await openMenu(el);
+    expect(staffOption(el)!.getAttribute("aria-pressed")).toBe("true");
+    clanOption(el, "ABC").click(); // off again: the last pick
+    await flush(el);
+    expect(buttonStaff(el)).toBeNull();
+    await answer(1, true, el); // the on goes out and is confirmed
+    expect(buttonStaff(el)).toBeNull();
+    expect(puts.map((p) => p.show)).toEqual([false, true, false]);
+    await answer(2, true, el);
+    expect(buttonStaff(el)).toBeNull();
+    expect(el.getClanTag()).toBe("ABC");
+  });
+
+  it("when every save of a run fails, the button goes back to the stored choice", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // off
+    await openMenu(el);
+    staffOption(el)!.click(); // on
+    await openMenu(el);
+    clanOption(el, "ABC").click(); // off: replaces the waiting on
+    await flush(el);
+    await answer(0, false, el);
+    expect(buttonStaff(el)).toBeNull(); // the newest pick, still out
+    await answer(1, false, el);
+    expect(buttonStaff(el)).toBe("lead_mod"); // stored: on
+  });
+
   it("a save that fails while a newer one waits doesn't set the button back", async () => {
     const el = await mount();
     broadcast(staff(true));
@@ -450,6 +490,15 @@ describe("home name bar: staff tag", () => {
     broadcast(staff(true));
     await flush(el);
     expect(buttonStaff(el)).toBeNull();
+    expect(button(el).textContent).toContain("ABC");
+    // The menu is as for non-staff: no staff tag, the clan checked, and a
+    // clan pick leaves the hidden staff tag setting alone.
+    await openMenu(el);
+    expect(staffOption(el)).toBeNull();
+    expect(clanOption(el, "ABC").querySelector("svg")).not.toBeNull();
+    clanOption(el, "NRD").click();
+    await flush(el);
+    expect(setStaffTagVisibility).not.toHaveBeenCalled();
   });
 });
 
