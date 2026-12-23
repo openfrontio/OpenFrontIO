@@ -1538,6 +1538,7 @@ export class ClientGameRunner {
     };
 
     let hasGoneToPlayer = false;
+    let hasSoughtRandomSpawn = false;
     const onmessage = (message: ServerMessage) => {
       this.lastMessageTime = Date.now();
       if (message.type === "start") {
@@ -1546,7 +1547,9 @@ export class ClientGameRunner {
         this.health.recordTurn(performance.now());
         this.updateHealth();
 
-        if (this.gameView.config().isRandomSpawn()) {
+        // A reconnect sends start again; the camera moves to the spawn once.
+        if (this.gameView.config().isRandomSpawn() && !hasSoughtRandomSpawn) {
+          hasSoughtRandomSpawn = true;
           const goToPlayer = () => {
             const myPlayer = this.gameView.myPlayer();
 
@@ -1575,8 +1578,6 @@ export class ClientGameRunner {
             this.eventBus.emit(new GoToPlayerEvent(myPlayer, 10));
           };
 
-          // A reconnect sends start again; one poll is enough.
-          clearTimeout(goToPlayerTimeout);
           goToPlayer();
         }
 
