@@ -963,8 +963,14 @@ async function portalGuestRefresh(): Promise<void> {
     const json = await response.json();
     const { jwt, expiresIn } = json;
     // Absent from an API that predates portal guests: nothing to keep, and
-    // the next load starts a new guest, as it always has.
-    if (typeof json.guestToken === "string") {
+    // the next load starts a new guest, as it always has. Not kept either if
+    // a portal sign-in in another tab consumed the token meanwhile (it
+    // doesn't wait for this lock): writing it back would resume, and record
+    // again, a guest that sign-in already left behind.
+    if (
+      typeof json.guestToken === "string" &&
+      readPortalGuestToken() === guestToken
+    ) {
       storePortalGuestToken(json.guestToken, decodeJwt(jwt).sub);
     }
     __expiresAt = Date.now() + expiresIn * 1000;

@@ -240,6 +240,35 @@ describe("portal guest refresh", () => {
     expect(tracking.trackGuestSignedIn).toHaveBeenCalledOnce();
   });
 
+  it("a guest refresh doesn't write back a token a sign-in consumed", async () => {
+    localStorage.setItem(KEY, "first");
+    localStorage.setItem(SUB_KEY, uuidToBase64url(GUEST));
+    localStorage.setItem(PUBLIC_ID_CACHE_PREFIX + GUEST, "GuestPub1");
+    let release!: (r: ReturnType<typeof reply>) => void;
+    fetchMock.mockReturnValueOnce(new Promise((r) => (release = r)));
+    const refresh = userAuth();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+    // Another tab signs in meanwhile and consumes the guest's keys.
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(SUB_KEY);
+    release(
+      reply({
+        status: 200,
+        body: { jwt: jwtFor(GUEST), expiresIn: 900, guestToken: "second" },
+      }),
+    );
+    expect(await refresh).not.toBe(false);
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(localStorage.getItem(SUB_KEY)).toBeNull();
+
+    // So this tab's own sign-in doesn't record the guest a second time.
+    portal.getUserToken.mockResolvedValue("portal-token");
+    answer({ status: 200, body: { jwt: jwtFor(ACCOUNT), expiresIn: 900 } });
+    expect(await reauthAfterPortalChange()).not.toBe(false);
+    expect(tracking.trackGuestSignedIn).not.toHaveBeenCalled();
+  });
+
   it("a sign-in retried after a 503 records the guest once", async () => {
     localStorage.setItem(PUBLIC_ID_CACHE_PREFIX + GUEST, "GuestPub1");
     answer({
