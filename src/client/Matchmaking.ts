@@ -5,7 +5,7 @@ import {
   isTerminalClose,
 } from "@openfront/shared/CloseCodes";
 import { isCommitLike } from "@openfront/shared/ServerList";
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
 import { responseHasLinkedIdentity } from "./AccountIdentity";
@@ -145,20 +145,30 @@ export class MatchmakingModal extends BaseModal {
       `;
     }
     if (this.limitReached) {
+      // Portals have no checkout, so no subscription offer there.
+      const onGamePortal = gamePortal.isOnGamePortal();
       return html`
         <div class="flex flex-col items-center gap-4 text-center">
           <p class="text-white font-bold">
             ${translateText("matchmaking_modal.limit_reached")}
           </p>
           <p class="text-sm text-white/60">
-            ${translateText("matchmaking_modal.limit_reached_info")}
+            ${translateText(
+              onGamePortal
+                ? "matchmaking_modal.limit_reached_info_portal"
+                : "matchmaking_modal.limit_reached_info",
+            )}
           </p>
-          <button
-            @click=${this.openSubscriptions}
-            class="px-6 py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold uppercase tracking-wider rounded-xl transition-colors"
-          >
-            ${translateText("matchmaking_modal.limit_upsell")}
-          </button>
+          ${
+            onGamePortal
+              ? nothing
+              : html`<button
+                  @click=${this.openSubscriptions}
+                  class="px-6 py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold uppercase tracking-wider rounded-xl transition-colors"
+                >
+                  ${translateText("matchmaking_modal.limit_upsell")}
+                </button>`
+          }
         </div>
       `;
     }

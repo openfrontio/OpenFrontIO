@@ -262,6 +262,8 @@ describe("<inventory-card-tab> owner layout and picker", () => {
     expect(grid.lastElementChild!.hasAttribute("data-card-store-tile")).toBe(
       true,
     );
+    // Game portals have no checkout (styles.css hides it there).
+    expect(grid.lastElementChild!.classList).toContain("no-game-portal");
     // A grid, never a sideways scroller.
     expect(grid.className).toContain("grid");
     expect(grid.className).not.toContain("overflow-x");
@@ -843,6 +845,7 @@ describe("<inventory-card-tab> without the card", () => {
     );
     const link = q("[data-card-see-store]")!;
     expect(link.textContent).toContain("inventory_card.see_backgrounds");
+    expect(link.classList).toContain("no-game-portal");
     await click(link);
     expect(seen).toEqual([{}]);
   });
@@ -1031,6 +1034,7 @@ describe("<inventory-card-tab> without the card", () => {
     tab.addEventListener("open-store", (e) =>
       seen.push((e as CustomEvent).detail),
     );
+    expect(q("[data-card-see-store]")!.classList).toContain("no-game-portal");
     await click(q("[data-card-see-store]"));
     expect(seen).toEqual([{ item: "playerCard:standard" }]);
   });
