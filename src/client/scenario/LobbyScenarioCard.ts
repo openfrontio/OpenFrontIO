@@ -1,5 +1,6 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { whileConnected } from "../Lifecycle";
 import { translateText } from "../Utils";
 import {
   loadLobbyMap,
@@ -7,7 +8,7 @@ import {
   lobbyScenarioErrorKey,
   type LobbyScenarioRef,
 } from "./LobbyScenario";
-import { scenarioThumbnailUrl } from "./ScenarioName";
+import { SCENARIO_NAME_STALE_MS, scenarioThumbnailUrl } from "./ScenarioName";
 import { playableNations } from "./ScenarioPicker";
 import { getPublishedScenario } from "./ScenariosApi";
 import "./MakeYourOwnCta";
@@ -46,6 +47,20 @@ export class LobbyScenarioCard extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    // Asked for again as the shared names are (ScenarioName), so a scenario
+    // taken down while its lobby is open stops being named and credited.
+    whileConnected(this, () => {
+      const timer = setInterval(() => {
+        const scenario = this.scenario;
+        if (scenario !== null && this.shown !== null)
+          this.loadDetail(scenario.id, this.shown, true);
+      }, SCENARIO_NAME_STALE_MS);
+      return () => clearInterval(timer);
+    });
+  }
+
   willUpdate(changed: PropertyValues<this>) {
     if (!changed.has("scenario") && !changed.has("map")) return;
     const scenario = this.scenario;
@@ -59,14 +74,24 @@ export class LobbyScenarioCard extends LitElement {
     this.nameFailed = false;
     this.author = null;
     this.brokenThumb = false;
-    if (scenario === null) return;
+    if (scenario === null || key === null) return;
     void this.load(scenario, false);
-    void getPublishedScenario(scenario.id).then((detail) => {
+    this.loadDetail(scenario.id, key, false);
+  }
+
+  // The name and author. Asked again (`again`), only an answer changes them:
+  // a scenario no longer there loses both, a failed request keeps them.
+  private loadDetail(id: string, key: string, again: boolean) {
+    void getPublishedScenario(id).then((detail) => {
       if (this.shown !== key) return;
-      if (typeof detail === "string") this.nameFailed = true;
-      else {
+      if (typeof detail !== "string") {
         this.name = detail.name;
         this.author = detail.author ?? null;
+        this.nameFailed = false;
+      } else if (!again || detail === "not_found") {
+        this.name = null;
+        this.author = null;
+        this.nameFailed = true;
       }
     });
   }

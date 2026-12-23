@@ -19,7 +19,7 @@ const SCENARIO_NAME_RETRY_MS = 30_000;
 // A name and author this old are asked for again (the cached ones show
 // meanwhile), so a scenario taken down stops being named and credited
 // without a reload.
-const SCENARIO_NAME_STALE_MS = 10 * 60_000;
+export const SCENARIO_NAME_STALE_MS = 10 * 60_000;
 const fetchedAt = new Map<string, number>();
 // Everyone waiting on a fetch in flight, not just the first caller.
 const waiting = new Map<string, Set<() => void>>();

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ getPublishedScenario: vi.fn() }));
 vi.mock(
@@ -107,6 +107,54 @@ describe("<lobby-scenario-card>", () => {
     api.getPublishedScenario.mockResolvedValueOnce("not_found");
     const el = await card();
     expect(el.querySelector("make-your-own-cta")).toBeNull();
+  });
+
+  describe("asked again after a while", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      api.getPublishedScenario.mockResolvedValueOnce({
+        name: "Europe 1939",
+        author: "Mapper.0042",
+      });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const later = async (el: LobbyScenarioCard) => {
+      vi.advanceTimersByTime(10 * 60_000);
+      await flush();
+      await el.updateComplete;
+    };
+
+    it("stops naming and crediting a scenario taken down", async () => {
+      const el = await card();
+      expect(el.querySelector("make-your-own-cta")!.author).toBe("Mapper.0042");
+      api.getPublishedScenario.mockResolvedValueOnce("not_found");
+      await later(el);
+      expect(api.getPublishedScenario).toHaveBeenCalledTimes(2);
+      expect(el.querySelector("make-your-own-cta")).toBeNull();
+      expect(el.querySelector("[data-scenario-name]")).toBeNull();
+    });
+
+    it("drops an author the API no longer names", async () => {
+      const el = await card();
+      api.getPublishedScenario.mockResolvedValueOnce({ name: "Europe 1939" });
+      await later(el);
+      expect(el.querySelector("make-your-own-cta")!.author).toBeNull();
+    });
+
+    it("keeps them when asking again fails", async () => {
+      const el = await card();
+      api.getPublishedScenario.mockResolvedValueOnce("request_failed");
+      await later(el);
+      expect(el.querySelector("make-your-own-cta")!.author).toBe("Mapper.0042");
+    });
+
+    it("stops asking once it is off the page", async () => {
+      const el = await card();
+      el.remove();
+      await later(el);
+      expect(api.getPublishedScenario).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("says why the scenario can't be played, and retries", async () => {
