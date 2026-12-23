@@ -35,7 +35,7 @@ export interface DeluxeAlphaFeature {
 
 export const SCENARIO_EDITOR_FEATURE: DeluxeAlphaFeature = {
   // A stand-in until a cropped screenshot of the editor replaces it.
-  previewSrc: "images/DeluxeEditorPreview.svg",
+  previewSrc: "images/DeluxeEditorPreview.webp",
   bodyKey: "deluxe_offer.editor_body",
   compactBodyKey: "deluxe_offer.editor_body_compact",
 };
