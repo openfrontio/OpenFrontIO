@@ -297,6 +297,23 @@ describe("<make-your-own-cta>", () => {
     expect(events()).toContain("editor_cta_click");
   });
 
+  it("closes its question when the lobby closes", async () => {
+    const el = await mountWithAccess(true);
+    const show = vi.fn();
+    (window as unknown as { showPage: unknown }).showPage = show;
+    let answer: (leave: boolean) => void = () => {};
+    confirm.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    el.querySelector<HTMLButtonElement>("[data-cta-trigger]")!.click();
+    const signal = confirm.mock.calls[0][2] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    el.remove();
+    expect(signal.aborted).toBe(true);
+    answer(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(show).not.toHaveBeenCalled();
+  });
+
   it("asks once, however often it is clicked while asking", async () => {
     const el = await mountWithAccess(true);
     const button = el.querySelector<HTMLButtonElement>("[data-cta-trigger]")!;

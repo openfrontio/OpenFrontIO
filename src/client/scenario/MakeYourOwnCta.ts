@@ -63,8 +63,9 @@ export class MakeYourOwnCta extends LitElement {
   private impressionKey: string | null = null;
   private watching: { key: string; credit: Element } | null = null;
   private seen: IntersectionObserver | null = null;
-  // The leave-the-lobby prompt is up: another click doesn't stack a second.
-  private confirming = false;
+  // The leave-the-lobby prompt while it's up: another click doesn't stack a
+  // second, and it closes with the lobby.
+  private confirming: AbortController | null = null;
 
   createRenderRoot() {
     return this;
@@ -80,8 +81,10 @@ export class MakeYourOwnCta extends LitElement {
       }
       // Back on the page: watched for again (updated).
       this.requestUpdate();
-      return all(on(document, "userMeResponse", this.onUserMe), () =>
-        this.stopSeen(),
+      return all(
+        on(document, "userMeResponse", this.onUserMe),
+        () => this.stopSeen(),
+        () => this.confirming?.abort(),
       );
     });
   }
@@ -170,15 +173,18 @@ export class MakeYourOwnCta extends LitElement {
       return;
     }
     // Opening another page closes the lobby, which leaves it.
-    if (this.confirming) return;
-    this.confirming = true;
+    if (this.confirming !== null) return;
+    const asking = new AbortController();
+    this.confirming = asking;
     let leave: boolean;
     try {
       leave = await showInGameConfirm(
         translateText("make_your_own.leave_confirm"),
+        undefined,
+        asking.signal,
       );
     } finally {
-      this.confirming = false;
+      this.confirming = null;
     }
     // The lobby may have closed while the dialog was up.
     if (!leave || !this.isConnected) return;
