@@ -3,7 +3,12 @@ import type {
   StorePlacement,
 } from "@openfront/shared/ApiSchemas";
 import { getApiBase } from "./ApiBase";
-import { currentSessionSub, peekAuthHeader, sessionSubOf } from "./Auth";
+import {
+  currentSessionSub,
+  knownSignedOut,
+  peekAuthHeader,
+  sessionSubOf,
+} from "./Auth";
 import type { DeluxePlacement } from "./components/deluxe/DeluxeOffer";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
@@ -35,8 +40,9 @@ import { generateCryptoRandomUUID } from "./Utils";
 // The API takes whose events they are from the token a batch is sent with,
 // read when it is sent. Most events are true whoever sends them, but some
 // describe the account that was signed in when they happened: those go only
-// with that account's token, wait while it is being renewed, and are dropped
-// once that account is gone (signed out, or another account signed in).
+// with that account's token, wait while it is being renewed (or a renewal
+// went unanswered), and are dropped once that account is gone (signed out,
+// or another account signed in).
 
 const FLUSH_MS = 30_000;
 // The API takes at most 50 events a request. Browsers cap all in-flight
@@ -244,7 +250,15 @@ export interface EventTrackerDeps {
   auth?: () => string;
   // The signed-in account's subject, null for none (currentSessionSub).
   account?: () => string | null;
+  // No account, for sure: not a token dropped by a renewal that went
+  // unanswered (knownSignedOut).
+  signedOut?: () => boolean;
 }
+
+// Whose an account's event is when no token says and no answer has settled
+// it yet: decided at the first flush that knows.
+const UNKNOWN = Symbol("unknown account");
+type Subject = string | null | typeof UNKNOWN;
 
 export class EventTracker {
   private readonly send: (
@@ -253,8 +267,9 @@ export class EventTracker {
   ) => Promise<SendResult>;
   private readonly auth: () => string;
   private readonly account: () => string | null;
+  private readonly signedOut: () => boolean;
   // The account an ACCOUNT_EVENTS event was tracked for (null: none).
-  private readonly trackedFor = new WeakMap<QueuedEvent, string | null>();
+  private readonly trackedFor = new WeakMap<QueuedEvent, Subject>();
   // One per page load.
   private readonly sessionId = generateCryptoRandomUUID();
   private queue: QueuedEvent[] = [];
@@ -269,6 +284,7 @@ export class EventTracker {
     this.send = deps.send ?? sendEvents;
     this.auth = deps.auth ?? (() => peekAuthHeader());
     this.account = deps.account ?? (() => currentSessionSub());
+    this.signedOut = deps.signedOut ?? (() => knownSignedOut());
     this.interval = setInterval(() => this.flush(), FLUSH_MS);
     this.stopListening = all(
       on(window, "pagehide", this.onPageHide),
@@ -302,16 +318,22 @@ export class EventTracker {
       event_id: generateCryptoRandomUUID(),
       client_ts: Date.now(),
     };
-    if (ACCOUNT_EVENTS.has(event.event)) {
-      let account: string | null = null;
-      try {
-        account = this.account();
-      } catch {
-        // Unknown: tracked as no one's.
-      }
-      this.trackedFor.set(queued, account);
-    }
+    if (ACCOUNT_EVENTS.has(event.event))
+      this.trackedFor.set(queued, this.subject());
     this.queue.push(queued);
+  }
+
+  // Who is signed in: an account, no one, or not known yet (a renewal that
+  // went unanswered dropped the token without signing anyone out).
+  private subject(): Subject {
+    try {
+      const account = this.account();
+      if (account !== null) return account;
+      return this.signedOut() ? null : UNKNOWN;
+    } catch {
+      // Analytics never surfaces an error.
+      return UNKNOWN;
+    }
   }
 
   flush(): void {
@@ -321,24 +343,30 @@ export class EventTracker {
     this.queue = [];
     // Analytics never surfaces an error: no token readable is none.
     let auth = "";
-    let session: string | null = null;
     try {
       auth = this.auth();
-      session = this.account();
     } catch {
-      // Sent as no one; an account's events are dropped below.
+      // Sent as no one.
     }
+    const session = this.subject();
     const sender = auth.startsWith("Bearer ")
       ? sessionSubOf(auth.slice("Bearer ".length))
       : null;
     // An account's event goes with its token. Its account still signed in
-    // but without a usable token (one about to expire, not renewed yet): it
-    // waits for the next flush, where it is checked again.
+    // but without a usable token (one about to expire, or a renewal that went
+    // unanswered): it waits for the next flush, where it is checked again.
     const fate = (e: QueuedEvent): "send" | "wait" | "drop" => {
       if (!this.trackedFor.has(e)) return "send";
-      const account = this.trackedFor.get(e);
+      let account = this.trackedFor.get(e) as Subject;
+      if (account === UNKNOWN) {
+        // Tracked while that wasn't known: whoever is, once it is.
+        if (session === UNKNOWN) return "wait";
+        account = session;
+        this.trackedFor.set(e, account);
+      }
       if (account === sender) return "send";
-      return account !== null && account === session ? "wait" : "drop";
+      if (account === null) return "drop";
+      return session === UNKNOWN || session === account ? "wait" : "drop";
     };
     const events: QueuedEvent[] = [];
     for (const e of retrying) {

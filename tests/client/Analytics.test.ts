@@ -197,10 +197,11 @@ describe("EventTracker, events about the account", () => {
   let send: ReturnType<
     typeof vi.fn<(b: EventsBody, auth: string) => Promise<SendResult>>
   >;
-  // What the page holds: the signed-in account, and the token a flush would
-  // send ("" while it is about to expire).
+  // What the page holds: the signed-in account, the token a flush would send
+  // ("" while it is about to expire), and whether no one is, for sure.
   let account: string | null;
   let auth: string;
+  let signedOut: boolean;
   let tracker: EventTracker;
   const cta: AnalyticsEvent = {
     event: "editor_cta_click",
@@ -215,6 +216,13 @@ describe("EventTracker, events about the account", () => {
   const signIn = (sub: string | null) => {
     account = sub;
     auth = sub === null ? "" : `Bearer ${token(sub)}`;
+    signedOut = sub === null;
+  };
+  // A renewal that went unanswered: the token is gone, the session isn't.
+  const dropToken = () => {
+    account = null;
+    auth = "";
+    signedOut = false;
   };
   // Only its subject is read here.
   const token = (sub: string) =>
@@ -232,6 +240,7 @@ describe("EventTracker, events about the account", () => {
       send,
       auth: () => auth,
       account: () => account,
+      signedOut: () => signedOut,
     });
   });
   afterEach(() => {
@@ -272,6 +281,32 @@ describe("EventTracker, events about the account", () => {
     signIn(A);
     tracker.flush();
     expect(sent()).toEqual([[auth, ["editor_cta_click"]]]);
+  });
+
+  it("holds them while a renewal goes unanswered", () => {
+    tracker.track(cta);
+    dropToken();
+    tracker.flush();
+    expect(send).not.toHaveBeenCalled();
+    signIn(A);
+    tracker.flush();
+    expect(sent()).toEqual([[auth, ["editor_cta_click"]]]);
+  });
+
+  it("gives one tracked while nobody knew to whoever it turns out is", () => {
+    dropToken();
+    tracker.track(cta);
+    tracker.flush();
+    expect(send).not.toHaveBeenCalled();
+    signIn(A);
+    tracker.flush();
+    expect(sent()).toEqual([[auth, ["editor_cta_click"]]]);
+
+    dropToken();
+    tracker.track(cta);
+    signIn(null);
+    tracker.flush();
+    expect(sent()[1]).toEqual([null, ["editor_cta_click"]]);
   });
 
   it("checks a retried one again", async () => {
