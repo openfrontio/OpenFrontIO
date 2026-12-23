@@ -89,6 +89,7 @@ vi.mock("../../src/client/Utils", () => ({
   translateText: vi.fn((key: string) => key),
 }));
 
+import { gamePortal } from "../../src/client/GamePortal";
 import {
   MatchmakingModal,
   type MatchmakingMode,
@@ -412,6 +413,38 @@ describe("MatchmakingModal clan-aware joins", () => {
     expect(sockets).toHaveLength(1);
     window.removeEventListener("show-message", showMessage);
   });
+
+  it.each([
+    [false, "matchmaking_modal.limit_reached_info", true],
+    [true, "matchmaking_modal.limit_reached_info_portal", false],
+  ])(
+    "out of ranked matches (portal: %s) says %s, subscribe offered: %s",
+    async (onPortal, info, offered) => {
+      apiMocks.getUserMe.mockResolvedValue(userMe());
+      const { modal, socket } = await openAndJoin("1v1");
+      // After the join: a portal join also asks the portal for its account.
+      const portal = vi
+        .spyOn(gamePortal, "isOnGamePortal")
+        .mockReturnValue(onPortal);
+      try {
+        document.body.append(modal);
+        socket.serverClose(
+          CloseCode.RankedLimitReached,
+          CloseReason.RankedLimitReached,
+        );
+        await vi.runAllTimersAsync();
+        await modal.updateComplete;
+
+        expect(modal.textContent).toContain(info);
+        expect(
+          modal.textContent?.includes("matchmaking_modal.limit_upsell"),
+        ).toBe(offered);
+      } finally {
+        portal.mockRestore();
+        modal.remove();
+      }
+    },
+  );
 
   // The deployed matchmaking service still closes with 1008/1011 and a bare
   // reason. Until it ships the 41xx codes, those must land on the same

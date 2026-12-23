@@ -688,7 +688,7 @@ export class InventoryCardTab extends LitElement {
     return html`<button
       type="button"
       data-card-store-tile
-      class="flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-white/20 p-4 text-center text-sm font-bold text-sky-300 hover:border-white/40 hover:bg-white/5"
+      class="no-game-portal flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-white/20 p-4 text-center text-sm font-bold text-sky-300 hover:border-white/40 hover:bg-white/5"
       @click=${() => this.openStore()}
     >
       <span>${translateText(`inventory_card.store_tile_${slot.kind}`)}</span>
@@ -915,7 +915,7 @@ export class InventoryCardTab extends LitElement {
           ? html`<button
               type="button"
               data-card-see-store
-              class="min-h-11 rounded-lg bg-sky-500 px-5 text-sm font-bold text-white hover:bg-sky-400"
+              class="no-game-portal min-h-11 rounded-lg bg-sky-500 px-5 text-sm font-bold text-white hover:bg-sky-400"
               @click=${() => this.openStore()}
             >
               ${translateText("inventory_card.see_backgrounds")}
@@ -927,7 +927,7 @@ export class InventoryCardTab extends LitElement {
               <button
                 type="button"
                 data-card-see-store
-                class="min-h-11 text-sm font-bold text-sky-300 hover:underline"
+                class="no-game-portal min-h-11 text-sm font-bold text-sky-300 hover:underline"
                 @click=${() => this.openStore(`playerCard:${card.name}`)}
               >
                 ${translateText("inventory_card.see_in_store")}
