@@ -1,4 +1,8 @@
-import { LOBBY_QUEUE_CUTOFF_MS } from "@openfront/shared/WireSchemas";
+import {
+  type AnalyticsPlatform,
+  CLIENT_PLATFORM_PARAM,
+  LOBBY_QUEUE_CUTOFF_MS,
+} from "@openfront/shared/WireSchemas";
 import { ServerEnv } from "./ServerEnv";
 
 export type LobbyQueuePaymentResult =
@@ -18,8 +22,9 @@ export type LobbyQueuePaymentResult =
 export function payForLobbyQueue(
   token: string,
   gameID: string,
+  platform?: AnalyticsPlatform,
 ): Promise<LobbyQueuePaymentResult> {
-  return payLobbyFee("lobby_queue", token, gameID);
+  return payLobbyFee("lobby_queue", token, gameID, platform);
 }
 
 /**
@@ -31,18 +36,24 @@ export function payForLobbyQueue(
 export function payForMapBoost(
   token: string,
   gameID: string,
+  platform?: AnalyticsPlatform,
 ): Promise<LobbyQueuePaymentResult> {
-  return payLobbyFee("map_boost", token, gameID);
+  return payLobbyFee("map_boost", token, gameID, platform);
 }
 
 async function payLobbyFee(
   endpoint: "lobby_queue" | "map_boost",
   token: string,
   gameID: string,
+  platform: AnalyticsPlatform | undefined,
 ): Promise<LobbyQueuePaymentResult> {
+  // The platform the player clicked from, passed on for the API's ledger row
+  // (analytics only).
+  const query =
+    platform === undefined ? "" : `?${CLIENT_PLATFORM_PARAM}=${platform}`;
   try {
     const response = await fetch(
-      `${ServerEnv.jwtIssuer()}/users/@me/${endpoint}`,
+      `${ServerEnv.jwtIssuer()}/users/@me/${endpoint}${query}`,
       {
         method: "POST",
         signal: AbortSignal.timeout(5000),

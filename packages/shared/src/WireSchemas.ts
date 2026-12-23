@@ -808,6 +808,23 @@ export const ClientPlatformSchema = z.enum([
 
 export type ClientPlatform = z.infer<typeof ClientPlatformSchema>;
 
+// Where the player is playing, for player analytics: the client's
+// analyticsPlatform(), which tells the Android and iOS apps apart from the web
+// (ClientPlatform does not). Unverified, so analytics only. The client sends
+// it as the CLIENT_PLATFORM_PARAM query parameter on its money calls and on
+// the game socket; the game records it per player.
+export const AnalyticsPlatformSchema = z.enum([
+  "web",
+  "steam",
+  "crazygames",
+  "android",
+  "ios",
+]);
+
+export type AnalyticsPlatform = z.infer<typeof AnalyticsPlatformSchema>;
+
+export const CLIENT_PLATFORM_PARAM = "client_platform";
+
 // Phone-or-tablet versus everything else, as the client reports it from its
 // OS (see clientDevice). Unverified; metric dimension only.
 export const ClientDeviceSchema = z.enum(["desktop", "mobile"]);
@@ -887,6 +904,10 @@ export const PlayerRecordSchema = WirePlayerSchema.extend({
   // a player the game kicked from the teams (clan overflow), and on records
   // from before it existed.
   team: z.string().optional(),
+  // Analytics: the platform the player joined from (the AnalyticsPlatform
+  // their game socket declared). Absent when it declared none, and on records
+  // from before it existed.
+  platform: AnalyticsPlatformSchema.optional(),
 });
 
 export type PlayerRecord = z.infer<typeof PlayerRecordSchema>;

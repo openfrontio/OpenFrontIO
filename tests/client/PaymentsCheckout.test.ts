@@ -108,7 +108,9 @@ describe("createPaymentsCheckout request shape", () => {
     });
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://api.openfront.io/payments/checkout");
+    expect(url).toBe(
+      "https://api.openfront.io/payments/checkout?client_platform=web",
+    );
     expect(init.method).toBe("POST");
     expect((init.headers as Record<string, string>).Authorization).toBe(
       "Bearer test",

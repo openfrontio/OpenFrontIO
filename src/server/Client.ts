@@ -7,6 +7,7 @@ import {
 } from "@openfront/shared/LevelBadgeWire";
 import type { PlayerCard } from "@openfront/shared/PlayerCardSchemas";
 import {
+  AnalyticsPlatform,
   ClientDevice,
   ClientPlatform,
   PlayerCosmetics,
@@ -81,6 +82,11 @@ export class Client {
     public readonly anonymized: boolean = false,
     public readonly hideClanTagInTeams: boolean = false,
     public readonly hideCard: boolean = false,
+    // The client_platform from the game socket URL, copied into the game
+    // record for analytics. Client-declared: never used for anything else.
+    public readonly analyticsPlatform:
+      | AnalyticsPlatform
+      | undefined = undefined,
   ) {
     this.wireLevelBadge = packLevelBadge(levelBadge);
     this.spectatorReason = spectator ? "voluntary" : null;

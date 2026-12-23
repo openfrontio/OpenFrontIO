@@ -2909,6 +2909,7 @@ export class GameServer {
     const playerRecords: PlayerRecord[] = this.gameStartInfo.players.map(
       (player) => {
         const stats = winner?.allPlayersStats[player.clientID];
+        const platform = this.clients.get(player.clientID)?.analyticsPlatform;
         if (stats === undefined) {
           this.log.debug(
             `Unable to find stats for clientID ${player.clientID}`,
@@ -2919,6 +2920,8 @@ export class GameServer {
           username: player.username,
           clanTag: player.clanTag,
           persistentID: this.clients.get(player.clientID)?.persistentID ?? "",
+          // Absent for an older client, so its record is unchanged.
+          ...(platform !== undefined && { platform }),
           stats,
           cosmetics: player.cosmetics,
           // Simulation inputs: teamIndex pins teams (both matchmade and
