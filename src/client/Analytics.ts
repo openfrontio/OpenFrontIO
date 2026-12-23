@@ -40,9 +40,9 @@ import { generateCryptoRandomUUID } from "./Utils";
 // The API takes whose events they are from the token a batch is sent with,
 // read when it is sent. Most events are true whoever sends them, but some
 // describe the account that was signed in when they happened: those go only
-// with that account's token, wait while it is being renewed (or a renewal
-// went unanswered), and are dropped once that account is gone (signed out,
-// or another account signed in).
+// with that account's token, wait a while for it while it is being renewed
+// (or a renewal went unanswered), and are dropped once that account is gone
+// (signed out, or another account signed in) or the wait is over.
 
 const FLUSH_MS = 30_000;
 // The API takes at most 50 events a request. Browsers cap all in-flight
@@ -56,6 +56,8 @@ const ACCOUNT_EVENTS: ReadonlySet<AnalyticsEvent["event"]> = new Set([
   "editor_cta_impression",
   "editor_cta_click",
 ]);
+// How many flushes an account's event waits for its token (~5 min).
+const MAX_WAITS = 10;
 // The API's pattern for client_version.
 const CLIENT_VERSION_RE = /^[A-Za-z0-9._+-]{1,32}$/;
 
@@ -255,11 +257,6 @@ export interface EventTrackerDeps {
   signedOut?: () => boolean;
 }
 
-// Whose an account's event is when no token says and no answer has settled
-// it yet: decided at the first flush that knows.
-const UNKNOWN = Symbol("unknown account");
-type Subject = string | null | typeof UNKNOWN;
-
 export class EventTracker {
   private readonly send: (
     body: EventsBody,
@@ -268,8 +265,15 @@ export class EventTracker {
   private readonly auth: () => string;
   private readonly account: () => string | null;
   private readonly signedOut: () => boolean;
-  // The account an ACCOUNT_EVENTS event was tracked for (null: none).
-  private readonly trackedFor = new WeakMap<QueuedEvent, Subject>();
+  // The account an ACCOUNT_EVENTS event was tracked for (null: none), and
+  // the flushes it has waited for that account's token.
+  private readonly trackedFor = new WeakMap<
+    QueuedEvent,
+    { account: string | null; waits: number }
+  >();
+  // The account last seen signed in, while no one is known to have signed
+  // out since: whose a token dropped by an unanswered renewal was.
+  private lastAccount: string | null = null;
   // One per page load.
   private readonly sessionId = generateCryptoRandomUUID();
   private queue: QueuedEvent[] = [];
@@ -319,21 +323,21 @@ export class EventTracker {
       client_ts: Date.now(),
     };
     if (ACCOUNT_EVENTS.has(event.event))
-      this.trackedFor.set(queued, this.subject());
+      this.trackedFor.set(queued, { account: this.subject(), waits: 0 });
     this.queue.push(queued);
   }
 
-  // Who is signed in: an account, no one, or not known yet (a renewal that
-  // went unanswered dropped the token without signing anyone out).
-  private subject(): Subject {
+  // Who is signed in. With no token and no sign-out settled (a renewal that
+  // went unanswered drops the token, not the session), the account last seen.
+  private subject(): string | null {
     try {
       const account = this.account();
-      if (account !== null) return account;
-      return this.signedOut() ? null : UNKNOWN;
+      if (account !== null) this.lastAccount = account;
+      else if (this.signedOut()) this.lastAccount = null;
     } catch {
-      // Analytics never surfaces an error.
-      return UNKNOWN;
+      // Analytics never surfaces an error: as last seen.
     }
+    return this.lastAccount;
   }
 
   flush(): void {
@@ -354,19 +358,15 @@ export class EventTracker {
       : null;
     // An account's event goes with its token. Its account still signed in
     // but without a usable token (one about to expire, or a renewal that went
-    // unanswered): it waits for the next flush, where it is checked again.
+    // unanswered): it waits for a later flush, where it is checked again.
     const fate = (e: QueuedEvent): "send" | "wait" | "drop" => {
-      if (!this.trackedFor.has(e)) return "send";
-      let account = this.trackedFor.get(e) as Subject;
-      if (account === UNKNOWN) {
-        // Tracked while that wasn't known: whoever is, once it is.
-        if (session === UNKNOWN) return "wait";
-        account = session;
-        this.trackedFor.set(e, account);
+      const tracked = this.trackedFor.get(e);
+      if (tracked === undefined || tracked.account === sender) return "send";
+      if (tracked.account === null || tracked.account !== session) {
+        return "drop";
       }
-      if (account === sender) return "send";
-      if (account === null) return "drop";
-      return session === UNKNOWN || session === account ? "wait" : "drop";
+      tracked.waits++;
+      return tracked.waits <= MAX_WAITS ? "wait" : "drop";
     };
     const events: QueuedEvent[] = [];
     for (const e of retrying) {

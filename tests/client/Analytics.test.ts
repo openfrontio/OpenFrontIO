@@ -293,20 +293,51 @@ describe("EventTracker, events about the account", () => {
     expect(sent()).toEqual([[auth, ["editor_cta_click"]]]);
   });
 
-  it("gives one tracked while nobody knew to whoever it turns out is", () => {
+  it("counts one tracked during an unanswered renewal as the account last seen", () => {
+    tracker.track(cta);
+    dropToken();
+    tracker.track(cta);
+    signIn(A);
+    tracker.flush();
+    expect(sent()).toEqual([[auth, ["editor_cta_click", "editor_cta_click"]]]);
+  });
+
+  it("drops it when the renewal comes back as another account", () => {
+    tracker.track(cta);
     dropToken();
     tracker.track(cta);
     tracker.flush();
+    signIn(B);
+    tracker.flush();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("sends one tracked with no account ever seen with no token", () => {
+    signIn(null);
+    tracker.track(click("flag:a"));
+    dropToken();
+    tracker.track(cta);
+    tracker.flush();
+    expect(sent()).toEqual([[null, ["item_click", "editor_cta_click"]]]);
+  });
+
+  it("stops waiting for a token that never comes back", () => {
+    tracker.track(cta);
+    dropToken();
+    for (let i = 0; i < 10; i++) tracker.flush();
+    tracker.flush();
+    signIn(A);
+    tracker.flush();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("still sends one that waited less than that", () => {
+    tracker.track(cta);
+    dropToken();
+    for (let i = 0; i < 10; i++) tracker.flush();
     signIn(A);
     tracker.flush();
     expect(sent()).toEqual([[auth, ["editor_cta_click"]]]);
-
-    dropToken();
-    tracker.track(cta);
-    signIn(null);
-    tracker.flush();
-    expect(sent()[1]).toEqual([null, ["editor_cta_click"]]);
   });
 
   it("checks a retried one again", async () => {
