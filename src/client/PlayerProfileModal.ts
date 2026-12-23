@@ -8,7 +8,7 @@ import {
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import type { PlayerCardRefs } from "@openfront/shared/PlayerCardSchemas";
 import type { StaffRole } from "@openfront/shared/StaffTag";
-import { html, nothing } from "lit";
+import { html, nothing, type PropertyValues } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
 import { fetchPublicPlayerProfile } from "./Api";
@@ -41,6 +41,7 @@ import "./GameStatsModal";
 import "./LeaderboardModal";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
+import { trackProgressionView } from "./ProgressionTracking";
 import {
   isOwnAccount,
   PROVISIONAL_PROGRESS_CHANGED,
@@ -97,6 +98,12 @@ export class PlayerProfileModal extends BaseModal {
   // last left on) before this player's progress arrived. The tab only exists
   // for a player with progress, so it's selected once that lands.
   private wantsProgressionTab = false;
+  // The Progression tab's progression_view went out: once each time the tab
+  // shows (an opening, or the tab picked again), when the progress is in.
+  private progressionViewSent = false;
+  // This opening's link named the Progression tab: its first view is the
+  // link's.
+  private progressionFromLink = false;
   // Counts fresh openings, to key the profile card's once-per-open flourish.
   private openCount = 0;
 
@@ -141,6 +148,32 @@ export class PlayerProfileModal extends BaseModal {
       if (progress === null || this.publicId !== publicId) return;
       this.progress = progress;
     });
+  }
+
+  protected onTabEnter(key: string): void {
+    if (key === "progression") this.progressionViewSent = false;
+  }
+
+  protected updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    this.trackProgressionTab();
+  }
+
+  // Sends the Progression tab's view once the progress shows. Another
+  // player's level and prestige, but never who they are.
+  private trackProgressionTab(): void {
+    if (this.progressionViewSent || this.activeTab !== "progression") return;
+    if (!this.isOpen()) return;
+    const view = this.progressView();
+    if (view === null) return;
+    this.progressionViewSent = true;
+    trackProgressionView({
+      source: this.progressionFromLink ? "link" : "profile",
+      own: isOwnAccount(this.publicId),
+      level: view.progress.level,
+      prestige: view.progress.prestige,
+    });
+    this.progressionFromLink = false;
   }
 
   private progressView() {
@@ -566,6 +599,8 @@ export class PlayerProfileModal extends BaseModal {
       typeof args?.tab === "string"
         ? args.tab === "progression"
         : this.activeTab === "progression";
+    this.progressionViewSent = false;
+    this.progressionFromLink = args?.tab === "progression";
     if (this.wantsProgressionTab || this.activeTab === "progression") {
       this.activeTab = "stats";
     }
@@ -630,6 +665,9 @@ export class PlayerProfileModal extends BaseModal {
         this.isOpen()
       ) {
         this.setActiveTab("progression");
+      } else {
+        // The link's tab never showed: a later pick of it is the viewer's.
+        this.progressionFromLink = false;
       }
     });
     const profile = await fetchPublicPlayerProfile(publicId);

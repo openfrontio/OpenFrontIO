@@ -70,6 +70,7 @@ import {
 } from "../../src/client/components/card/SavedLooks";
 import { COSMETICS_CHANGED } from "../../src/client/Experiments";
 import { WinModal } from "../../src/client/hud/layers/WinModal";
+import { XpPanelViews } from "../../src/client/ProgressionTracking";
 import { UserSettings } from "../../src/client/UserSettings";
 
 if (!customElements.get("win-modal")) {
@@ -1106,5 +1107,55 @@ describe("WinModal: signed in is the session, not the profile read", () => {
     await modal.applyUserMe({ player: { flares: [] } });
     await first;
     expect(modal.signedIn).toBe(true);
+  });
+});
+
+// The end screen's XP panel analytics (OPE-942): one xp_panel_view per state
+// the panel is seen in, never for the reveal's steps or while hidden.
+describe("WinModal xp_panel_view", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("sends each XP panel state once, and only while the screen is up", async () => {
+    const track = vi.fn();
+    const modal = (await renderModal({
+      xpPanelViews: new XpPanelViews({ track }),
+    })) as unknown as Record<string, unknown> & {
+      updateComplete: Promise<unknown>;
+    };
+    // No game yet: nothing to send.
+    expect(track).not.toHaveBeenCalled();
+
+    modal.game = {
+      myPlayer: () => null,
+      gameID: () => "g1",
+      config: () => ({ gameConfig: () => ({}) }),
+      resumedFromSave: () => false,
+    };
+    const show = async (state: Record<string, unknown>) => {
+      Object.assign(modal, state);
+      await modal.updateComplete;
+    };
+    // The panel's chunk hasn't landed: nothing shows yet. Loaded here, not
+    // up top, so the file's other tests keep an undefined panel.
+    await show({ xpView: { kind: "awaiting_end" } });
+    expect(customElements.get("game-xp-panel")).toBeUndefined();
+    expect(track).not.toHaveBeenCalled();
+    await import("../../src/client/components/GameXpPanel");
+    await vi.waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+
+    await show({ xpView: { kind: "awaiting_end" } });
+    await show({ isVisible: false, xpView: { kind: "calculating" } });
+    expect(track.mock.calls.map((c) => c[0])).toEqual([
+      { event: "xp_panel_view", state: "awaiting_end" },
+    ]);
+    await show({ isVisible: true });
+    await show({ isVisible: true, _title: "You won" });
+
+    expect(track.mock.calls.map((c) => c[0])).toEqual([
+      { event: "xp_panel_view", state: "awaiting_end" },
+      { event: "xp_panel_view", state: "calculating" },
+    ]);
   });
 });
