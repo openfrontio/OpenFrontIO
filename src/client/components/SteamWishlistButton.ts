@@ -49,7 +49,7 @@ export class SteamWishlistButton extends LitElement {
           </span>
         </span>
         <span
-          class="inline-flex shrink-0 items-center gap-1.5 rounded-sm xl:ml-auto bg-[linear-gradient(to_bottom,#8ec72e,#4c7a17)] px-3 py-1.5 text-xs font-bold whitespace-nowrap text-white transition-[filter] group-hover:brightness-110"
+          class="inline-flex shrink-0 items-center gap-1.5 rounded-sm xl:ml-auto bg-linear-to-b from-steam-green to-steam-green-dark px-3 py-1.5 text-xs font-bold whitespace-nowrap text-white transition-[filter] group-hover:brightness-110"
         >
           <svg
             class="h-3.5 w-3.5 shrink-0 pointer-events-none"

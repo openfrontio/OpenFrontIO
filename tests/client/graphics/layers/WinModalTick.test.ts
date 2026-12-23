@@ -23,8 +23,14 @@ vi.mock("../../../../src/client/Utils", () => ({
   TUTORIAL_VIDEO_URL: "https://example.com/tutorial",
 }));
 
+const track = vi.hoisted(() => vi.fn());
+vi.mock("../../../../src/client/Analytics", () => ({
+  analytics: () => ({ track, flush: vi.fn() }),
+}));
+
 vi.mock("../../../../src/client/Api", () => ({
   getUserMe: vi.fn(async () => null),
+  getApiBase: () => "https://api.test",
 }));
 
 vi.mock("../../../../src/client/Cosmetics", async (importOriginal) => ({
@@ -41,6 +47,8 @@ vi.mock("../../../../src/client/GamePortal", () => ({
     gameplayStop: vi.fn(),
     // Read by the win modal's <steam-wishlist> and <profile-share>.
     name: () => null,
+    // Read for the Deluxe promo (MakeYourOwnEnv).
+    isOnGamePortal: () => false,
   },
 }));
 
@@ -517,5 +525,197 @@ describe("WinModal title and stats", () => {
 
     expect(modal!.querySelector("[data-win-promo]")).toBeNull();
     expect(modal!.textContent).not.toContain("steam_wishlist.buy_on_steam");
+  });
+
+  it("gives the end screen of a custom map its credit and the Deluxe offer, whatever the turn", async () => {
+    const broadcast = (detail: unknown) =>
+      document.dispatchEvent(new CustomEvent("userMeResponse", { detail }));
+    broadcast({
+      player: { scenarioEditor: false, flares: [] },
+      steamLicence: true,
+    });
+    // The credit asks for the map's author.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        /\/scenarios\/abc$/.test(String(url))
+          ? new Response(
+              JSON.stringify({ name: "New World", author: "Ann.0007" }),
+            )
+          : new Response("", { status: 404 }),
+      ),
+    );
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private readonly seen: IntersectionObserverCallback) {}
+        observe() {
+          queueMicrotask(() =>
+            this.seen(
+              [
+                {
+                  intersectionRatio: 1,
+                  boundingClientRect: { width: 300, height: 120 },
+                } as IntersectionObserverEntry,
+              ],
+              this as unknown as IntersectionObserver,
+            ),
+          );
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      modal = document.createElement("win-modal") as WinModal;
+      modal.game = makeGame({ winner: ["team", "Red"] });
+      modal.eventBus = new EventBus();
+      Object.assign(modal as unknown as Record<string, unknown>, {
+        // The patterns turn, which a custom map's end screen doesn't take.
+        rand: 0.9,
+        makeYourOwn: { id: "abc", kind: "map" },
+      });
+      document.body.appendChild(modal);
+      modal.tick();
+      await modal.updateComplete;
+
+      const promo = modal.querySelector("[data-win-make-your-own]");
+      expect(promo).not.toBeNull();
+      expect(promo!.querySelector('[data-win-promo="patterns"]')).toBeNull();
+      // Once the map's author is in.
+      await vi.waitFor(() =>
+        expect(promo!.querySelector("[data-cta-made]")).not.toBeNull(),
+      );
+      // One way to the store: the offer's.
+      expect(promo!.querySelector("[data-cta-trigger]")).toBeNull();
+      const offer = promo!.querySelector("deluxe-offer")!;
+      await offer.updateComplete;
+      expect(offer.querySelector("a")!.href).toContain(
+        "utm_campaign=make_your_own_end_screen",
+      );
+      await Promise.resolve();
+      expect(track).toHaveBeenCalledWith({
+        event: "editor_cta_impression",
+        placement: "end_screen",
+        variant: "deluxe_store",
+      });
+    } finally {
+      modal?.remove();
+      broadcast(false);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // A player who has the editor (Deluxe, on the web): the credit's own link,
+  // and the usual promo under it, never an empty slot. Nor the base game's
+  // wishlist widget: they own it.
+  it.each([
+    ["the map's author is in", 200],
+    ["the API no longer has the map", 404],
+  ])(
+    "gives an editor owner the usual promo on a custom map when %s",
+    async (_name, status) => {
+      // Its own map: the names are cached for the page.
+      const id = `editor-${status}`;
+      const broadcast = (detail: unknown) =>
+        document.dispatchEvent(new CustomEvent("userMeResponse", { detail }));
+      broadcast({
+        player: { scenarioEditor: true, flares: [] },
+        steamLicence: true,
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          status === 200 && String(url).endsWith(`/scenarios/${id}`)
+            ? new Response(JSON.stringify({ name: "New World", author: null }))
+            : new Response("", { status: 404 }),
+        ),
+      );
+      try {
+        modal = document.createElement("win-modal") as WinModal;
+        modal.game = makeGame({ winner: ["team", "Red"] });
+        modal.eventBus = new EventBus();
+        Object.assign(modal as unknown as Record<string, unknown>, {
+          // The Steam turn: no wishlist widget for them, the next promo.
+          rand: 0.1,
+          isWin: true,
+          makeYourOwn: { id, kind: "map" },
+        });
+        document.body.appendChild(modal);
+        modal.tick();
+        await modal.updateComplete;
+        await new Promise((r) => setTimeout(r, 0));
+        await modal.updateComplete;
+
+        const promo = modal.querySelector("[data-win-make-your-own]")!;
+        expect(promo.querySelector("deluxe-offer")).toBeNull();
+        expect(modal.querySelector('[data-win-promo="steam"]')).toBeNull();
+        expect(
+          promo.querySelector('[data-win-promo="discord"]'),
+        ).not.toBeNull();
+        if (status === 200) {
+          await vi.waitFor(() =>
+            expect(
+              promo.querySelector<HTMLElement>("[data-cta-trigger]")?.dataset
+                .ctaVariant,
+            ).toBe("web_access"),
+          );
+        } else {
+          expect(promo.querySelector("[data-make-your-own]")).toBeNull();
+        }
+      } finally {
+        modal?.remove();
+        broadcast(false);
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it("sells Deluxe, not the game, in the Steam turn to a player who owns the game", async () => {
+    const broadcast = (detail: unknown) =>
+      document.dispatchEvent(new CustomEvent("userMeResponse", { detail }));
+    broadcast({
+      player: { scenarioEditor: false, flares: [] },
+      steamLicence: true,
+    });
+    // jsdom has no IntersectionObserver: this one sees everything at once.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private readonly seen: IntersectionObserverCallback) {}
+        observe() {
+          queueMicrotask(() =>
+            this.seen(
+              [
+                {
+                  intersectionRatio: 1,
+                  boundingClientRect: { width: 300, height: 120 },
+                } as IntersectionObserverEntry,
+              ],
+              this as unknown as IntersectionObserver,
+            ),
+          );
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      await open(makeGame({ winner: ["team", "Red"] }), 0.1);
+
+      const promo = modal!.querySelector('[data-win-promo="deluxe"]');
+      expect(promo).not.toBeNull();
+      expect(promo!.querySelector("a")!.href).toContain("/app/5037540/");
+      await Promise.resolve();
+      expect(modal!.querySelector('[data-win-promo="steam"]')).toBeNull();
+      expect(track).toHaveBeenCalledWith({
+        event: "editor_cta_impression",
+        placement: "end_promo",
+        variant: "deluxe_store",
+      });
+    } finally {
+      // Gone first: signed out, the turn is the Steam widget, which jsdom
+      // can't run.
+      modal?.remove();
+      broadcast(false);
+    }
   });
 });

@@ -3,6 +3,7 @@
 @import "./christmas.css";
 @import "./styles/hud/tokens.css";
 @import "./styles/hud/utilities.css";
+@import "./styles/components/deluxe-offer.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant hover (&:hover);
