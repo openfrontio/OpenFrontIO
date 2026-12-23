@@ -33,20 +33,22 @@ export class HoverHighlightController implements Controller {
     this.eventBus.on(MouseMoveEvent, (e) => this.onMouseMove(e));
     this.eventBus.on(AllianceViewEvent, (e) => {
       this.allianceViewHeld = e.active;
-      this.refreshHover();
       this.updateAllianceView();
     });
+
+    // The map can move under a still cursor, even while the game is paused.
+    const followMap = () => {
+      if (this.allianceViewHeld && this.lastMouseMove) {
+        this.onMouseMove(this.lastMouseMove);
+      }
+      frame = requestAnimationFrame(followMap);
+    };
+    let frame = requestAnimationFrame(followMap);
+    return () => cancelAnimationFrame(frame);
   }
 
   tick() {
-    if (!this.allianceViewHeld) return;
-    this.refreshHover();
-    this.updateAllianceView();
-  }
-
-  // The map can move under a still cursor, e.g. when panning with the keyboard.
-  private refreshHover() {
-    if (this.lastMouseMove) this.onMouseMove(this.lastMouseMove);
+    if (this.allianceViewHeld) this.updateAllianceView();
   }
 
   private navalHighlightEnabled(): boolean {

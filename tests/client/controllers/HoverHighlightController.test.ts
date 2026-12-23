@@ -3,7 +3,7 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HoverHighlightController } from "../../../src/client/controllers/HoverHighlightController";
 import {
   AllianceViewEvent,
@@ -16,8 +16,14 @@ describe("HoverHighlightController", () => {
   let eventBus: any;
   let transformHandler: any;
   let view: any;
+  let nextFrame: () => void;
 
   beforeEach(async () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+      nextFrame = callback;
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
     game = await setup(
       "giantworldmap",
       { infiniteGold: true, instantBuild: true },
@@ -39,6 +45,8 @@ describe("HoverHighlightController", () => {
       setAllies: vi.fn(),
     };
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   describe("alliance view", () => {
     let player1: any;
@@ -101,8 +109,14 @@ describe("HoverHighlightController", () => {
         x: x - 5,
         y,
       });
-      ui.tick();
+      nextFrame();
       expect(view.setAllies).toHaveBeenLastCalledWith([player2.smallID()]);
+    });
+
+    it("stops following the map when the game is closed", () => {
+      const dispose = ui.init();
+      dispose();
+      expect(cancelAnimationFrame).toHaveBeenCalledWith(1);
     });
 
     it("turns off over unowned land", () => {
