@@ -980,6 +980,11 @@ async function portalGuestRefresh(): Promise<void> {
 
 // Storage can be unavailable in a portal's iframe (blocked third-party
 // storage): the guest then lasts only as long as the page, as before.
+// Its sub is then kept here, so a sign-in on the same page can still record
+// it. Only then: with working storage, another tab may have consumed it.
+// WARNING: DO NOT EXPOSE THIS ID
+let __unstoredPortalGuestSub: string | null = null;
+
 function readPortalGuestToken(): string | null {
   try {
     return localStorage.getItem(PORTAL_GUEST_TOKEN_KEY);
@@ -989,12 +994,14 @@ function readPortalGuestToken(): string | null {
 }
 
 function storePortalGuestToken(token: string, sub: string | undefined): void {
+  __unstoredPortalGuestSub = null;
   try {
     localStorage.setItem(PORTAL_GUEST_TOKEN_KEY, token);
     if (sub === undefined) localStorage.removeItem(PORTAL_GUEST_SUB_KEY);
     else localStorage.setItem(PORTAL_GUEST_SUB_KEY, sub);
   } catch {
     // As above.
+    __unstoredPortalGuestSub = sub ?? null;
   }
 }
 
@@ -1009,6 +1016,7 @@ function readPortalGuestSub(): string | null {
 }
 
 function forgetPortalGuestToken(): void {
+  __unstoredPortalGuestSub = null;
   try {
     localStorage.removeItem(PORTAL_GUEST_TOKEN_KEY);
     localStorage.removeItem(PORTAL_GUEST_SUB_KEY);
@@ -1021,8 +1029,9 @@ function forgetPortalGuestToken(): void {
 // to leave one behind (the portal account is its own; nothing is merged).
 // Only a guest whose /users/@me answered on this browser has a cached one.
 function portalGuestPublicId(): string | null {
-  const sub = readPortalGuestSub();
-  if (readPortalGuestToken() === null || sub === null) return null;
+  const stored = readPortalGuestToken() === null ? null : readPortalGuestSub();
+  const sub = stored ?? __unstoredPortalGuestSub;
+  if (sub === null) return null;
   try {
     return getCachedPublicId(base64urlToUuid(sub));
   } catch {

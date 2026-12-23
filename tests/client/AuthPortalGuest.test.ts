@@ -24,6 +24,7 @@ const {
   clearLocalSession,
   PUBLIC_ID_CACHE_PREFIX,
   reauthAfterPortalChange,
+  rememberPublicId,
   userAuth,
 } = await import("../../src/client/Auth");
 const { getApiBase } = await import("../../src/client/ApiBase");
@@ -211,6 +212,32 @@ describe("portal guest refresh", () => {
     );
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(localStorage.getItem(SUB_KEY)).toBeNull();
+  });
+
+  it("with storage blocked, an in-place sign-in still records the guest", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    answer({
+      status: 200,
+      body: { jwt: jwtFor(GUEST), expiresIn: 900, guestToken: "first" },
+    });
+    await userAuth();
+    rememberPublicId(GUEST, "GuestPub1"); // as /users/@me does
+
+    portal.getUserToken.mockResolvedValue("portal-token");
+    answer({ status: 200, body: { jwt: jwtFor(ACCOUNT), expiresIn: 900 } });
+    expect(await reauthAfterPortalChange()).not.toBe(false);
+    expect(tracking.trackGuestSignedIn).toHaveBeenCalledExactlyOnceWith(
+      "GuestPub1",
+      "crazygames",
+    );
+
+    // Consumed: the next renewal of the portal session records nothing.
+    clearLocalSession();
+    answer({ status: 200, body: { jwt: jwtFor(ACCOUNT), expiresIn: 900 } });
+    await userAuth();
+    expect(tracking.trackGuestSignedIn).toHaveBeenCalledOnce();
   });
 
   it("a sign-in retried after a 503 records the guest once", async () => {
