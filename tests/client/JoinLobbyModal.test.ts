@@ -876,6 +876,34 @@ describe("JoinLobbyModal lobby_store test", () => {
   });
 });
 
+describe("JoinLobbyModal feedback poll", () => {
+  it("has its spot before the players, once connected", () => {
+    const m = new JoinLobbyModal() as any;
+    m.isModalOpen = true;
+    m.currentLobbyId = "ABCD1234";
+    m.players = [{ clientID: "c1", username: "Alice" }];
+    m.gameConfig = {
+      gameType: GameType.Public,
+      gameMode: GameMode.FFA,
+      gameMap: GameMapType.World,
+    };
+    const draw = () => {
+      const container = document.createElement("div");
+      render(m.renderBody() as never, container);
+      return container;
+    };
+    m.isConnecting = true;
+    expect(draw().querySelector("feedback-poll-spot")).toBeNull();
+    m.isConnecting = false;
+    const body = draw();
+    const spot = body.querySelector('feedback-poll-spot[place="lobby"]')!;
+    const players = body.querySelector("lobby-player-view")!;
+    expect(
+      spot.compareDocumentPosition(players) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
+
 describe("JoinLobbyModal opened from a lobby card", () => {
   const PREVIEW = "[data-test-map-preview]";
   const SPINNER = ".animate-spin";

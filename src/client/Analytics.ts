@@ -96,6 +96,22 @@ export type AnalyticsEvent =
       attempt_id?: string;
     }
   | {
+      event: "lobby_join";
+      kind: "public" | "private" | "singleplayer" | "ranked" | "casual";
+      mode: "ffa" | "team";
+    }
+  | {
+      event: "lobby_exit";
+      seconds: number;
+      outcome: "started" | "left" | "kicked" | "error" | "spectating";
+    }
+  | {
+      event: "game_leave";
+      seconds: number;
+      outcome: "finished" | "quit" | "disconnected";
+      game_id: string;
+    }
+  | {
       event: "ad_slot";
       slot: string;
       requests: number;
