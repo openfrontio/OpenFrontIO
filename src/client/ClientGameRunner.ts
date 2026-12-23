@@ -36,7 +36,12 @@ import {
 } from "@openfront/shared/WireSchemas";
 import { html, render as litRender } from "lit";
 import { ClientEnv } from "../client/ClientEnv";
-import { exitGame, reloadForUpdate, translateText } from "../client/Utils";
+import {
+  exitGame,
+  reloadForUpdate,
+  showToast,
+  translateText,
+} from "../client/Utils";
 import { rememberAdmitted } from "./AdmittedLobbies";
 import { clearSavedLooks } from "./components/card/SavedLooks";
 import { MapLayerController } from "./controllers/MapLayerController";
@@ -72,6 +77,7 @@ import {
   TickMetricsEvent,
   ToggleRenderDebugGuiEvent,
 } from "./InputHandler";
+import { KickRefusedEvent } from "./LobbyEvents";
 import { rememberLobbyPublicGameType } from "./LobbyPublicGameType";
 import { rememberLobbyRoster } from "./LobbyRosterLevels";
 import { pagePin } from "./PagePin";
@@ -281,6 +287,10 @@ export function joinLobby(
     const groupToken = groupTokenOf(message);
     if (groupToken !== undefined) {
       eventBus.emit(new GroupTokenEvent(groupToken));
+    }
+    if (message.type === "kick_refused") {
+      showToast(translateText("player_panel.kick_refused"), "red");
+      return;
     }
     if (message.type === "lobby_info") {
       // Server tells us our assigned clientID
@@ -1498,6 +1508,9 @@ export class ClientGameRunner {
         this.updateHealth();
         this.health.recordRoundTrip(roundTrip, now);
         this.updateHealth();
+      }
+      if (message.type === "kick_refused") {
+        this.eventBus.emit(new KickRefusedEvent(message.target));
       }
       if (message.type === "new_lobby") {
         // The host reused this private lobby: surface the successor id so the

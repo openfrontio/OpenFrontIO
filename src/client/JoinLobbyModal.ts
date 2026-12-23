@@ -9,7 +9,11 @@ import {
   GAME_ID_REGEX,
   GameConfig,
 } from "@openfront/engine-api/Schemas";
-import type { UserMeResponse, XpBooster } from "@openfront/shared/ApiSchemas";
+import {
+  canKickRole,
+  type UserMeResponse,
+  type XpBooster,
+} from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { EventBus } from "@openfront/shared/EventBus";
 import { boostWouldMoveLobby } from "@openfront/shared/LobbyBoost";
@@ -37,6 +41,7 @@ import {
   translateText,
 } from "../client/Utils";
 import { boostLobby, getApiBase, getUserMe } from "./Api";
+import { userAuth } from "./Auth";
 import { BaseModal } from "./components/BaseModal";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
@@ -54,6 +59,7 @@ import {
   uiAssignment,
 } from "./Experiments";
 import { gamePortal } from "./GamePortal";
+import { showInGameConfirm } from "./InGameModal";
 import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
@@ -121,6 +127,8 @@ export class JoinLobbyModal extends BaseModal {
   @state() private serverTimeOffset: number = 0;
   @state() private isConnecting: boolean = true;
   @state() private lobbyCreatorClientID: string | null = null;
+  // Staff get the lobby's kick buttons without being its host.
+  @state() private isStaff = false;
   // Subscriber-hosted private lobbies listed in the public browser, shown on
   // the pre-join form.
   @state() private hostedLobbies: PublicGameInfo[] = [];
@@ -188,6 +196,27 @@ export class JoinLobbyModal extends BaseModal {
         ?.spectator === true
     );
   }
+
+  private readonly kickPlayer = async (
+    clientID: string,
+    displayName?: string,
+  ) => {
+    const client = this.players.find((p) => p.clientID === clientID);
+    if (client === undefined) return;
+    const confirmed = await showInGameConfirm(
+      translateText("player_panel.kick_confirm", {
+        name: displayName ?? client.username,
+      }),
+    );
+    if (!confirmed) return;
+    this.dispatchEvent(
+      new CustomEvent("kick-player", {
+        detail: { target: clientID },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  };
 
   private setSpectating(spectator: boolean) {
     this.pendingPlayAttempt = !spectator;
@@ -544,6 +573,9 @@ export class JoinLobbyModal extends BaseModal {
                             .clients=${this.players}
                             .lobbyCreatorClientID=${hostClientID}
                             .currentClientID=${this.currentClientID}
+                            .onKickPlayer=${
+                              this.isStaff ? this.kickPlayer : undefined
+                            }
                             .myFriends=${this.myFriends}
                             .anonymizeNames=${
                               this.gameConfig?.anonymizeNames ?? false
@@ -874,6 +906,9 @@ export class JoinLobbyModal extends BaseModal {
     this.leaveLobbyOnClose = true;
     this.hostedLobbiesLoaded = false;
     void this.hostedLobbySocket.start();
+    void userAuth().then((auth) => {
+      this.isStaff = auth !== false && canKickRole(auth.claims.role);
+    });
     void getUserMe().then((userMe) => {
       this.hardBalance =
         userMe === false ? 0 : (userMe.player.currency?.hard ?? 0);

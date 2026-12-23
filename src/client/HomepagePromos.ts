@@ -8,6 +8,7 @@ import {
   trackAdCreatives,
 } from "./AdForensics";
 import { adGatekeeper } from "./AdGatekeeper";
+import { startAdSlotTracking } from "./AdSlotTracking";
 import { menuChromeIsTornDown } from "./MenuChrome";
 import { reportEvent } from "./Telemetry";
 import { getGamesPlayed } from "./Utils";
@@ -38,6 +39,8 @@ export class HomepagePromos extends LitElement {
   private cornerAdDestroyed: boolean = false;
 
   private onUserMeResponse = () => {
+    // Ahead of the torn-down check: the in-game banner is counted too.
+    if (window.adsEnabled) startAdSlotTracking();
     // userMeResponse also fires mid-game (a session dropped by a 401, a
     // purchase's balance recheck), after close() has reset adLoaded.
     // restoreMenuChrome() calls show() once the player is back on the menu.

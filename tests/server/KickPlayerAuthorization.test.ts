@@ -85,6 +85,60 @@ describe("GameServer - kick_player authorization", () => {
     expect(kickSpy).toHaveBeenCalledWith("target01", "kick_reason.admin");
   });
 
+  it("a spectating lead mod can kick a player", async () => {
+    const game = makeGame("creator-pid");
+    const kickSpy = vi.spyOn(game, "kickClient");
+
+    const { client: mod, ws: modWs } = makeClient("leadmod1", "mod-pid", "mod");
+    mod.spectator = true;
+    const { client: target } = makeClient("target01", "target-pid");
+
+    game.joinClient(mod);
+    game.joinClient(target);
+
+    await sendKickMessage(modWs, "target01");
+
+    expect(kickSpy).toHaveBeenCalledWith("target01", "kick_reason.admin");
+  });
+
+  it.each(["admin", "root"])("a lead mod cannot kick %s", async (role) => {
+    const game = makeGame("creator-pid");
+    const kickSpy = vi.spyOn(game, "kickClient");
+
+    const { client: mod, ws: modWs } = makeClient("leadmod1", "mod-pid", "mod");
+    const { client: target } = makeClient("target01", "target-pid", role);
+
+    game.joinClient(mod);
+    game.joinClient(target);
+    modWs.send.mockClear();
+
+    await sendKickMessage(modWs, "target01");
+
+    expect(kickSpy).not.toHaveBeenCalled();
+    expect(modWs.sent()).toEqual([
+      { type: "kick_refused", target: "target01" },
+    ]);
+  });
+
+  it("a reviewer cannot kick", async () => {
+    const game = makeGame("creator-pid");
+    const kickSpy = vi.spyOn(game, "kickClient");
+
+    const { client: reviewer, ws } = makeClient(
+      "review01",
+      "r-pid",
+      "reviewer",
+    );
+    const { client: target } = makeClient("target01", "target-pid");
+
+    game.joinClient(reviewer);
+    game.joinClient(target);
+
+    await sendKickMessage(ws, "target01");
+
+    expect(kickSpy).not.toHaveBeenCalled();
+  });
+
   it("non-creator non-admin cannot kick", async () => {
     const game = makeGame("creator-pid");
     const kickSpy = vi.spyOn(game, "kickClient");
