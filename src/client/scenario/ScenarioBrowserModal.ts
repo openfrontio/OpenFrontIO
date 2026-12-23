@@ -1,6 +1,7 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { analytics } from "../Analytics";
 import {
   invalidateUserMe,
   refreshSteamEntitlements,
@@ -8,7 +9,18 @@ import {
 } from "../Api";
 import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
+import { SCENARIO_EDITOR_FEATURE } from "../components/deluxe/DeluxeOffer";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
+import "../components/OfIcon";
+import {
+  CTA_BUTTON_SIZE,
+  steamLogo,
+  STEAM_CTA_BUTTON,
+} from "../components/SteamLogo";
+import {
+  STEAM_DELUXE_APP_ID,
+  steamStoreUrl,
+} from "../components/SteamWishlist";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "../components/ui/ModalHeader";
 import { broadcastFreshUserMe } from "../Cosmetics";
 import {
@@ -18,13 +30,15 @@ import {
 } from "../DesktopShell";
 import { all, type Cleanup, on, whileConnected } from "../Lifecycle";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
-import { lastUserMeResponse } from "../UserMeBroadcast";
+import { lastUserMeResponse, whenUserMeKnown } from "../UserMeBroadcast";
+import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
 import {
   type BrowserPick,
   PLAY_SCENARIO_EVENT,
   type PlayScenarioRequest,
 } from "./BrowserPick";
+import { currentCtaVariant } from "./MakeYourOwnEnv";
 import {
   canOpenScenarioEditor,
   canUseScenarioEditor,
@@ -67,7 +81,7 @@ import {
 import { mirrorVoteToWorkshop } from "./WorkshopVote";
 
 /** The scenario editor DLC's Steam store page: what unlocks playing these. */
-export const SCENARIO_DLC_APP_ID = 5037540;
+export const SCENARIO_DLC_APP_ID = STEAM_DELUXE_APP_ID;
 export const SCENARIO_DLC_URL = `https://store.steampowered.com/app/${SCENARIO_DLC_APP_ID}/`;
 
 /**
@@ -133,6 +147,8 @@ type DlcCheck =
 
 /** How many a page loads (the API takes up to 50). */
 const PAGE_SIZE = 24;
+/** The header drawer's id, for its button's aria-controls. */
+const EDITOR_DRAWER_ID = "scenario-editor-drawer";
 /** How long typing pauses before the search runs. */
 const SEARCH_DELAY_MS = 300;
 
@@ -214,6 +230,10 @@ export class ScenarioBrowserModal extends BaseModal {
   @state() private remixError: string | null = null;
   @state() private userMe: UserMeResponse | false = false;
   @state() private dlcCheck: DlcCheck = "idle";
+  // The header's drawer under the title: the Deluxe offer, or for a Deluxe
+  // owner on the web, where the editor is.
+  @state() private editorDrawer = false;
+  private settings = new UserSettings();
 
   // The player went to the store from the offer: the next time the page is
   // back in view the purchase is checked, once. Set again by the next click on
@@ -271,6 +291,9 @@ export class ScenarioBrowserModal extends BaseModal {
     whileConnected(this, () =>
       all(
         on(document, "userMeResponse", this.onUserMe),
+        // Ahead of the modal's own Escape, which closes the browser (on the
+        // window): a tooltip's (on the window too, before this) goes first.
+        on(document, "keydown", this.onDrawerEscape, true),
         // Everything about the DLC purchase check is the Steam shell's
         // alone: on the web and in the Android shell the offer is the plain
         // store link.
@@ -306,21 +329,104 @@ export class ScenarioBrowserModal extends BaseModal {
     this.clearSearchTimer();
   }
 
+  protected willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    // The drawer went with its pitch (Deluxe bought, a sign-out): it isn't
+    // open any more, so Escape mustn't be spent closing it.
+    if (this.editorDrawer && this.editorPitch() === null) {
+      this.editorDrawer = false;
+    }
+  }
+
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
     this.syncLocalPoll();
   }
 
-  // Whether the DLC offer is on screen for a signed-in player without it.
+  // Whether the DLC offer is on screen for a signed-in player without it:
+  // in the detail, or in the header's drawer.
   private offerShown(): boolean {
+    const inDetail =
+      this.detail !== null &&
+      (this.detail.kind === "scenario" || this.detail.kind === "map") &&
+      // Hidden, the Steam app still has "I've bought Deluxe" (renderPlay).
+      (isSteamShell() ||
+        currentCtaVariant(this.userMe, this.settings) !== "hidden");
+    const inDrawer = this.editorDrawer && this.editorPitch() === "offer";
     return (
       this.isModalOpen &&
       this.userMe !== false &&
       !canUseScenarioEditor(this.userMe) &&
-      this.detail !== null &&
-      (this.detail.kind === "scenario" || this.detail.kind === "map")
+      (inDetail || inDrawer)
     );
   }
+
+  // What the header offers a player who can't open the editor here: the
+  // Deluxe offer, the way to the Steam app (Deluxe, on the web), or nothing
+  // (as for the "make your own" button: not on portals, in the mobile apps,
+  // or with the Steam app's promotions off).
+  private editorPitch(): "offer" | "steam" | null {
+    if (this.picker || canOpenScenarioEditor(this.userMe)) return null;
+    const variant = currentCtaVariant(this.userMe, this.settings);
+    if (variant === "web_access") return "steam";
+    return variant === "deluxe_store" || variant === "game_store"
+      ? "offer"
+      : null;
+  }
+
+  // Escape closes the open drawer, not the browser. Only Escape: a click on
+  // the sidebar or outside still leaves, drawer and all.
+  private onDrawerEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !this.editorDrawer) return;
+    if (this.editorPitch() === null) return;
+    // Not the Escape of something over the browser: another modal opened
+    // since, or a dialog with focus.
+    if (!this.isTopModal()) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && !this.contains(active)) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    this.closeEditorDrawer();
+  };
+
+  private toggleEditorDrawer = () => {
+    this.editorDrawer = !this.editorDrawer;
+    if (this.editorDrawer) this.trackEditorButton();
+  };
+
+  // A player who went for the editor and can't open it here: counted when
+  // the drawer opens, not when it closes, as the kind of player their account
+  // says. Clicked before it answered, it is counted once it does, unless it
+  // turns out the button wasn't theirs (they can open the editor here).
+  private trackEditorButton() {
+    whenUserMeKnown((me) => {
+      const variant = currentCtaVariant(me, this.settings);
+      if (
+        variant !== "web_access" &&
+        variant !== "deluxe_store" &&
+        variant !== "game_store"
+      ) {
+        return;
+      }
+      analytics().track({
+        event: "editor_cta_click",
+        placement: "scenario_header_button",
+        variant,
+      });
+    });
+  }
+
+  // Focus inside goes back to the button that opened it, not to the page:
+  // the closed drawer is out of reach (inert).
+  private closeEditorDrawer = () => {
+    const drawer = this.querySelector(`#${EDITOR_DRAWER_ID}`);
+    if (drawer?.contains(document.activeElement)) {
+      this.querySelector<HTMLElement>("[data-editor-drawer-toggle]")?.focus();
+    }
+    this.editorDrawer = false;
+  };
 
   private syncLocalPoll(): void {
     const want =
@@ -715,6 +821,7 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   protected onClose(): void {
+    this.editorDrawer = false;
     this.clearDlcRetryTimer();
     this.clearSearchTimer();
     this.closeDetail();
@@ -1067,6 +1174,10 @@ export class ScenarioBrowserModal extends BaseModal {
   // ---- Rendering ----
 
   protected renderHeaderSlot(): TemplateResult {
+    return html`${this.renderHeader()}${this.renderEditorDrawer()}`;
+  }
+
+  private renderHeader(): TemplateResult {
     return modalHeader({
       // Marked alpha so players expect rough edges.
       titleContent: html`<span class="flex items-center gap-3">
@@ -1085,9 +1196,11 @@ export class ScenarioBrowserModal extends BaseModal {
     });
   }
 
-  // The way into the editor, for the accounts that have it in this app.
+  // The way into the editor, for the accounts that have it in this app; for
+  // the rest, the button that opens the drawer saying how to get it.
   private renderEditorButton(): TemplateResult | undefined {
-    if (this.picker || !canOpenScenarioEditor(this.userMe)) return undefined;
+    if (this.picker) return undefined;
+    if (!canOpenScenarioEditor(this.userMe)) return this.renderDrawerButton();
     return html`<button
       type="button"
       class="relative px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider transition-colors bg-blue-600 hover:bg-blue-500 text-white"
@@ -1101,6 +1214,101 @@ export class ScenarioBrowserModal extends BaseModal {
           : newBadge("absolute -top-2 -right-2")
       }
     </button>`;
+  }
+
+  // Locked for a player without Deluxe; the Steam logo for one who has it on
+  // the web, where the editor doesn't run.
+  private renderDrawerButton(): TemplateResult | undefined {
+    const pitch = this.editorPitch();
+    if (pitch === null) return undefined;
+    return html`<button
+      type="button"
+      class="deluxe-header-button inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-white"
+      aria-expanded=${this.editorDrawer ? "true" : "false"}
+      aria-controls=${EDITOR_DRAWER_ID}
+      data-editor-drawer-toggle=${pitch}
+      @click=${this.toggleEditorDrawer}
+    >
+      ${
+        pitch === "offer"
+          ? html`<of-icon
+              class="text-cyber-yellow"
+              name="lock"
+              .size=${14}
+            ></of-icon>`
+          : steamLogo()
+      }
+      ${translateText("scenario_browser.open_editor")}
+    </button>`;
+  }
+
+  // Under the header, full width, opening to its height. Kept on the page
+  // while closed so it can slide shut, but out of reach (inert).
+  private renderEditorDrawer(): TemplateResult | typeof nothing {
+    const pitch = this.editorPitch();
+    if (pitch === null) return nothing;
+    return html`<div
+      id=${EDITOR_DRAWER_ID}
+      class="deluxe-drawer"
+      ?data-open=${this.editorDrawer}
+      ?inert=${!this.editorDrawer}
+      data-editor-drawer=${pitch}
+    >
+      <div>
+        ${pitch === "offer" ? this.renderDrawerOffer() : this.renderSteamHint()}
+      </div>
+    </div>`;
+  }
+
+  // The purchase check's controls only while it is open: a closed drawer
+  // holds no second copy of the detail's.
+  private renderDrawerOffer(): TemplateResult {
+    const check = isSteamShell() && this.editorDrawer;
+    return html`<deluxe-offer
+      variant="drawer"
+      campaign="scenario_editor_header"
+      placement="scenario_header"
+      .feature=${SCENARIO_EDITOR_FEATURE}
+      .onStoreClick=${isSteamShell() ? this.onGetDlc : null}
+      .actions=${check ? this.renderDlcBought() : nothing}
+      .notice=${check ? this.renderDlcCheck() : null}
+      .onClose=${this.closeEditorDrawer}
+    ></deluxe-offer>`;
+  }
+
+  // A Deluxe owner on the web: the editor is in the Steam app, whose store
+  // page is where they play.
+  private renderSteamHint(): TemplateResult {
+    return html`<div
+      class="relative flex flex-wrap items-center justify-center gap-4 border-b border-white/10 bg-surface px-5 py-3 pr-11"
+    >
+      <p class="text-sm text-white/90">
+        ${translateText("make_your_own.open_on_steam")}
+      </p>
+      <a
+        class="${STEAM_CTA_BUTTON} ${CTA_BUTTON_SIZE} uppercase tracking-wider"
+        href=${steamStoreUrl("scenario_editor_header")}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-editor-steam-link
+        @click=${() =>
+          analytics().track({
+            event: "editor_cta_click",
+            placement: "scenario_header",
+            variant: "web_access",
+          })}
+        >${steamLogo()}${translateText("scenario_browser.get_dlc")}</a
+      >
+      <button
+        type="button"
+        class="deluxe-offer__close"
+        aria-label=${translateText("common.close")}
+        data-deluxe-close
+        @click=${this.closeEditorDrawer}
+      >
+        <of-icon name="close" .size=${12}></of-icon>
+      </button>
+    </div>`;
   }
 
   protected renderBody(): TemplateResult {
@@ -1354,7 +1562,7 @@ export class ScenarioBrowserModal extends BaseModal {
     }[this.dlcCheck];
     if (key === null) return null;
     return html`<div
-      class="basis-full text-sm text-amber-100"
+      class="text-xs text-amber-100"
       data-dlc-status=${this.dlcCheck}
     >
       ${translateText(key)}
@@ -1371,57 +1579,68 @@ export class ScenarioBrowserModal extends BaseModal {
     this.syncLocalPoll();
   };
 
-  // The manual "I've bought it" retry and the result of a check: Steam shell
-  // only.
-  private renderDlcCheckControls(): TemplateResult {
-    return html`${
-      this.userMe === false
-        ? nothing
-        : html`<button
-            type="button"
-            class="px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider bg-white/5 hover:bg-white/10 text-white/80 border border-white/10 disabled:opacity-50"
-            data-dlc-bought
-            ?disabled=${
-              this.dlcCheck === "checking" || this.dlcCheck === "rate_limited"
-            }
-            @click=${() => void this.checkDlc("button")}
-          >
-            ${translateText(
-              this.dlcCheck === "checking"
-                ? "scenario_browser.dlc_checking"
-                : "scenario_browser.dlc_bought",
-            )}
-          </button>`
-    }
-    ${this.renderDlcCheck()}`;
+  // The manual "I've bought it" retry, under the offer's Steam button: Steam
+  // shell only. Its answer is renderDlcCheck.
+  private renderDlcBought(): TemplateResult | typeof nothing {
+    if (this.userMe === false) return nothing;
+    return html`<button
+      type="button"
+      class="text-xs font-semibold text-white/70 underline decoration-white/30 underline-offset-2 hover:text-white disabled:opacity-50"
+      data-dlc-bought
+      ?disabled=${this.dlcCheck === "checking" || this.dlcCheck === "rate_limited"}
+      @click=${() => void this.checkDlc("button")}
+    >
+      ${translateText(
+        this.dlcCheck === "checking"
+          ? "scenario_browser.dlc_checking"
+          : "scenario_browser.dlc_bought",
+      )}
+    </button>`;
   }
 
   private renderPlay(card: Card, kind: BrowserPick["kind"]): TemplateResult {
     if (!canUseScenarioEditor(this.userMe)) {
-      const shell = isSteamShell();
-      return html`<div
-        class="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-3"
-        data-dlc-offer
+      const lobbyFree = html`<p
+        class="text-center text-xs text-white/50"
+        data-lobby-free
       >
-        <div class="flex-1 text-sm text-amber-100">
-          ${translateText("deluxe_early_access.open_to_owners", {
-            features: translateText(
-              "scenario_browser.feature_community_content",
-            ),
-            count: 2,
-          })}
-          ${translateText("scenario_browser.lobby_free")}
-        </div>
-        <a
-          class="px-4 py-2 rounded-lg text-sm font-bold uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-black"
-          href=${SCENARIO_DLC_URL}
-          target="_blank"
-          rel="noopener"
-          data-get-dlc=${shell ? "" : nothing}
-          @click=${shell ? this.onGetDlc : nothing}
-          >${translateText("scenario_browser.get_dlc")}</a
+        ${translateText("scenario_browser.lobby_free")}
+      </p>`;
+      const shell = isSteamShell();
+      // No offer where purchases aren't shown (portals, the mobile apps, the
+      // Steam app with promotions off), as in the header: only who can play
+      // it. Checking a purchase isn't a promotion, so the Steam app keeps
+      // "I've bought Deluxe".
+      if (currentCtaVariant(this.userMe, this.settings) === "hidden") {
+        const notice = shell ? this.renderDlcCheck() : null;
+        return html`<div
+          class="flex flex-col items-center gap-2 text-center"
+          data-dlc-owners-only
         >
-        ${shell ? this.renderDlcCheckControls() : nothing}
+          <p class="m-0 text-sm text-white/70">
+            ${translateText("deluxe_early_access.open_to_owners", {
+              features: translateText(
+                "scenario_browser.feature_community_content",
+              ),
+              count: 2,
+            })}
+          </p>
+          ${shell ? this.renderDlcBought() : nothing} ${notice ?? nothing}
+          ${lobbyFree}
+        </div>`;
+      }
+      // Joining a friend's lobby stays free: said under the offer, not in it.
+      return html`<div class="flex flex-col gap-2" data-dlc-offer>
+        <deluxe-offer
+          variant="card"
+          campaign="scenario_offer"
+          placement="scenario_offer"
+          .feature=${SCENARIO_EDITOR_FEATURE}
+          .onStoreClick=${shell ? this.onGetDlc : null}
+          .actions=${shell ? this.renderDlcBought() : nothing}
+          .notice=${shell ? this.renderDlcCheck() : null}
+        ></deluxe-offer>
+        ${lobbyFree}
       </div>`;
     }
     const pick: BrowserPick = {

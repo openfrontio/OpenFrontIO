@@ -310,6 +310,10 @@ export class LangSelector extends LitElement {
       "tribes-panel",
       "steam-wishlist",
       "steam-wishlist-button",
+      "make-your-own-cta",
+      "lobby-scenario-card",
+      "deluxe-offer",
+      "scenario-browser-modal",
       "streaming-now",
       "tutorial-panel",
       // Re-sends its strings to the clan map frame.

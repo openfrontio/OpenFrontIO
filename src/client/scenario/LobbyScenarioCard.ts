@@ -1,5 +1,6 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { whileConnected } from "../Lifecycle";
 import { translateText } from "../Utils";
 import {
   loadLobbyMap,
@@ -7,9 +8,10 @@ import {
   lobbyScenarioErrorKey,
   type LobbyScenarioRef,
 } from "./LobbyScenario";
-import { scenarioThumbnailUrl } from "./ScenarioName";
+import { SCENARIO_NAME_STALE_MS, scenarioThumbnailUrl } from "./ScenarioName";
 import { playableNations } from "./ScenarioPicker";
 import { getPublishedScenario } from "./ScenariosApi";
+import "./MakeYourOwnCta";
 
 type Status = "loading" | "ready" | { nations: number } | { errorKey: string };
 
@@ -30,6 +32,8 @@ export class LobbyScenarioCard extends LitElement {
   @state() private name: string | null = null;
   // The name couldn't be fetched: the card goes on without one.
   @state() private nameFailed = false;
+  // The author, from the same response as the name; null for none.
+  @state() private author: string | null = null;
   @state() private status: Status = "loading";
   @state() private brokenThumb = false;
   // The scenario shown, as id:version:hash, so a name for one replaced
@@ -38,9 +42,32 @@ export class LobbyScenarioCard extends LitElement {
   // Counts loads, so a slower earlier load of the same scenario (picked,
   // replaced, picked again) can't overwrite a later one's result.
   private loads = 0;
+  // The same for the name and author, asked again every while: an answer
+  // older than the last one asked for is dropped.
+  private details = 0;
+  // Name and author requests not answered yet: no re-ask while one is.
+  private detailsPending = 0;
 
   createRenderRoot() {
     return this;
+  }
+
+  constructor() {
+    super();
+    // Asked for again as the shared names are (ScenarioName), so a scenario
+    // taken down while its lobby is open stops being named and credited.
+    whileConnected(this, () => {
+      const timer = setInterval(() => {
+        const scenario = this.scenario;
+        if (
+          scenario !== null &&
+          this.shown !== null &&
+          this.detailsPending === 0
+        )
+          this.loadDetail(scenario.id, this.shown, true);
+      }, SCENARIO_NAME_STALE_MS);
+      return () => clearInterval(timer);
+    });
   }
 
   willUpdate(changed: PropertyValues<this>) {
@@ -54,13 +81,30 @@ export class LobbyScenarioCard extends LitElement {
     this.shown = key;
     this.name = null;
     this.nameFailed = false;
+    this.author = null;
     this.brokenThumb = false;
-    if (scenario === null) return;
+    if (scenario === null || key === null) return;
     void this.load(scenario, false);
-    void getPublishedScenario(scenario.id).then((detail) => {
-      if (this.shown !== key) return;
-      if (typeof detail === "string") this.nameFailed = true;
-      else this.name = detail.name;
+    this.loadDetail(scenario.id, key, false);
+  }
+
+  // The name and author. Asked again (`again`), only an answer changes them:
+  // a scenario no longer there loses both, a failed request keeps them.
+  private loadDetail(id: string, key: string, again: boolean) {
+    const asked = ++this.details;
+    this.detailsPending++;
+    void getPublishedScenario(id).then((detail) => {
+      this.detailsPending--;
+      if (this.shown !== key || asked !== this.details) return;
+      if (typeof detail !== "string") {
+        this.name = detail.name;
+        this.author = detail.author ?? null;
+        this.nameFailed = false;
+      } else if (!again || detail === "not_found") {
+        this.name = null;
+        this.author = null;
+        this.nameFailed = true;
+      }
     });
   }
 
@@ -170,6 +214,20 @@ export class LobbyScenarioCard extends LitElement {
                 </div>`
         }
         ${this.renderStatus()}
+        ${
+          // With the name, which brings the author: not a nameless credit
+          // first and the name a moment later. None for a scenario the API
+          // no longer has (its creator's account deleted or banned).
+          this.name === null
+            ? nothing
+            : html`<make-your-own-cta
+                class="mt-1 block empty:hidden"
+                .placement=${this.map ? "lobby_map" : "lobby_scenario"}
+                .kind=${this.map ? "map" : "scenario"}
+                .scenarioId=${scenario.id}
+                .author=${this.author}
+              ></make-your-own-cta>`
+        }
       </div>
       ${
         this.onClear === undefined
