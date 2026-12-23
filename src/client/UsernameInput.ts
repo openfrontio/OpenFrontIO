@@ -10,7 +10,7 @@ import { getUserMe, invalidateUserMe } from "./Api";
 import { checkClanTagOwnership } from "./ClanApi";
 import { staffTagTemplate } from "./components/StaffTag";
 import { verifiedBadge } from "./components/ui/VerifiedBadge";
-import { fetchCosmetics } from "./Cosmetics";
+import { broadcastFreshUserMe, fetchCosmetics } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import { all, on, whileConnected } from "./Lifecycle";
@@ -35,6 +35,7 @@ import {
   staffTagConfirmations,
   staffTagProfileRead,
   staffTagReadEpoch,
+  staffTagShowUnknown,
   withLatestStaffTag,
   withSaveSince,
 } from "./StaffTagEvents";
@@ -501,7 +502,8 @@ export class UsernameInput extends LitElement {
     return this.staffTagShown() ? this.staffRoleHere() : null;
   }
 
-  // Whether the bar shows the staff tag: what a join made now would show.
+  // Whether the bar shows the staff tag. As far as this client knows, it
+  // never shows the tag hidden when a join made now would show it.
   // staffTag.show is the latest pick; while a save from this bar is out, a
   // hide shows only once it is stored (the join may not wait for it), and a
   // show shows at once. A quick hide then show never flickers.
@@ -937,11 +939,21 @@ export class UsernameInput extends LitElement {
     // The join sends once this settles (ClientGameRunner), and the server
     // reads "Show staff tag" then: a save still out (a clan picked just
     // before Play) would join with the old choice. Wait for it, briefly: a
-    // slow API never stops anyone playing. With none out, nothing changes.
+    // slow API never stops anyone playing. A show whose outcome is still
+    // unknown (staffTagShowUnknown) gets a fresh profile read, so the bar
+    // learns what is stored. One cap for both; with neither, nothing
+    // changes.
+    const account = this.staffTag.publicId;
     const saving = staffTagSavesSettled();
-    if (saving === null) return this.clanCheck;
+    const unknown = () => account !== null && staffTagShowUnknown(account);
+    if (saving === null && !unknown()) return this.clanCheck;
+    const settled = (async () => {
+      if (saving !== null) await saving;
+      // A confirmed save clears the mark: read only if it is still set.
+      if (unknown()) await broadcastFreshUserMe();
+    })().catch(() => undefined);
     const waited = Promise.race([
-      saving,
+      settled,
       new Promise<void>((resolve) =>
         setTimeout(resolve, STAFF_TAG_JOIN_WAIT_MS),
       ),

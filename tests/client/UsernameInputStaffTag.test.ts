@@ -94,6 +94,7 @@ import { getUserMe } from "../../src/client/Api";
 import {
   staffTagProfileRead,
   staffTagReadEpoch,
+  staffTagShowUnknown,
 } from "../../src/client/StaffTagEvents";
 import "../../src/client/UserSettingModal";
 import { saveStaffTag as saveStaffTagForTest } from "../../src/client/StaffTagSave";
@@ -747,8 +748,10 @@ describe("joining while a staff tag save is out", () => {
     const el = await mount();
     broadcast(staff(true));
     await flush(el);
+    broadcastFreshUserMe.mockClear();
     expect(el.getClanCheck()).toBe(el.getClanCheck());
     await expect(el.getClanCheck()).resolves.toBe("ABC");
+    expect(broadcastFreshUserMe).not.toHaveBeenCalled(); // no extra read
   });
 
   it("waits for the save, so the server reads the new choice", async () => {
@@ -1020,6 +1023,114 @@ describe("a show whose outcome stays unknown", () => {
     broadcastFreshUserMe.mockImplementationOnce(async () => false);
     await answer(0, false, el, { refused: true });
     expect(buttonStaff(el)).toBeNull();
+  });
+});
+
+describe("a join while a show's outcome is unknown", () => {
+  // Like the real read: noted as started now, then broadcast.
+  async function rereadBroadcasts(): Promise<unknown> {
+    const started = staffTagReadEpoch();
+    await Promise.resolve();
+    const current = me.current as UserMeResponse | false;
+    if (current) {
+      staffTagProfileRead(current.player.publicId, started);
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: current }),
+      );
+    }
+    return current;
+  }
+
+  // The show's PUT fails and its recovery read fails too.
+  async function unknownShow() {
+    broadcastFreshUserMe.mockImplementationOnce(async () => false);
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(false));
+    await openMenu(el);
+    staffOption(el)!.click();
+    await flush(el);
+    await answer(0, false, el); // (picking it closed the menu)
+    expect(buttonStaff(el)).toBe("lead_mod");
+    expect(staffTagShowUnknown("pubstaff")).toBe(true);
+    return el;
+  }
+
+  it("reads the profile, and the bar then shows it stored off", async () => {
+    const el = await unknownShow();
+    broadcastFreshUserMe.mockClear();
+    broadcastFreshUserMe.mockImplementationOnce(rereadBroadcasts);
+    await expect(el.getClanCheck()).resolves.toBe("ABC");
+    await flush(el);
+    expect(broadcastFreshUserMe).toHaveBeenCalledTimes(1);
+    expect(staffTagShowUnknown("pubstaff")).toBe(false);
+    expect(buttonStaff(el)).toBeNull();
+  });
+
+  it("reads the profile, and the bar then shows it stored on", async () => {
+    const el = await unknownShow();
+    // The show was stored after all; only its answer was lost.
+    me.current = staff(true);
+    broadcastFreshUserMe.mockImplementationOnce(rereadBroadcasts);
+    await expect(el.getClanCheck()).resolves.toBe("ABC");
+    await flush(el);
+    expect(staffTagShowUnknown("pubstaff")).toBe(false);
+    expect(buttonStaff(el)).toBe("lead_mod");
+  });
+
+  it("still joins when that read fails", async () => {
+    const el = await unknownShow();
+    broadcastFreshUserMe.mockImplementationOnce(async () => false);
+    await expect(el.getClanCheck()).resolves.toBe("ABC");
+    expect(buttonStaff(el)).toBe("lead_mod"); // still unknown: still shown
+  });
+
+  it("still joins when that read rejects", async () => {
+    const el = await unknownShow();
+    broadcastFreshUserMe.mockImplementationOnce(async () => {
+      throw new Error("offline");
+    });
+    await expect(el.getClanCheck()).resolves.toBe("ABC");
+  });
+
+  it("joins at 2 s when that read is slow", async () => {
+    const el = await unknownShow();
+    broadcastFreshUserMe.mockImplementationOnce(() => new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      let joined: string | null | undefined;
+      void el.getClanCheck().then((t) => (joined = t));
+      await vi.advanceTimersByTimeAsync(STAFF_TAG_JOIN_WAIT_MS - 100);
+      expect(joined).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(joined).toBe("ABC");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a save then a slow read share one 2 s cap", async () => {
+    const el = await unknownShow();
+    // Hold the menu's own read, so the mark stays for the join to handle.
+    vi.mocked(getUserMe).mockImplementationOnce(() => new Promise(() => {}));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // a hide, out
+    await flush(el);
+    broadcastFreshUserMe.mockImplementation(() => new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      let joined: string | null | undefined;
+      void el.getClanCheck().then((t) => (joined = t));
+      await vi.advanceTimersByTimeAsync(1500);
+      // The hide fails at 1.5 s (the mark stays); the join's read then hangs.
+      puts[1].answer({ ok: false });
+      await vi.advanceTimersByTimeAsync(400);
+      expect(joined).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(200); // 2.1 s in all, not 3.5 s
+      expect(joined).toBe("NRD");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
