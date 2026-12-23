@@ -158,8 +158,11 @@ beforeEach(() => {
 
 afterEach(async () => {
   // Settle anything left out so the next test's saves start fresh.
-  while (puts.length) puts.shift()!.answer({ ok: false });
-  await flush();
+  // A queued save starts only once the one before it is answered.
+  for (let i = 0; i < 10 && puts.length; i++) {
+    while (puts.length) puts.shift()!.answer({ ok: false });
+    await flush();
+  }
 });
 
 describe("home name bar: staff tag", () => {
@@ -306,6 +309,119 @@ describe("home name bar: staff tag", () => {
     await flush(el);
     expect(el.querySelector("#clan-tag-menu")).toBeNull();
     expect(puts.map((p) => p.show)).toEqual([false]);
+  });
+
+  describe("an unfinished typed tag with the staff tag on puts the clan back", () => {
+    const exits: [string, (el: UsernameInputEl) => void][] = [
+      [
+        "an outside click",
+        () =>
+          document.body.dispatchEvent(
+            new Event("pointerdown", { bubbles: true }),
+          ),
+      ],
+      [
+        "Escape",
+        (el) =>
+          el
+            .querySelector("#clan-tag-manual")!
+            .dispatchEvent(
+              new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+            ),
+      ],
+      ["the button", (el) => button(el).click()],
+      [
+        "Browse clans",
+        (el) =>
+          [...el.querySelectorAll<HTMLButtonElement>("#clan-tag-menu button")]
+            .find((b) => b.textContent?.includes("username.clan_browse"))!
+            .click(),
+      ],
+      ["picking the staff tag", (el) => staffOption(el)!.click()],
+      [
+        "leaving the field",
+        (el) =>
+          el
+            .querySelector("#clan-tag-manual")!
+            .dispatchEvent(new Event("change")),
+      ],
+    ];
+    for (const [exit, leave] of exits) {
+      for (const typed of ["", "X"]) {
+        it(`${exit}, field left ${typed === "" ? "empty" : "invalid"}`, async () => {
+          storeClan("ABC");
+          const el = await mount();
+          broadcast(staff(true));
+          await openMenu(el);
+          const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+          for (const v of ["Q", typed]) {
+            input.value = v;
+            input.dispatchEvent(new Event("input"));
+            await flush(el);
+          }
+          leave(el);
+          await flush(el);
+          expect(el.getClanTag()).toBe("ABC");
+          expect(localStorage.getItem("clanTag")).toBe("ABC");
+          expect(buttonStaff(el)).toBe("lead_mod");
+          expect(setStaffTagVisibility).not.toHaveBeenCalled();
+          // Closing afterwards keeps it.
+          if (el.querySelector("#clan-tag-menu")) button(el).click();
+          await flush(el);
+          expect(el.getClanTag()).toBe("ABC");
+        });
+      }
+    }
+
+    it("picking the staff tag (off) after half-typing a tag puts the clan back", async () => {
+      storeClan("ABC");
+      const el = await mount();
+      broadcast(staff(false));
+      await openMenu(el);
+      const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+      input.value = "X";
+      input.dispatchEvent(new Event("input"));
+      await flush(el);
+      staffOption(el)!.click();
+      await flush(el);
+      expect(el.getClanTag()).toBe("ABC");
+      expect(localStorage.getItem("clanTag")).toBe("ABC");
+      expect(puts.map((p) => p.show)).toEqual([true]);
+    });
+
+    it("staff with the tag off keep today's behaviour", async () => {
+      storeClan("ABC");
+      const el = await mount();
+      broadcast(staff(false));
+      await openMenu(el);
+      const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+      input.value = "X";
+      input.dispatchEvent(new Event("input"));
+      await flush(el);
+      button(el).click();
+      await flush(el);
+      // As today: the field's tag stays, invalid, blocking play with its
+      // error shown on the clan tag the button shows.
+      expect(el.getClanTag()).toBeNull();
+      expect(el.validationError).not.toBe("");
+      expect(button(el).textContent).toContain("X");
+    });
+
+    it("non-staff keep today's behaviour", async () => {
+      storeClan("ABC");
+      session.publicId = "pubplain";
+      const el = await mount();
+      broadcast(profile({ publicId: "pubplain" }));
+      await openMenu(el);
+      const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+      input.value = "";
+      input.dispatchEvent(new Event("input"));
+      await flush(el);
+      button(el).click();
+      await flush(el);
+      expect(localStorage.getItem("clanTag")).toBe("");
+      expect(el.getClanTag()).toBeNull();
+    });
   });
 
   it("closing the menu without a valid typed tag changes nothing", async () => {

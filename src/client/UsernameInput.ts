@@ -222,6 +222,10 @@ export class UsernameInput extends LitElement {
   // Typed into the free-text field since the menu opened and not yet
   // committed (see commitClanDraft).
   private clanDraftEdited = false;
+  // Staff: the clan tag as the menu opened, put back when the menu closes
+  // with the staff tag shown and an unfinished typed tag (see
+  // commitClanDraft). Null for non-staff.
+  private clanTagAtOpen: string | null = null;
   // Staff only: the account's staff role and "Show staff tag", from
   // /users/@me and confirmed saves (null role: not staff, no staff option).
   @state() private staffTag: {
@@ -363,6 +367,7 @@ export class UsernameInput extends LitElement {
     }
     this.clanMenuOpen = true;
     this.clanDraftEdited = false;
+    this.clanTagAtOpen = this.staffRoleHere() === null ? null : this.clanTag;
     this.refreshMembership({ fresh: true });
     // Tracked separately from clanTag so typing a tag that matches a listed
     // clan doesn't blank the field mid-keystroke.
@@ -412,8 +417,28 @@ export class UsernameInput extends LitElement {
     if (!this.clanDraftEdited) return;
     this.clanDraftEdited = false;
     const draft = this.clanDraft;
-    if (draft === "" || !validateClanTag(draft).isValid) return;
+    if (draft === "" || !validateClanTag(draft).isValid) {
+      this.restoreClanTag();
+      return;
+    }
     void this.showStaffTag(false);
+  }
+
+  // Each keystroke in the free-text field sets the clan tag. With the staff
+  // tag shown, one left empty or invalid would quietly drop the clan (or
+  // block play) behind a button that shows the staff tag, so the clan tag
+  // from when the menu opened goes back.
+  private restoreClanTag() {
+    const before = this.clanTagAtOpen;
+    if (before === null || this.shownStaffRole() === null) return;
+    if (this.clanTag === before) return;
+    this.clanTag = before;
+    const listed = this.myClans().some(
+      (c) => c.tag.toUpperCase() === before.toUpperCase(),
+    );
+    this.clanDraft = listed ? "" : before;
+    this.validateAndStore();
+    this.startClanCheck();
   }
 
   private readStaffTag(userMe: UserMeResponse | false | null): void {
@@ -488,9 +513,15 @@ export class UsernameInput extends LitElement {
   }
 
   private selectStaffTag() {
+    const unfinished =
+      this.clanDraftEdited &&
+      (this.clanDraft === "" || !validateClanTag(this.clanDraft).isValid);
     this.clanDraftEdited = false;
     this.clanMenuOpen = false;
     void this.showStaffTag(true);
+    // Shown now (at once, before the save is answered): put back the clan
+    // an unfinished typed tag replaced. A valid typed tag stays.
+    if (unfinished) this.restoreClanTag();
   }
 
   // "Browse clans" has to name the tab explicitly: showPage alone opens the
