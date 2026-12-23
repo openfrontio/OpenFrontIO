@@ -969,6 +969,7 @@
     "cap_label": "Cap",
     "cap_tooltip": "Recipient’s remaining capacity",
     "click_to_copy": "Click to copy",
+    "click_to_copy_game_id": "Click to copy game ID",
     "close": "Close",
     "collapse_all": "Collapse all",
     "confirm": "Confirm",
