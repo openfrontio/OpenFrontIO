@@ -13,6 +13,7 @@ import { ClientEnv } from "../ClientEnv";
 import { UserSettings } from "../UserSettings";
 import { currentPagePath } from "../Utils";
 import { findVersionedShell, isReplayShellHost } from "../VersionedReplay";
+import { setMoment, type ReplayMoment } from "./ReplayMoment";
 import { handOverRecord } from "./ReplayRecord";
 
 /**
@@ -57,17 +58,19 @@ export function classicReplayHref(gameID: string): string {
 
 /**
  * The page URL that opens the viewer for a game, following the player with
- * client id `follow` when one is given (ReplayFollow.ts). It keeps the page's
- * query (e.g. `?player=`), so opening the viewer only changes the hash: a
- * new query would reload the page and lose the record handed over to it.
+ * client id `follow` when one is given (ReplayFollow.ts) and opening at
+ * `moment` when one is given (ReplayMoment.ts). It keeps the page's query (e.g.
+ * `?player=`), so opening the viewer only changes the hash: a new query would reload the page and lose the record handed over to it.
  */
 export function replayViewerHref(
   gameID: string,
   follow: string | null = null,
+  moment: ReplayMoment | null = null,
 ): string {
-  const following =
-    follow === null ? "" : `&follow=${encodeURIComponent(follow)}`;
-  return `${window.location.pathname}${window.location.search}#replay-viewer=${encodeURIComponent(gameID)}${following}`;
+  const params = new URLSearchParams({ "replay-viewer": gameID });
+  if (follow !== null) params.set("follow", follow);
+  if (moment !== null) setMoment(params, moment);
+  return `${window.location.pathname}${window.location.search}#${params}`;
 }
 
 /**
@@ -80,11 +83,12 @@ export function openReplayViewer(
   gameID: string,
   record: GameRecord,
   follow: string | null = null,
+  moment: ReplayMoment | null = null,
 ): boolean {
   if (!new UserSettings().replayViewer()) return false;
   if (sentBackToClassic(gameID)) return false;
   handOverRecord(gameID, record);
-  const href = replayViewerHref(gameID, follow);
+  const href = replayViewerHref(gameID, follow, moment);
   // Main opens the viewer on hashchange. Setting the same hash again
   // doesn't fire the event, so fire it ourselves.
   if (window.location.hash === new URL(href, window.location.href).hash) {

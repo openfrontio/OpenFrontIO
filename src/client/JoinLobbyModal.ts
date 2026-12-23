@@ -70,6 +70,7 @@ import {
   followParam,
   followingUrl,
 } from "./replay/ReplayFollow";
+import { momentParam } from "./replay/ReplayMoment";
 import { loadLobbyMap, type LobbyScenarioRef } from "./scenario/LobbyScenario";
 import {
   publishedScenarioName,
@@ -1634,12 +1635,14 @@ export class JoinLobbyModal extends BaseModal {
     // This build can replay it, so open the replay viewer if the player
     // turned it on (and it hasn't sent this game back to the classic replay).
     // A link may name a player to follow (`?player=<publicId>`): their
-    // client id is read from the record as served, which names accounts.
+    // client id is read from the record as served, which names accounts. It
+    // may name the moment to open at too (`&turn=`, `&tile=`).
     const follow = followClientID(
       archiveData,
       followParam(window.location.search),
     );
-    if (openReplayViewer(lobbyId, parsed.data, follow)) {
+    const moment = momentParam(window.location.search);
+    if (openReplayViewer(lobbyId, parsed.data, follow, moment)) {
       this.close();
       return "success";
     }
@@ -1672,7 +1675,7 @@ export class JoinLobbyModal extends BaseModal {
     if (url === null) {
       return false;
     }
-    // Keep the player to follow: the shell's build opens the viewer.
+    // Keep the player to follow and the moment: the shell's build opens the viewer.
     window.location.href = followingUrl(url, window.location.search);
     return true;
   }
