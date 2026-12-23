@@ -41,7 +41,7 @@ const MAX_TEAM_MEMBERS = 50;
 // sibling list would otherwise allow.
 const MAX_POOL_MEMBERS = 8;
 
-function timingSafeEqualStr(a: string, b: string): boolean {
+export function timingSafeEqualStr(a: string, b: string): boolean {
   const ab = Buffer.from(a);
   const bb = Buffer.from(b);
   if (ab.length !== bb.length) return false;
