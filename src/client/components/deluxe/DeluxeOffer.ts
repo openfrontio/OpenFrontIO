@@ -1,11 +1,19 @@
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { analytics } from "../../Analytics";
 import { all, on, whileConnected } from "../../Lifecycle";
-import { lastUserMeResponse } from "../../UserMeBroadcast";
+import { currentCtaVariant } from "../../scenario/MakeYourOwnEnv";
+import { lastUserMeResponse, whenUserMeKnown } from "../../UserMeBroadcast";
+import { UserSettings } from "../../UserSettings";
 import { translateText } from "../../Utils";
-import { hideFloatingTooltip, showFloatingTooltip } from "../FloatingTooltip";
+import {
+  floatingTooltipAnchor,
+  hideFloatingTooltip,
+  hideFloatingTooltipSoon,
+  showFloatingTooltip,
+} from "../FloatingTooltip";
 import "../OfIcon";
 import { steamLogo } from "../SteamLogo";
 import { steamDeluxeUrl } from "../SteamWishlist";
@@ -61,6 +69,9 @@ export type DeluxePlacement =
 /** Who sees it: a player who owns the game, or one who may not. */
 export type DeluxeAudience = "deluxe_store" | "game_store";
 
+// Each offer's tooltips need ids of their own: two offers can be on a page.
+let offerSeq = 0;
+
 /** How much of the offer must be on screen to count as seen. */
 const SEEN_RATIO = 0.5;
 
@@ -102,8 +113,10 @@ const BONUSES: readonly Bonus[] = [
  * is in styles/components/deluxe-offer.css.
  *
  * It counts itself seen (editor_cta_impression) once, the first time it is
- * on screen once the player's account has answered (its audience is theirs
- * then), and counts a click on its link.
+ * on screen once the player's account has answered, and counts a click on
+ * its link: both for the kind of player the account says, which it reads
+ * itself at the time, so no host has to hand it over first. A click before
+ * the account answers is counted once it does.
  */
 @customElement("deluxe-offer")
 export class DeluxeOffer extends LitElement {
@@ -113,7 +126,6 @@ export class DeluxeOffer extends LitElement {
   /** The UTM campaign of its store link. */
   @property({ type: String }) campaign = "deluxe_offer";
   @property({ type: String }) placement: DeluxePlacement = "scenario_offer";
-  @property({ type: String }) audience: DeluxeAudience = "deluxe_store";
   /** Under the Steam button: the Steam app's "I've bought Deluxe". */
   @property({ attribute: false }) actions: TemplateResult | typeof nothing =
     nothing;
@@ -125,6 +137,11 @@ export class DeluxeOffer extends LitElement {
 
   private seen: IntersectionObserver | null = null;
   private counted = false;
+  private settings = new UserSettings();
+  private readonly tipIds = `deluxe-tip-${++offerSeq}`;
+  // How the last press on a bonus was made: a mouse's click leaves the
+  // hover's tooltip be, a tap's or a key's toggles it.
+  private pressedWith = "";
 
   constructor() {
     super();
@@ -176,11 +193,14 @@ export class DeluxeOffer extends LitElement {
   }
 
   private track(event: "editor_cta_impression" | "editor_cta_click") {
-    analytics().track({
-      event,
-      placement: this.placement,
-      variant: this.audience,
-    });
+    const placement = this.placement;
+    whenUserMeKnown((me) =>
+      analytics().track({
+        event,
+        placement,
+        variant: offerAudience(me, this.settings),
+      }),
+    );
   }
 
   private onStoreLink = () => {
@@ -190,10 +210,13 @@ export class DeluxeOffer extends LitElement {
 
   render() {
     const closable = this.onClose !== null;
+    // The drawer's is a group, not a region: the scenario's own offer can be
+    // open under it, and two regions alike would be one too many.
     return html`<section
       class="deluxe-offer deluxe-offer--${this.variant} ${
         closable ? "deluxe-offer--closable" : ""
       }"
+      role=${this.variant === "drawer" ? "group" : "region"}
       aria-label=${translateText("deluxe_offer.title")}
       data-deluxe-offer=${this.variant}
     >
@@ -272,22 +295,45 @@ export class DeluxeOffer extends LitElement {
     return html`<div class="deluxe-bonuses" data-deluxe-bonuses>${items}</div>`;
   }
 
-  // Its tooltip floats in the top layer (FloatingTooltip), so no dialog clips
-  // it; a screen reader reads the same words from inside.
+  // A toggletip: its tooltip floats in the top layer (FloatingTooltip), so no
+  // dialog clips it. A mouse shows it on hover, and may move onto it; a tap,
+  // or Enter, toggles it (a tap doesn't always focus, nor a second one blur);
+  // a keyboard's focus shows it too. A screen reader reads the same words as
+  // the button's description.
   private renderBonus(bonus: Bonus): TemplateResult {
     const tip = translateText(bonus.tipKey, DELUXE_TERMS);
-    const show = (e: Event) =>
-      showFloatingTooltip(e.currentTarget as HTMLElement, html`${tip}`, {
+    const tipId = `${this.tipIds}-${bonus.tone}`;
+    const show = (el: HTMLElement) =>
+      showFloatingTooltip(el, html`${tip}`, {
         align: "center",
+        hoverable: true,
       });
-    return html`<div
+    const byMouse = (e: PointerEvent) => e.pointerType === "mouse";
+    return html`<button
+      type="button"
       class="deluxe-bonus"
-      tabindex="0"
+      aria-describedby=${tipId}
       data-deluxe-bonus=${bonus.tone}
-      @pointerenter=${show}
-      @pointerleave=${hideFloatingTooltip}
-      @focus=${show}
+      @pointerenter=${(e: PointerEvent) => {
+        if (byMouse(e)) show(e.currentTarget as HTMLElement);
+      }}
+      @pointerleave=${(e: PointerEvent) => {
+        if (byMouse(e)) hideFloatingTooltipSoon();
+      }}
+      @pointerdown=${(e: PointerEvent) => (this.pressedWith = e.pointerType)}
+      @focus=${(e: FocusEvent) => {
+        const el = e.currentTarget as HTMLElement;
+        if (focusVisible(el)) show(el);
+      }}
       @blur=${hideFloatingTooltip}
+      @click=${(e: MouseEvent) => {
+        const el = e.currentTarget as HTMLElement;
+        // A key's click (Enter, Space) has no press count.
+        const byKey = e.detail === 0;
+        if (!byKey && this.pressedWith === "mouse") return;
+        if (floatingTooltipAnchor() === el) hideFloatingTooltip();
+        else show(el);
+      }}
     >
       <span class="deluxe-token deluxe-tone-${bonus.tone}" aria-hidden="true">
         <img src=${assetUrl(bonus.icon)} alt="" draggable="false" />
@@ -300,9 +346,9 @@ export class DeluxeOffer extends LitElement {
         <span class="block font-semibold text-white"
           >${translateText(bonus.detailKey, DELUXE_TERMS)}</span
         >
-        <span class="sr-only">${tip}</span>
+        <span id=${tipId} hidden>${tip}</span>
       </span>
-    </div>`;
+    </button>`;
   }
 
   private renderCta(): TemplateResult {
@@ -330,6 +376,28 @@ export class DeluxeOffer extends LitElement {
     >
       <of-icon name="close" .size=${12}></of-icon>
     </button>`;
+  }
+}
+
+/**
+ * For an offer's analytics: whether the player owns the game, as their
+ * account says.
+ */
+export function offerAudience(
+  userMe: UserMeResponse | false,
+  settings: UserSettings,
+): DeluxeAudience {
+  return currentCtaVariant(userMe, settings) === "game_store"
+    ? "game_store"
+    : "deluxe_store";
+}
+
+// Focused the way that shows where focus is: by key, not by a press.
+function focusVisible(el: HTMLElement): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return true;
   }
 }
 

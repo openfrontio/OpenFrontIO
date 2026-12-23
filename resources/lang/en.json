@@ -1131,7 +1131,7 @@
   },
   "deluxe_offer": {
     "boosters": "{count, plural, one {# Booster} other {# Boosters}}",
-    "caps_tip": "{count} usable boosters giving double the Caps for {wins} wins.",
+    "caps_tip": "{count} usable boosters giving {multiplier}× the Caps for {wins} wins.",
     "caps_title": "{multiplier}× Caps",
     "cosmetics_detail": "Cosmetics",
     "cosmetics_tip": "Exclusive territory patterns, cosmetics, and an animated gold Deluxe player card.",
@@ -1139,7 +1139,7 @@
     "editor_body": "Make your own maps and scenarios in the editor. Deluxe owners get new alpha features {days} days before everyone else on Steam.",
     "editor_body_compact": "Make maps in the editor and get new alpha features {days} days early on Steam.",
     "title": "OpenFront Deluxe",
-    "xp_tip": "{count} usable boosters giving double the XP for {matches} matches.",
+    "xp_tip": "{count} usable boosters giving {multiplier}× the XP for {matches} matches.",
     "xp_title": "{multiplier}× XP"
   },
   "desktop_gate": {

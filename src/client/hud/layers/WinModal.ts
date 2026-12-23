@@ -1164,7 +1164,6 @@ export class WinModal extends LitElement implements Controller {
               variant="compact"
               campaign="make_your_own_end_screen"
               placement="end_screen"
-              audience=${variant}
             ></deluxe-offer>`
           : this.turnPromo()
       }

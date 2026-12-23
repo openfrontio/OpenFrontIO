@@ -6,7 +6,7 @@ import { steamLogo } from "../components/SteamLogo";
 import { steamDeluxeUrl, steamStoreUrl } from "../components/SteamWishlist";
 import { usernameText } from "../components/ui/UsernameText";
 import { showInGameConfirm } from "../InGameModal";
-import { on, whileConnected } from "../Lifecycle";
+import { all, on, whileConnected } from "../Lifecycle";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
@@ -21,7 +21,11 @@ export type CtaPlacement = "lobby_map" | "lobby_scenario" | "end_screen";
 const NAME_MARKER = "";
 
 const LINK_CLASS =
-  "inline-flex items-center gap-1 whitespace-nowrap font-bold underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none cursor-pointer";
+  "inline-flex items-center gap-1 whitespace-nowrap rounded-sm font-bold underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current cursor-pointer";
+
+// How much of the credit must be on screen to count as seen, as for the
+// Deluxe offer.
+const SEEN_RATIO = 0.5;
 
 /**
  * The credit for a custom map or scenario, in its lobby and on its end
@@ -54,7 +58,11 @@ export class MakeYourOwnCta extends LitElement {
   @state() private resolved = false;
 
   private settings = new UserSettings();
+  // The placement and scenario last counted seen, and the one being watched
+  // for (on which element): counted once each.
   private impressionKey: string | null = null;
+  private watching: { key: string; credit: Element } | null = null;
+  private seen: IntersectionObserver | null = null;
   // The leave-the-lobby prompt is up: another click doesn't stack a second.
   private confirming = false;
 
@@ -70,7 +78,11 @@ export class MakeYourOwnCta extends LitElement {
         this.userMe = last.response;
         this.resolved = true;
       }
-      return on(document, "userMeResponse", this.onUserMe);
+      // Back on the page: watched for again (updated).
+      this.requestUpdate();
+      return all(on(document, "userMeResponse", this.onUserMe), () =>
+        this.stopSeen(),
+      );
     });
   }
 
@@ -105,17 +117,49 @@ export class MakeYourOwnCta extends LitElement {
     return publishedScenarioAuthor(this.scenarioId) ?? null;
   }
 
+  // Counted once half of it is on screen, for the player's own variant: not
+  // before their account answered, nor before the credit has shown, nor
+  // while something hides it (an end screen put away to spectate: it counts
+  // when it is back).
   updated() {
-    // Counted once it is on screen for the player's own variant: not before
-    // their account answered, nor before the credit has shown, nor inside
-    // something hidden.
-    if (!this.link || !this.resolved || this.variant() === "hidden") return;
     const credit = this.querySelector("[data-make-your-own]");
-    if (credit === null || credit.getClientRects().length === 0) return;
+    if (
+      !this.link ||
+      !this.resolved ||
+      this.variant() === "hidden" ||
+      credit === null
+    ) {
+      this.stopSeen();
+      return;
+    }
     const key = `${this.placement}:${this.scenarioId}`;
     if (this.impressionKey === key) return;
-    this.impressionKey = key;
-    this.track("editor_cta_impression");
+    if (this.watching?.key === key && this.watching.credit === credit) return;
+    this.stopSeen();
+    if (typeof IntersectionObserver === "undefined") return;
+    this.watching = { key, credit };
+    this.seen = new IntersectionObserver(
+      (entries) => {
+        const inView = entries.some(
+          (e) =>
+            e.intersectionRatio >= SEEN_RATIO &&
+            e.boundingClientRect.width > 0 &&
+            e.boundingClientRect.height > 0,
+        );
+        if (!inView) return;
+        this.stopSeen();
+        this.impressionKey = key;
+        this.track("editor_cta_impression");
+      },
+      { threshold: SEEN_RATIO },
+    );
+    this.seen.observe(credit);
+  }
+
+  private stopSeen() {
+    this.seen?.disconnect();
+    this.seen = null;
+    this.watching = null;
   }
 
   private openEditor = async () => {

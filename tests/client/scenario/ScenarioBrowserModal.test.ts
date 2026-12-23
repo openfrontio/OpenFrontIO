@@ -60,6 +60,15 @@ const userMe = vi.hoisted(() => ({
 }));
 vi.mock("../../../src/client/UserMeBroadcast", () => ({
   lastUserMeResponse: () => userMe.last,
+  whenUserMeKnown: (run: (response: unknown) => void) => {
+    if (userMe.last !== null) run(userMe.last.response);
+    else
+      document.addEventListener(
+        "userMeResponse",
+        (e) => run((e as CustomEvent).detail),
+        { once: true },
+      );
+  },
 }));
 
 import { markFeatureSeen } from "../../../src/client/NewFeatures";
@@ -484,6 +493,58 @@ describe("<scenario-browser-modal>", () => {
           },
         ],
       ]);
+    });
+
+    it("counts a click before the account answers once it does, as theirs", async () => {
+      // On the web, where who owns the game is the account's to say.
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      userMe.last = null;
+      const el = await browser();
+      await click(el, "[data-editor-drawer-toggle]");
+      const clicks = () =>
+        track.mock.calls.filter(
+          ([e]) => e.placement === "scenario_header_button",
+        );
+      expect(clicks()).toEqual([]);
+      // It answers: they own the game.
+      const ownsGame = { ...notEntitled.response, steamLicence: true };
+      userMe.last = { response: ownsGame };
+      document.dispatchEvent(
+        new CustomEvent("userMeResponse", { detail: ownsGame }),
+      );
+      expect(clicks()).toEqual([
+        [
+          {
+            event: "editor_cta_click",
+            placement: "scenario_header_button",
+            variant: "deluxe_store",
+          },
+        ],
+      ]);
+    });
+
+    it("leaves Escape to a modal opened over the browser", async () => {
+      userMe.last = notEntitled;
+      const el = await browser();
+      await click(el, "[data-editor-drawer-toggle]");
+      const picker = document.createElement("scenario-browser-picker");
+      document.body.appendChild(picker);
+      await picker.updateComplete;
+      picker.open();
+      await settle(picker);
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(document.activeElement).toBe(document.body);
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await settle(el);
+      expect(picker.isOpen()).toBe(false);
+      expect(drawer(el)!.hasAttribute("data-open")).toBe(true);
+      expect(el.isOpen()).toBe(true);
     });
 
     it("closes on Escape before the browser does, and gives focus back to its button", async () => {

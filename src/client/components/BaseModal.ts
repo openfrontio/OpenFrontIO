@@ -183,6 +183,14 @@ export abstract class BaseModal extends LitElement {
     return this.isModalOpen;
   }
 
+  /** Open, and the last opened of the modals still open: Escape's to close. */
+  protected isTopModal(): boolean {
+    return (
+      this.isModalOpen &&
+      BaseModal.escapeStack[BaseModal.escapeStack.length - 1] === this
+    );
+  }
+
   /**
    * Open the modal. `args` is a loose bag forwarded to onOpen(). The router
    * passes parsed URL params; direct callers can pass whatever they want.

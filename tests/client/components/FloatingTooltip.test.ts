@@ -2,6 +2,7 @@ import { html } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   hideFloatingTooltip,
+  hideFloatingTooltipSoon,
   showFloatingTooltip,
 } from "../../../src/client/components/FloatingTooltip";
 
@@ -35,7 +36,13 @@ afterEach(() => {
   hideFloatingTooltip();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
+
+const press = (target: Element) =>
+  target.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }),
+  );
 
 const tooltip = () => document.querySelector("[role=tooltip]");
 
@@ -48,6 +55,7 @@ describe("showFloatingTooltip", () => {
 
   it("hides once its anchor is hidden under it", () => {
     showFloatingTooltip(anchor, html`Tip`);
+    expect(tooltip()).not.toBeNull();
     shown = false;
     frame();
     expect(tooltip()).toBeNull();
@@ -60,8 +68,39 @@ describe("showFloatingTooltip", () => {
     document.body.appendChild(drawer);
     drawer.appendChild(anchor);
     showFloatingTooltip(anchor, html`Tip`);
-    drawer.inert = true;
+    expect(tooltip()).not.toBeNull();
+    drawer.setAttribute("inert", "");
     frame();
+    expect(tooltip()).toBeNull();
+  });
+
+  it("lets the pointer move onto a hoverable one, and goes once it leaves", () => {
+    vi.useFakeTimers();
+    showFloatingTooltip(anchor, html`Tip`, { hoverable: true });
+    frame();
+    // Off the anchor, across the gap, onto the tooltip.
+    hideFloatingTooltipSoon();
+    tooltip()!.dispatchEvent(
+      new PointerEvent("pointerenter", { pointerType: "mouse" }),
+    );
+    vi.advanceTimersByTime(1000);
+    expect(tooltip()).not.toBeNull();
+    tooltip()!.dispatchEvent(
+      new PointerEvent("pointerleave", { pointerType: "mouse" }),
+    );
+    vi.advanceTimersByTime(1000);
+    expect(tooltip()).toBeNull();
+  });
+
+  it("hides on a press anywhere but its anchor and itself", () => {
+    const elsewhere = document.createElement("div");
+    document.body.appendChild(elsewhere);
+    showFloatingTooltip(anchor, html`Tip`, { hoverable: true });
+    frame();
+    press(anchor);
+    press(tooltip()!);
+    expect(tooltip()).not.toBeNull();
+    press(elsewhere);
     expect(tooltip()).toBeNull();
   });
 });

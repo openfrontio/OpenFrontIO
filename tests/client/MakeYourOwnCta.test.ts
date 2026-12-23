@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gamePortal } from "../../src/client/GamePortal";
 import "../../src/client/scenario/MakeYourOwnCta";
 import type { MakeYourOwnCta } from "../../src/client/scenario/MakeYourOwnCta";
@@ -54,7 +54,50 @@ async function mount(author: string | null | undefined = "VoltMaker") {
   return el;
 }
 
+// jsdom has no IntersectionObserver: this one reports whether `onScreen` at
+// once, as a real one first reports what is on screen, and again on look().
+let onScreen = true;
+let observers: (() => void)[] = [];
+function look() {
+  for (const report of observers) report();
+}
+beforeEach(() => {
+  onScreen = true;
+  observers = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      private off = false;
+      constructor(private readonly seen: IntersectionObserverCallback) {
+        observers.push(() => this.report());
+      }
+      private report() {
+        if (this.off) return;
+        const box = onScreen
+          ? { width: 200, height: 16 }
+          : { width: 0, height: 0 };
+        this.seen(
+          [
+            {
+              intersectionRatio: onScreen ? 1 : 0,
+              boundingClientRect: box,
+            } as IntersectionObserverEntry,
+          ],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      observe() {
+        queueMicrotask(() => this.report());
+      }
+      disconnect() {
+        this.off = true;
+      }
+    },
+  );
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   delete (window as { showPage?: unknown }).showPage;
   document.body.innerHTML = "";
   track.mockClear();
@@ -181,10 +224,6 @@ describe("<make-your-own-cta>", () => {
   });
 
   it("counts the impression of a signed-out player who answers after mounting", async () => {
-    // jsdom has no layout: say it is on screen.
-    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([
-      {},
-    ] as unknown as DOMRectList);
     const el = document.createElement("make-your-own-cta") as MakeYourOwnCta;
     el.scenarioId = "abc";
     el.author = null;
@@ -198,13 +237,24 @@ describe("<make-your-own-cta>", () => {
     );
     await el.updateComplete;
     expect(el.querySelector("[data-make-your-own]")).not.toBeNull();
+    await Promise.resolve();
+    expect(events()).toEqual(["editor_cta_impression"]);
+  });
+
+  it("counts the impression once it is back in view, not while hidden", async () => {
+    // The end screen, put away to spectate before the credit came in.
+    onScreen = false;
+    const el = await mount();
+    await Promise.resolve();
+    expect(el.querySelector("[data-make-your-own]")).not.toBeNull();
+    expect(events()).toEqual([]);
+    onScreen = true;
+    look();
+    look();
     expect(events()).toEqual(["editor_cta_impression"]);
   });
 
   it("is the credit alone, uncounted, without its link", async () => {
-    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([
-      {},
-    ] as unknown as DOMRectList);
     const el = document.createElement("make-your-own-cta") as MakeYourOwnCta;
     el.scenarioId = "abc";
     el.author = "VoltMaker";
@@ -214,6 +264,7 @@ describe("<make-your-own-cta>", () => {
     await el.updateComplete;
     expect(el.querySelector("[data-cta-made]")).not.toBeNull();
     expect(el.querySelector("[data-cta-trigger]")).toBeNull();
+    await Promise.resolve();
     expect(events()).toEqual([]);
   });
 

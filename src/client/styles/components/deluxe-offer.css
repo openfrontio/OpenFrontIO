@@ -376,9 +376,11 @@ deluxe-offer {
   }
 }
 
+/* A button (a toggletip), laid out as the row's text. */
 .deluxe-bonus {
   display: flex;
   align-items: center;
+  text-align: start;
   gap: calc(var(--spacing) * 2);
   padding: calc(var(--spacing) * 0.5);
   white-space: nowrap;

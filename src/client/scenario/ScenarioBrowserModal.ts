@@ -9,10 +9,7 @@ import {
 } from "../Api";
 import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
-import {
-  type DeluxeAudience,
-  SCENARIO_EDITOR_FEATURE,
-} from "../components/deluxe/DeluxeOffer";
+import { SCENARIO_EDITOR_FEATURE } from "../components/deluxe/DeluxeOffer";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
 import "../components/OfIcon";
 import {
@@ -33,7 +30,7 @@ import {
 } from "../DesktopShell";
 import { all, type Cleanup, on, whileConnected } from "../Lifecycle";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
-import { lastUserMeResponse } from "../UserMeBroadcast";
+import { lastUserMeResponse, whenUserMeKnown } from "../UserMeBroadcast";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
 import {
@@ -377,19 +374,14 @@ export class ScenarioBrowserModal extends BaseModal {
       : null;
   }
 
-  // For analytics: whether the player owns the game.
-  private audience(): DeluxeAudience {
-    return currentCtaVariant(this.userMe, this.settings) === "game_store"
-      ? "game_store"
-      : "deluxe_store";
-  }
-
   // Escape closes the open drawer, not the browser. Only Escape: a click on
   // the sidebar or outside still leaves, drawer and all.
   private onDrawerEscape = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || !this.isModalOpen || !this.editorDrawer) return;
+    if (e.key !== "Escape" || !this.editorDrawer) return;
     if (this.editorPitch() === null) return;
-    // Not the Escape of something over the browser (a dialog with focus).
+    // Not the Escape of something over the browser: another modal opened
+    // since, or a dialog with focus.
+    if (!this.isTopModal()) return;
     const active = document.activeElement;
     if (active !== null && active !== document.body && !this.contains(active)) {
       return;
@@ -405,12 +397,24 @@ export class ScenarioBrowserModal extends BaseModal {
   };
 
   // A player who went for the editor and can't open it here: counted when
-  // the drawer opens, not when it closes.
+  // the drawer opens, not when it closes, as the kind of player their account
+  // says. Clicked before it answered, it is counted once it does, unless it
+  // turns out the button wasn't theirs (they can open the editor here).
   private trackEditorButton() {
-    analytics().track({
-      event: "editor_cta_click",
-      placement: "scenario_header_button",
-      variant: this.editorPitch() === "steam" ? "web_access" : this.audience(),
+    whenUserMeKnown((me) => {
+      const variant = currentCtaVariant(me, this.settings);
+      if (
+        variant !== "web_access" &&
+        variant !== "deluxe_store" &&
+        variant !== "game_store"
+      ) {
+        return;
+      }
+      analytics().track({
+        event: "editor_cta_click",
+        placement: "scenario_header_button",
+        variant,
+      });
     });
   }
 
@@ -1265,7 +1269,6 @@ export class ScenarioBrowserModal extends BaseModal {
       campaign="scenario_editor_header"
       placement="scenario_header"
       .feature=${SCENARIO_EDITOR_FEATURE}
-      .audience=${this.audience()}
       .onStoreClick=${isSteamShell() ? this.onGetDlc : null}
       .actions=${check ? this.renderDlcBought() : nothing}
       .notice=${check ? this.renderDlcCheck() : null}
@@ -1633,7 +1636,6 @@ export class ScenarioBrowserModal extends BaseModal {
           campaign="scenario_offer"
           placement="scenario_offer"
           .feature=${SCENARIO_EDITOR_FEATURE}
-          .audience=${this.audience()}
           .onStoreClick=${shell ? this.onGetDlc : null}
           .actions=${shell ? this.renderDlcBought() : nothing}
           .notice=${shell ? this.renderDlcCheck() : null}

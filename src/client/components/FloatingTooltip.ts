@@ -1,5 +1,5 @@
 import { html, render, TemplateResult } from "lit";
-import { type Cleanup, on } from "../Lifecycle";
+import { all, type Cleanup, on } from "../Lifecycle";
 
 /**
  * A hover tooltip rendered into <body>, so it floats above cards and modal
@@ -10,33 +10,60 @@ import { type Cleanup, on } from "../Lifecycle";
  * While shown it follows the anchor every frame, and hides itself if the
  * anchor leaves the page or stops showing (lobby cards re-render under the
  * pointer, and a modal or drawer can hide under it, so mouseleave isn't
- * guaranteed). Escape dismisses it, before anything else
- * Escape would close.
+ * guaranteed). Escape dismisses it, before anything else Escape would close,
+ * and so does a press anywhere but the anchor and the tooltip (a tap
+ * elsewhere, where nothing takes focus to blur the anchor).
  */
 let host: HTMLDivElement | null = null;
 let anchor: HTMLElement | null = null;
 let align: TooltipAlign = "end";
 let frame: number | null = null;
-let stopEscape: Cleanup | null = null;
+let stopListening: Cleanup | null = null;
+let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
 const GAP = 6;
 const MARGIN = 8;
+// Time for the pointer to cross the gap from the anchor to a hoverable one.
+const HIDE_DELAY_MS = 150;
 
 /** Which part of the anchor the tooltip lines up with. */
 export type TooltipAlign = "end" | "center";
 
+export interface TooltipOptions {
+  align?: TooltipAlign;
+  /**
+   * The pointer may move onto it to read it, without it going: the anchor
+   * hides it with hideFloatingTooltipSoon, and the tooltip stays while the
+   * pointer is over it.
+   */
+  hoverable?: boolean;
+}
+
 export function showFloatingTooltip(
   target: HTMLElement,
   content: TemplateResult,
-  options: { align?: TooltipAlign } = {},
+  options: TooltipOptions = {},
 ): void {
-  host ??= createHost();
+  cancelHideSoon();
+  // A host taken off the page with what held it is made again.
+  if (host === null || !host.isConnected) host = createHost();
   anchor = target;
   align = options.align ?? "end";
+  const hoverable = options.hoverable ?? false;
   render(
     html`<div
       role="tooltip"
-      class="pointer-events-none fixed z-[10030] w-max max-w-64 rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-left text-xs normal-case tracking-normal text-white shadow-xl"
+      class="${
+        hoverable ? "pointer-events-auto" : "pointer-events-none"
+      } fixed z-[10030] w-max max-w-64 rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-left text-xs normal-case tracking-normal text-white shadow-xl"
+      @pointerenter=${hoverable ? cancelHideSoon : null}
+      @pointerleave=${
+        hoverable
+          ? (e: PointerEvent) => {
+              if (e.pointerType === "mouse") hideFloatingTooltipSoon();
+            }
+          : null
+      }
     >
       ${content}
     </div>`,
@@ -45,18 +72,41 @@ export function showFloatingTooltip(
   if (host.popover === "manual" && !host.matches(":popover-open")) {
     host.showPopover();
   }
-  stopEscape ??= on(window, "keydown", onEscape, true);
+  stopListening ??= all(
+    on(window, "keydown", onEscape, true),
+    on(document, "pointerdown", onPressElsewhere, true),
+  );
   // Placed now, at this anchor: not a frame late at the last one's.
   if (frame !== null) cancelAnimationFrame(frame);
   follow();
 }
 
+/** The element whose tooltip is showing, or null. */
+export function floatingTooltipAnchor(): HTMLElement | null {
+  return anchor;
+}
+
+/**
+ * Hides it in a moment, unless it is shown again or the pointer reaches it
+ * (a hoverable one) first.
+ */
+export function hideFloatingTooltipSoon(): void {
+  cancelHideSoon();
+  hideTimer = setTimeout(hideFloatingTooltip, HIDE_DELAY_MS);
+}
+
+function cancelHideSoon(): void {
+  if (hideTimer !== null) clearTimeout(hideTimer);
+  hideTimer = null;
+}
+
 export function hideFloatingTooltip(): void {
+  cancelHideSoon();
   if (frame !== null) cancelAnimationFrame(frame);
   frame = null;
   anchor = null;
-  stopEscape?.();
-  stopEscape = null;
+  stopListening?.();
+  stopListening = null;
   if (!host) return;
   render(html``, host);
   if (host.popover === "manual" && host.matches(":popover-open")) {
@@ -81,6 +131,13 @@ function onEscape(e: KeyboardEvent): void {
   if (e.key !== "Escape" || anchor === null) return;
   e.stopImmediatePropagation();
   e.preventDefault();
+  hideFloatingTooltip();
+}
+
+function onPressElsewhere(e: PointerEvent): void {
+  const target = e.target as Node | null;
+  if (target === null || anchor === null) return;
+  if (anchor.contains(target) || host?.contains(target)) return;
   hideFloatingTooltip();
 }
 
