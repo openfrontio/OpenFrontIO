@@ -54,6 +54,7 @@ import type { CueCategory } from "./sound/Sounds";
 import {
   STAFF_TAG_SAVED_EVENT,
   type StaffTagSaved,
+  staffTagConfirmations,
   withLatestStaffTag,
 } from "./StaffTagEvents";
 import { saveStaffTag } from "./StaffTagSave";
@@ -529,13 +530,19 @@ export class UserSettingModal extends BaseModal {
     const account = this.staffTag.publicId;
     if (account === null) return;
     const before = this.staffTag.show;
+    const confirmedBefore = staffTagConfirmations();
     const forAccount = () => this.staffTag.publicId === account;
     this.staffTag = { ...this.staffTag, show };
     this.staffTagBusy = true;
     // Rendered before the request: a broadcast that sets the switch back
     // while it's out then reaches the box too.
     await this.updateComplete;
-    const result = await saveStaffTag(account, show, forAccount);
+    const result = await saveStaffTag(
+      account,
+      show,
+      forAccount,
+      confirmedBefore,
+    );
     this.staffTagBusy = false;
     if (!forAccount()) return;
     if (result.kind === "saved") {

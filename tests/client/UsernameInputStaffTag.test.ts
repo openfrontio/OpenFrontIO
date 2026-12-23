@@ -69,8 +69,11 @@ vi.mock("../../src/client/Utils", async (importOriginal) => ({
   translateText: (key: string) => key,
 }));
 
-import "../../src/client/UsernameInput";
-import type { UsernameInput as UsernameInputEl } from "../../src/client/UsernameInput";
+// A value import, so it also registers <username-input>.
+import {
+  STAFF_TAG_JOIN_WAIT_MS,
+  type UsernameInput as UsernameInputEl,
+} from "../../src/client/UsernameInput";
 import type { UserSettingModal } from "../../src/client/UserSettingModal";
 import "../../src/client/UserSettingModal";
 import { UserSettings } from "../../src/client/UserSettings";
@@ -690,6 +693,52 @@ describe("home name bar: staff tag", () => {
   });
 });
 
+describe("joining while a staff tag save is out", () => {
+  it("with no save out, the join's clan check is unchanged", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await flush(el);
+    expect(el.getClanCheck()).toBe(el.getClanCheck());
+    await expect(el.getClanCheck()).resolves.toBe("ABC");
+  });
+
+  it("waits for the save, so the server reads the new choice", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // off, out
+    await flush(el);
+    let joined: string | null | undefined;
+    void el.getClanCheck().then((t) => (joined = t));
+    await flush(el);
+    expect(joined).toBeUndefined();
+    await answer(0, true, el);
+    expect(joined).toBe("NRD");
+  });
+
+  it("joins anyway after a short wait if the save is slow", async () => {
+    storeClan("ABC");
+    const el = await mount();
+    broadcast(staff(true));
+    await openMenu(el);
+    clanOption(el, "NRD").click();
+    await flush(el);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      let joined: string | null | undefined;
+      void el.getClanCheck().then((t) => (joined = t));
+      await vi.advanceTimersByTimeAsync(STAFF_TAG_JOIN_WAIT_MS - 100);
+      expect(joined).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(joined).toBe("NRD");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("home name bar and Settings stay in step", () => {
   type Modal = UserSettingModal & { updateComplete: Promise<unknown> };
   async function mountSettings(): Promise<Modal> {
@@ -716,6 +765,47 @@ describe("home name bar and Settings stay in step", () => {
     await answer(0, true, el);
     await s.updateComplete;
     expect(toggle(s).checked).toBe(false);
+  });
+
+  const flipSettings = async (s: Modal, to: boolean) => {
+    const input = toggle(s).querySelector<HTMLInputElement>("input")!;
+    input.checked = to;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush(s);
+  };
+
+  it("a Settings save that fails after an older menu save was confirmed keeps the stored choice", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    const s = await mountSettings();
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // menu: off, out
+    await flush(el);
+    await flipSettings(s, false); // Settings: off, waits (its baseline: on)
+    await answer(0, true, el); // the menu's off is stored
+    await s.updateComplete;
+    expect(toggle(s).checked).toBe(false);
+    await answer(1, false, el); // Settings' own save fails
+    await s.updateComplete;
+    // Stored: off. It must not go back to the on it started from.
+    expect(toggle(s).checked).toBe(false);
+  });
+
+  it("a failed Settings save rolls back even with a newer menu save waiting", async () => {
+    const el = await mount();
+    broadcast(staff(true));
+    const s = await mountSettings();
+    await flipSettings(s, false); // Settings: off, out
+    await openMenu(el);
+    clanOption(el, "NRD").click(); // menu: off, waits
+    await flush(el);
+    await answer(0, false, el); // Settings' save fails
+    await s.updateComplete;
+    expect(toggle(s).checked).toBe(true);
+    await answer(1, false, el); // the menu's fails too (and no re-read)
+    await s.updateComplete;
+    expect(toggle(s).checked).toBe(true);
+    expect(buttonStaff(el)).toBe("lead_mod");
   });
 
   it("the Settings switch moves the button once saved", async () => {

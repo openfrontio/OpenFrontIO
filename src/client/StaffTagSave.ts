@@ -13,8 +13,10 @@ export type StaffTagSaveResult =
   // Stored. `show` is the API's answer.
   | { kind: "saved"; show: boolean }
   // Not stored, for this account. `rollBack` is true when the caller should
-  // put its control back as it was: no newer save is waiting and none was
-  // confirmed meanwhile (that one has set the control already).
+  // put its control back as it was: no save was confirmed since the caller
+  // took its baseline (one that was has set the control already). A newer
+  // save still waiting doesn't stop it: it reaches the control only when it
+  // is confirmed, and may fail too.
   | { kind: "failed"; rollBack: boolean }
   // Signed out, or another account now: its own profile broadcast sets the
   // control.
@@ -35,11 +37,14 @@ export function saveStaffTag(
   account: string,
   show: boolean,
   stillWanted: () => boolean = () => true,
+  // staffTagConfirmations() when the caller took the value it would roll
+  // back to.
+  confirmedBefore: number = staffTagConfirmations(),
 ): Promise<StaffTagSaveResult> {
   const mine = ++asked;
   const start = () =>
     mine === asked
-      ? runSave(account, show, stillWanted, () => mine === asked)
+      ? runSave(account, show, stillWanted, confirmedBefore)
       : Promise.resolve({ kind: "dropped" } as const);
   // With nothing out it leaves at once, so the request is sent before this
   // returns.
@@ -56,13 +61,20 @@ export function saveStaffTag(
   return run;
 }
 
+/**
+ * Settles once no save is out or waiting, or null if none is. Never
+ * rejects.
+ */
+export function staffTagSavesSettled(): Promise<void> | null {
+  return current === null ? null : current.then(() => undefined);
+}
+
 async function runSave(
   account: string,
   show: boolean,
   stillWanted: () => boolean,
-  isNewest: () => boolean,
+  confirmedBefore: number,
 ): Promise<StaffTagSaveResult> {
-  const confirmedBefore = staffTagConfirmations();
   const result = await setStaffTagVisibility(
     show,
     () => stillWanted() && currentPublicId() === account,
@@ -93,6 +105,6 @@ async function runSave(
   void broadcastFreshUserMe().catch(() => false);
   return {
     kind: "failed",
-    rollBack: isNewest() && staffTagConfirmations() === confirmedBefore,
+    rollBack: staffTagConfirmations() === confirmedBefore,
   };
 }

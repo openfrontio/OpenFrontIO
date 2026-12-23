@@ -36,7 +36,7 @@ import {
   withLatestStaffTag,
   withSaveSince,
 } from "./StaffTagEvents";
-import { saveStaffTag } from "./StaffTagSave";
+import { saveStaffTag, staffTagSavesSettled } from "./StaffTagSave";
 import {
   parseSteamGrantStore,
   STEAM_GRANT_NOTICE_KEY,
@@ -67,6 +67,8 @@ interface LangSelectorLike {
 
 const usernameKey: string = "username";
 const clanTagKey: string = "clanTag";
+// The longest a join waits for a "Show staff tag" save still out.
+export const STAFF_TAG_JOIN_WAIT_MS = 2000;
 const useVerifiedNameKey: string = "useVerifiedName";
 // "The stored username is one we generated, not one the player chose." Written
 // alongside the name itself; see usernameIsGenerated.
@@ -495,8 +497,14 @@ export class UsernameInput extends LitElement {
     }
     const save = ++this.staffTagSaves;
     this.staffTagPending = { publicId: account, show };
+    const confirmedBefore = staffTagConfirmations();
     this.staffTag = { ...this.staffTag, show };
-    const result = await saveStaffTag(account, show, forAccount);
+    const result = await saveStaffTag(
+      account,
+      show,
+      forAccount,
+      confirmedBefore,
+    );
     // A newer pick is out: it decides the button when it settles.
     if (save !== this.staffTagSaves) return;
     this.staffTagPending = null;
@@ -878,7 +886,19 @@ export class UsernameInput extends LitElement {
   // dropped). The join flow awaits this so the ownership check — kicked off on
   // input — can run in parallel with the WebSocket handshake.
   public getClanCheck(): Promise<string | null> {
-    return this.clanCheck;
+    // The join sends once this settles (ClientGameRunner), and the server
+    // reads "Show staff tag" then: a save still out (a clan picked just
+    // before Play) would join with the old choice. Wait for it, briefly: a
+    // slow API never stops anyone playing. With none out, nothing changes.
+    const saving = staffTagSavesSettled();
+    if (saving === null) return this.clanCheck;
+    const waited = Promise.race([
+      saving,
+      new Promise<void>((resolve) =>
+        setTimeout(resolve, STAFF_TAG_JOIN_WAIT_MS),
+      ),
+    ]);
+    return Promise.all([this.clanCheck, waited]).then(([tag]) => tag);
   }
 
   // Resolves once the one-shot Steam name-seed has settled (immediately for

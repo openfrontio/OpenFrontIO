@@ -8,7 +8,10 @@ vi.mock("../../src/client/ClientEnv", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/ClientEnv")>()),
 }));
 
-import { setStaffTagVisibility } from "../../src/client/Api";
+import {
+  setStaffTagVisibility,
+  STAFF_TAG_SAVE_TIMEOUT_MS,
+} from "../../src/client/Api";
 import { logOut } from "../../src/client/Auth";
 import { ClientEnv } from "../../src/client/ClientEnv";
 
@@ -55,6 +58,27 @@ describe("setStaffTagVisibility", () => {
     expect(init.method).toBe("PUT");
     expect(init.headers.Authorization).toBe("Bearer t");
     expect(JSON.parse(init.body)).toEqual({ show: false });
+  });
+
+  it("gives up after a bounded time, as a failed save", async () => {
+    // The timeout signal, fired by the test instead of after 10 s.
+    const timer = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timer.signal);
+    fetchSpy.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("timed out", "TimeoutError")),
+          );
+        }),
+    );
+    const pending = setStaffTagVisibility(true);
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    expect(timeout).toHaveBeenCalledWith(STAFF_TAG_SAVE_TIMEOUT_MS);
+    timer.abort();
+    expect(await pending).toEqual({ ok: false, code: "failed" });
   });
 
   it("maps 403 (not staff) to failed", async () => {

@@ -567,6 +567,8 @@ export type SetStaffTagResult =
 // PUT, and again on a 401, as saveCardLoadout does: reading the token can
 // wait on a refresh, and a sign-out or another account's sign-in meanwhile
 // must neither get this choice nor be signed out by this request's 401.
+export const STAFF_TAG_SAVE_TIMEOUT_MS = 10_000;
+
 export async function setStaffTagVisibility(
   show: boolean,
   stillWanted: () => boolean = () => true,
@@ -581,6 +583,9 @@ export async function setStaffTagVisibility(
         Authorization: authorization,
       },
       body: JSON.stringify({ show }),
+      // A save that never answers would hold up every later one (they run
+      // one at a time, StaffTagSave.ts): give up and count it as failed.
+      signal: AbortSignal.timeout(STAFF_TAG_SAVE_TIMEOUT_MS),
     });
     if (response.status === 401) {
       if (!stillWanted()) return { ok: false, code: "cancelled" };
