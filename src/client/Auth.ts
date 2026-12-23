@@ -24,6 +24,7 @@ import {
   loginFailReason,
   noteEmailLoginSucceeded,
   noteLoginSucceeded,
+  trackGuestSignedIn,
   trackLoginFail,
 } from "./LoginTracking";
 import type { SteamTicketResult } from "./SteamSDK";
@@ -33,6 +34,11 @@ import { generateCryptoRandomUUID, translateText } from "./Utils";
 export type UserAuth = { jwt: string; claims: TokenPayload } | false;
 
 const PERSISTENT_ID_KEY = "player_persistent_id";
+
+// A game-portal guest's refresh token. The portal runs us in a cross-site
+// iframe, which never gets the refresh cookie, so the guest's token is kept
+// here and sent in the /auth/refresh body instead (doPortalGuestRefresh).
+const PORTAL_GUEST_TOKEN_KEY = "portal_guest_token";
 
 // Prefix for caching the active publicId returned by /users/@me keyed by
 // the player's persistent ID (sub claim in JWT). Keyed by persistent ID rather
@@ -67,6 +73,10 @@ let __sessionReplacements = 0;
 // first userAuth()), then "settled" (a 401, a rejection, a success or a
 // logout) or "unreachable".
 let __lastExchange: "none" | "settled" | "unreachable" = "none";
+
+// The session is a portal guest's (doPortalGuestRefresh), so a portal
+// sign-in that replaces it leaves that guest behind.
+let __portalGuest = false;
 
 let __sessionState: DesktopSessionState = { status: "unknown" };
 
@@ -573,6 +583,7 @@ function announceLoggedOut(): void {
 export function clearLocalSession(): void {
   const hadSession = __jwt !== null;
   __jwt = null;
+  __portalGuest = false;
   __lastExchange = "settled";
   updateUserSettingsForJwt(null);
   localStorage.removeItem(PERSISTENT_ID_KEY);
@@ -841,10 +852,11 @@ async function doRefreshJwt(): Promise<void> {
     const token = await gamePortal.getUserToken();
     if (token) {
       // Signed-in portal account: exchange their token for our session.
-      // No portal account / not signed in falls through to the guest flow
-      // below.
       return doPortalLogin(portal, token);
     }
+    // No portal account / not signed in: a guest, kept across page loads by
+    // a token in localStorage rather than the cookie.
+    return doPortalGuestRefresh();
   }
   try {
     console.log("Refreshing jwt");
@@ -889,6 +901,95 @@ async function doRefreshJwt(): Promise<void> {
     __jwt = null;
     __lastExchange = "unreachable";
     return;
+  }
+}
+
+// A portal guest's /auth/refresh. The token rotates on every use, and the
+// server revokes the guest if a replaced token is sent again, so tabs of the
+// portal (which share localStorage) take turns: each reads the token only
+// once the previous refresh has stored its replacement.
+async function doPortalGuestRefresh(): Promise<void> {
+  if (typeof navigator !== "undefined" && navigator.locks) {
+    return navigator.locks.request(PORTAL_GUEST_TOKEN_KEY, () =>
+      portalGuestRefresh(),
+    );
+  }
+  return portalGuestRefresh();
+}
+
+async function portalGuestRefresh(): Promise<void> {
+  const guestToken = readPortalGuestToken();
+  try {
+    console.log("Refreshing portal guest");
+    const response = await fetch(getApiBase() + "/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        guestToken === null ? { portal: true } : { portal: true, guestToken },
+      ),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 401) {
+      if (guestToken !== null) {
+        // This guest can't be resumed (expired, revoked, or it has since
+        // signed in, paid or been banned): start a new one.
+        forgetPortalGuestToken();
+        return portalGuestRefresh();
+      }
+      console.warn("Refresh rejected", response);
+      __lastExchange = "settled";
+      void logOut();
+      return;
+    }
+    if (response.status !== 200) {
+      // Transient, as in doRefreshJwt: keep the token, retry next time.
+      console.warn("Refresh failed", response);
+      __jwt = null;
+      __lastExchange = "unreachable";
+      return;
+    }
+    const json = await response.json();
+    const { jwt, expiresIn } = json;
+    // Absent from an API that predates portal guests: nothing to keep, and
+    // the next load starts a new guest, as it always has.
+    if (typeof json.guestToken === "string") {
+      storePortalGuestToken(json.guestToken);
+    }
+    __expiresAt = Date.now() + expiresIn * 1000;
+    __lastExchange = "settled";
+    __jwt = jwt;
+    __portalGuest = true;
+    updateUserSettingsForJwt(jwt);
+  } catch (e) {
+    console.warn("Refresh failed", e);
+    __jwt = null;
+    __lastExchange = "unreachable";
+  }
+}
+
+// Storage can be unavailable in a portal's iframe (blocked third-party
+// storage): the guest then lasts only as long as the page, as before.
+function readPortalGuestToken(): string | null {
+  try {
+    return localStorage.getItem(PORTAL_GUEST_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storePortalGuestToken(token: string): void {
+  try {
+    localStorage.setItem(PORTAL_GUEST_TOKEN_KEY, token);
+  } catch {
+    // As above.
+  }
+}
+
+function forgetPortalGuestToken(): void {
+  try {
+    localStorage.removeItem(PORTAL_GUEST_TOKEN_KEY);
+  } catch {
+    // As above.
   }
 }
 
@@ -958,6 +1059,9 @@ async function doPortalLogin(
     console.log(`${portal} login succeeded`);
     __lastExchange = "settled";
     __jwt = jwt;
+    __portalGuest = false;
+    // Signed in: the guest this browser kept is done with.
+    forgetPortalGuestToken();
     updateUserSettingsForJwt(jwt);
   } catch (e) {
     console.warn(`${portal} login failed`, e);
@@ -1041,9 +1145,22 @@ export async function reauthAfterPortalChange(): Promise<UserAuth> {
         await __refreshPromise.catch(() => {});
       }
       __sessionReplacements++;
+      // The guest a portal sign-in leaves behind: the portal account is its
+      // own, nothing is merged into it.
+      const guestPublicId = __portalGuest ? currentPublicId() : null;
       __jwt = null;
       __expiresAt = 0;
-      return await userAuth();
+      const result = await userAuth();
+      const portal = gamePortal.name();
+      if (
+        result !== false &&
+        !__portalGuest &&
+        guestPublicId !== null &&
+        portal !== null
+      ) {
+        trackGuestSignedIn(guestPublicId, portal);
+      }
+      return result;
     } finally {
       __reauthPromise = null;
     }
