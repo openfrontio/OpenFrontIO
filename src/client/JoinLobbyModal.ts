@@ -9,6 +9,7 @@ import {
   GAME_ID_REGEX,
   GameConfig,
 } from "@openfront/engine-api/Schemas";
+import { nationCountForGame } from "@openfront/engine-lib/game/NationCount";
 import {
   canKickRole,
   type UserMeResponse,
@@ -82,7 +83,6 @@ import "./components/CopyButton";
 import { lastUserMeResponse } from "./UserMeBroadcast";
 import "./components/LobbyPlayerView";
 import "./components/LobbyStoreRow";
-import { nationsConfigToSlider } from "./utilities/GameConfigHelpers";
 import {
   disabledUnitsBox,
   hostCheatsBox,
@@ -586,10 +586,11 @@ export class JoinLobbyModal extends BaseModal {
                               this.gameConfig?.gameType === GameType.Public
                             }
                             .nationCount=${
-                              this.scenario === null
-                                ? nationsConfigToSlider(
-                                    this.gameConfig?.nations ?? "default",
+                              this.scenario === null && this.gameConfig !== null
+                                ? nationCountForGame(
+                                    this.gameConfig,
                                     this.nationCount ?? 0,
+                                    playerCount,
                                   )
                                 : 0
                             }
