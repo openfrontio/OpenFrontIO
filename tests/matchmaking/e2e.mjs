@@ -102,13 +102,41 @@ const dumpConsoles = () => {
 };
 
 // The dev game server runs 2 workers (ServerEnv's dev-default cluster map);
-// the worker path is derived from the gameId, so just probe both.
+// the worker path is derived from the gameId, so just probe both. A dev server
+// started with LOBBY_PREVIEW_KEY set needs the same value here.
 const fetchGameInfo = async (gameId) => {
+  const headers = process.env.LOBBY_PREVIEW_KEY
+    ? { "x-lobby-preview-key": process.env.LOBBY_PREVIEW_KEY }
+    : {};
   for (const worker of ["w0", "w1"]) {
     const res = await fetch(
       `http://localhost:9000/${worker}/api/game/${gameId}`,
+      { headers },
     );
     if (res.ok) return res.json();
+  }
+  return null;
+};
+
+// GET /api/game/:id no longer lists the players, so who joined comes from the
+// admin-bot roster. start:server-dev fixes the dev server's key to this one.
+const ADMIN_BOT_KEY = "WARNING_DEV_ADMIN_BOT_KEY_DO_NOT_USE_IN_PRODUCTION";
+const fetchRoster = async (gameId) => {
+  for (const worker of ["w0", "w1"]) {
+    const res = await fetch(
+      `http://localhost:9000/${worker}/api/adminbot/game/${gameId}/roster`,
+      { headers: { "x-admin-bot-key": ADMIN_BOT_KEY } },
+    );
+    if (res.status === 401) throw new Error("admin-bot key rejected");
+    if (res.ok) {
+      // One entry per person: a reconnect adds a second record for the same
+      // player, which must not count as another player joining.
+      const byPlayer = new Map();
+      for (const p of (await res.json()).players) {
+        byPlayer.set(p.publicId ?? p.clientID, p);
+      }
+      return [...byPlayer.values()];
+    }
   }
   return null;
 };
@@ -203,8 +231,8 @@ try {
   try {
     await waitFor(
       async () => {
-        const now = await fetchGameInfo(gameId);
-        return (now?.clients?.length ?? 0) === PLAYER_COUNT;
+        const players = await fetchRoster(gameId);
+        return (players?.length ?? 0) === PLAYER_COUNT;
       },
       {
         timeoutMs: 60000,

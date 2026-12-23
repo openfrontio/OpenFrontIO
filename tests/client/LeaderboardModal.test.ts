@@ -1074,7 +1074,9 @@ describe("LeaderboardModal", () => {
       await getPlayerList()!.loadPlayerLeaderboard(true);
       const toggle =
         modal.querySelector<HTMLButtonElement>("[data-past-season]")!;
-      expect(toggle.textContent).toContain("leaderboard_modal.past_season");
+      expect(toggle.textContent).toContain(
+        "leaderboard_modal.past_season_results",
+      );
       toggle.click();
       await vi.waitFor(() =>
         expect(fetchSeasonStandings).toHaveBeenCalledWith(1, "1v1"),
@@ -1085,7 +1087,7 @@ describe("LeaderboardModal", () => {
       });
       expect(
         modal.querySelector("[data-past-season-title]")?.textContent,
-      ).toContain("leaderboard_modal.past_season_title");
+      ).toContain("leaderboard_modal.past_season_standings");
       const rows = modal.querySelectorAll("[data-past-season-row]");
       expect(rows[0].textContent).toContain("Champ");
       expect(rows[0].textContent).toContain("2140");

@@ -17,6 +17,7 @@ import {
   type CardItem,
   type CardItemType,
   cardItemName,
+  isSold,
 } from "../card/CardItems";
 import "../card/CardItemPreview";
 import "../card/PlayerCard";
@@ -538,6 +539,16 @@ export class InventoryCardTab extends LitElement {
         continue;
       }
       const resolved = this.resolve(type, item);
+      // A tracker that isn't sold is granted (Cases and Players banned,
+      // linked to staff roles): only its owners see it, as there is nothing
+      // to buy.
+      if (
+        type === "cardTracker" &&
+        resolved.relationship !== "owned" &&
+        !isSold(item)
+      ) {
+        continue;
+      }
       const base = itemStateOf(resolved, false);
       // Filtered by whether the player owns it, not by its tile's label: an
       // unowned pick (unsaved) is still Not owned.

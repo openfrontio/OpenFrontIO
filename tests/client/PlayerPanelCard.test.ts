@@ -100,12 +100,14 @@ const CARD: PlayerCard = {
 function player(
   clientID: string | null,
   type: PlayerType = PlayerType.Human,
+  staff: string | null = null,
 ): PlayerView {
   return {
     id: () => clientID ?? "bot",
     name: () => `name-${clientID}`,
     displayName: () => `name-${clientID}`,
     clanTag: () => "UN",
+    staffRole: () => staff,
     type: () => type,
     clientID: () => clientID,
     cosmetics: { flag: "/flags/gb.svg" },
@@ -154,6 +156,21 @@ describe("player panel: the compact card", () => {
     cards = saved;
     return out;
   };
+
+  it("a staff member without a card gets the coloured tag in the header", () => {
+    cards = {};
+    const out = row(player("vet", PlayerType.Human, "mod"));
+    expect(out).toContain("data-staff-tag");
+    expect(out).toContain("staff_tag.mod");
+    expect(row(player("vet"))).not.toContain("data-staff-tag");
+  });
+
+  it("hands a staff member's role to the card, keeping the real clan", () => {
+    const out = row(player("vet", PlayerType.Human, "lead_mod"));
+    expect(out).toContain('"staff":"lead_mod"');
+    expect(out).toContain('"clanTag":"UN"');
+    expect(row(player("vet"))).not.toContain('"staff"');
+  });
 
   it("a card owner gets the compact card in place of the identity row", () => {
     const out = row(player("vet"));

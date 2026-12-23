@@ -215,6 +215,10 @@ import {
   promotionsPromptDue,
   promotionsPromptStringsReady,
 } from "./Promotions";
+import {
+  maybeOfferStarterPack,
+  starterOfferDeps,
+} from "./StarterPackOfferTrigger";
 import { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
 import "./components/BannedModal";
@@ -1181,6 +1185,30 @@ class Client {
           )
         ) {
           return;
+        }
+        // Nothing else to say this launch: the starter pack offer may take it
+        // (OPE-1091). Leaving a finished game reloads the page, so this is
+        // also the "back on the homepage" moment.
+        // A pending warning or a ban leaves no interrupt chosen too (it makes
+        // the homepage "unclean" for them), and must keep the screen to itself.
+        const offerBlocked =
+          (userMeResponse.pendingWarnings ?? []).length > 0 ||
+          Boolean(userMeResponse.ban);
+        if (interrupt === null && !offerBlocked) {
+          void maybeOfferStarterPack(
+            "home",
+            {},
+            {
+              ...starterOfferDeps(),
+              userMe: () => userMeResponse,
+              // homepageStillThisProfile, not homepageIsClean: a later profile
+              // run (a sign-out mid-load) cancels this one, so the offer never
+              // shows another account's name or ownership.
+              stillWanted: () =>
+                homepageStillThisProfile() &&
+                !document.body.classList.contains("page-open"),
+            },
+          );
         }
         await runBootInterrupt(
           interrupt,
@@ -2626,6 +2654,30 @@ class Client {
     );
   }
 
+  // The starter pack offer on a return to the menu without a reload (the
+  // replay host's in-place leave). Most returns reload instead, and the
+  // launch path offers it there. Waits a moment for the homepage to settle,
+  // and gives up if a page or lobby has opened by then.
+  private offerStarterPackOnReturn(): void {
+    setTimeout(() => {
+      void maybeOfferStarterPack(
+        "home",
+        {},
+        {
+          ...starterOfferDeps(),
+          // Popup modals (News, account settings) set #modal= but not
+          // page-open, and a join sets joinInFlight before any of that.
+          stillWanted: () =>
+            !menuChromeIsTornDown() &&
+            this.lobbyHandle === null &&
+            !this.joinInFlight &&
+            !new URLSearchParams(window.location.hash.slice(1)).has("modal") &&
+            !document.body.classList.contains("page-open"),
+        },
+      );
+    }, 800);
+  }
+
   // Back to the menu, forgetting the lobby we were describing so a later one
   // cannot inherit its map or roster.
   private resetPresenceToMenu() {
@@ -2810,6 +2862,7 @@ class Client {
       // silent for the rest of the session.
       this.menuTornDown = false;
       document.dispatchEvent(new CustomEvent("menu-restored"));
+      this.offerStarterPackOnReturn();
     }
 
     if (this.loadedJoinModal()?.isOpen()) {

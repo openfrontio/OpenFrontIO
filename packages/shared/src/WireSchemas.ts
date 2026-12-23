@@ -14,6 +14,7 @@ import {
 } from "./CosmeticSchemas";
 import type { GameEvent } from "./EventBus";
 import { PlayerCardSchema } from "./PlayerCardSchemas";
+import { type StaffRole, StaffRoleSchema } from "./StaffTag";
 
 import {
   AllPlayersStatsSchema,
@@ -54,7 +55,8 @@ export type ServerMessage =
   | ServerLobbyInfoMessage
   | ServerNewLobbyMessage
   | ServerPongMessage
-  | ServerRedirectMessage;
+  | ServerRedirectMessage
+  | ServerKickRefusedMessage;
 
 export type ServerTurnMessage = z.infer<typeof ServerTurnMessageSchema>;
 
@@ -78,6 +80,9 @@ export type ServerLobbyInfoMessage = z.infer<
 
 export type ServerNewLobbyMessage = z.infer<typeof ServerNewLobbyMessageSchema>;
 
+export type ServerKickRefusedMessage = z.infer<
+  typeof ServerKickRefusedMessageSchema
+>;
 export type ServerRedirectMessage = z.infer<typeof ServerRedirectMessageSchema>;
 
 export type ClientSendWinnerMessage = z.infer<typeof ClientSendWinnerSchema>;
@@ -249,6 +254,13 @@ export const ClientInfoSchema = z.object({
   // so old frames need not decode. Any further optional field will spill into
   // a second header byte; tests/zbin/golden.test.ts pins the layout.
   cardBackground: z.string().optional(),
+  // The player's staff role, shown as a coloured tag where the clan tag goes
+  // (display only: clanTag stays the real clan). Copied from the cosmetics the
+  // game server set at join from its own /users/@me lookup, never from the
+  // client. Absent on anonymized entries and on a teammate-only reveal, like
+  // clanTag, but kept when the lobby disables clan tags. Its presence bit is
+  // the first bit of the second header byte.
+  staff: StaffRoleSchema.optional(),
 });
 
 export const GameInfoSchema = z.object({
@@ -390,6 +402,9 @@ export interface ClientInfo {
   // Server-stamped equipped card background (cosmetic name). Display-only;
   // never set on anonymized entries.
   cardBackground?: string;
+  // Server-stamped staff role for the staff tag. Display-only; never set on
+  // anonymized entries or a teammate-only reveal.
+  staff?: StaffRole;
 }
 
 export enum LogSeverity {
@@ -525,6 +540,10 @@ export const PlayerCosmeticsSchema = z.object({
   effects: z.record(z.string(), PlayerEffectSchema).optional(),
   // Plays under the verified account username — renders the blue check.
   verified: z.boolean().optional(),
+  // The player's staff role (the staff tag). Set by the game server from its
+  // own /users/@me lookup at join, never from the join message's refs; absent
+  // when the player hides the tag or plays anonymized. Last, for zbin.
+  staff: StaffRoleSchema.optional(),
 });
 
 // A player as the server sends and records it: what the engine reads
@@ -659,6 +678,13 @@ export const ServerRedirectMessageSchema = z.object({
   gameID: ID,
 });
 
+// Sent only to a lead mod whose kick was refused because the target outranks
+// them. Not an "error" message: those end the session.
+export const ServerKickRefusedMessageSchema = z.object({
+  type: z.literal("kick_refused"),
+  target: ID,
+});
+
 export const ServerMessageSchema = zb.compile(
   zb.discriminatedUnion("type", [
     ServerTurnMessageSchema,
@@ -672,6 +698,7 @@ export const ServerMessageSchema = zb.compile(
     ServerPongMessageSchema,
     // Appended, never inserted: variant order is the wire tag (zbin/README.md).
     ServerRedirectMessageSchema,
+    ServerKickRefusedMessageSchema,
   ]),
 );
 
