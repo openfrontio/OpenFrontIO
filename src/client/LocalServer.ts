@@ -22,6 +22,7 @@ import {
 } from "@openfront/shared/WireSchemas";
 import { ClientEnv } from "src/client/ClientEnv";
 import { z } from "zod";
+import { analyticsPlatform } from "./Analytics";
 import { getApiBase } from "./Api";
 import { getAuthHeader, getPersistentID } from "./Auth";
 import { LobbyConfig } from "./ClientGameRunner";
@@ -339,6 +340,7 @@ export class LocalServer {
         clientID: this.clientID!,
         stats: this.allPlayersStats[this.clientID!],
         cosmetics: startPlayer?.cosmetics,
+        platform: analyticsPlatform(),
       },
     ];
     const record = createPartialGameRecord(

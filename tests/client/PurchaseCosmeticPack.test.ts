@@ -81,7 +81,7 @@ describe("purchaseCosmeticPack", () => {
     const result = await purchaseCosmeticPack("starter");
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toMatch(/\/shop\/purchase\/pack$/);
+    expect(url).toMatch(/\/shop\/purchase\/pack\?client_platform=web$/);
     expect(init.method).toBe("POST");
     expect((init.headers as Record<string, string>).Authorization).toBe(
       "Bearer test",
@@ -283,7 +283,7 @@ describe("purchaseWithCurrency", () => {
     const result = await purchaseWithCurrency("flag", "pirate", "hard");
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toMatch(/\/shop\/purchase$/);
+    expect(url).toMatch(/\/shop\/purchase\?client_platform=web$/);
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({
       cosmeticType: "flag",

@@ -74,6 +74,7 @@ import jingleJamFallback from "resources/jinglejam.json";
 import newsItemsFallback from "resources/news.json";
 import streamsFallback from "resources/streams.json";
 import { z } from "zod";
+import { withClientPlatform } from "./Analytics";
 import { getApiBase, getAudience } from "./ApiBase";
 import {
   getAuthHeader,
@@ -1239,14 +1240,17 @@ export async function purchaseTribeName(
   name: string,
 ): Promise<PurchaseTribeNameResult> {
   try {
-    const response = await fetch(`${getApiBase()}/users/@me/tribe_names`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: await getAuthHeader(),
+    const response = await fetch(
+      withClientPlatform(`${getApiBase()}/users/@me/tribe_names`),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: await getAuthHeader(),
+        },
+        body: JSON.stringify({ name }),
       },
-      body: JSON.stringify({ name }),
-    });
+    );
     if (response.status === 401) {
       await logOut();
       return { ok: false, code: "failed" };
@@ -1336,7 +1340,9 @@ export async function boostTribeName(
 ): Promise<BoostTribeNameResult> {
   try {
     const response = await fetch(
-      `${getApiBase()}/users/@me/tribe_names/${encodeURIComponent(id)}/boosts`,
+      withClientPlatform(
+        `${getApiBase()}/users/@me/tribe_names/${encodeURIComponent(id)}/boosts`,
+      ),
       {
         method: "POST",
         headers: {
@@ -1583,21 +1589,24 @@ async function sendCurrencyPurchase(
     // can refresh the JWT, and the refresh can pick up another tab's sign-in.
     const authorization = await getAuthHeader();
     if (!stillWanted()) return { ok: false, code: "cancelled" };
-    const response = await fetch(`${getApiBase()}/shop/purchase`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: authorization,
+    const response = await fetch(
+      withClientPlatform(`${getApiBase()}/shop/purchase`),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authorization,
+        },
+        body: JSON.stringify({
+          cosmeticType,
+          cosmeticName,
+          currencyType,
+          colorPaletteName,
+          ...(placement ? { placement } : {}),
+          ...priceCheckFields(priceCheck),
+        }),
       },
-      body: JSON.stringify({
-        cosmeticType,
-        cosmeticName,
-        currencyType,
-        colorPaletteName,
-        ...(placement ? { placement } : {}),
-        ...priceCheckFields(priceCheck),
-      }),
-    });
+    );
     if (response.status === 401) {
       // A 401 for a token that's no longer the session's says nothing about
       // the session now, so it mustn't end it.
@@ -1749,20 +1758,23 @@ async function sendColourSetPurchase(
   try {
     const authorization = await getAuthHeader();
     if (!stillWanted()) return { ok: false, code: "cancelled" };
-    const response = await fetch(`${getApiBase()}/shop/purchase/colour-set`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: authorization,
+    const response = await fetch(
+      withClientPlatform(`${getApiBase()}/shop/purchase/colour-set`),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authorization,
+        },
+        body: JSON.stringify({
+          patternName,
+          colorPaletteNames,
+          currencyType,
+          ...priceCheckFields(priceCheck),
+        }),
+        signal: AbortSignal.timeout(COLOUR_SET_PURCHASE_TIMEOUT_MS),
       },
-      body: JSON.stringify({
-        patternName,
-        colorPaletteNames,
-        currencyType,
-        ...priceCheckFields(priceCheck),
-      }),
-      signal: AbortSignal.timeout(COLOUR_SET_PURCHASE_TIMEOUT_MS),
-    });
+    );
     if (response.status === 401) {
       // A 401 for a token that's no longer the session's says nothing about
       // the session now, so it mustn't end it.
@@ -1877,18 +1889,21 @@ async function sendCosmeticPackPurchase(
   priceCheck: PurchasePriceCheck | undefined,
 ): Promise<PurchaseCosmeticPackResult> {
   try {
-    const response = await fetch(`${getApiBase()}/shop/purchase/pack`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: await getAuthHeader(),
+    const response = await fetch(
+      withClientPlatform(`${getApiBase()}/shop/purchase/pack`),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: await getAuthHeader(),
+        },
+        body: JSON.stringify({
+          packName,
+          ...(placement ? { placement } : {}),
+          ...priceCheckFields(priceCheck),
+        }),
       },
-      body: JSON.stringify({
-        packName,
-        ...(placement ? { placement } : {}),
-        ...priceCheckFields(priceCheck),
-      }),
-    });
+    );
     if (response.status === 401) {
       await logOut();
       return { ok: false, code: "failed" };
@@ -1962,7 +1977,9 @@ export async function claimReward(
 ): Promise<ClaimRewardResponse | "not_found" | { held: string } | false> {
   try {
     const response = await fetch(
-      `${getApiBase()}/rewards/${encodeURIComponent(rewardId)}/claim`,
+      withClientPlatform(
+        `${getApiBase()}/rewards/${encodeURIComponent(rewardId)}/claim`,
+      ),
       {
         method: "POST",
         headers: {
@@ -2007,12 +2024,15 @@ export async function claimAllRewards(): Promise<
   ClaimAllRewardsResponse | false
 > {
   try {
-    const response = await fetch(`${getApiBase()}/rewards/claim-all`, {
-      method: "POST",
-      headers: {
-        Authorization: await getAuthHeader(),
+    const response = await fetch(
+      withClientPlatform(`${getApiBase()}/rewards/claim-all`),
+      {
+        method: "POST",
+        headers: {
+          Authorization: await getAuthHeader(),
+        },
       },
-    });
+    );
     if (response.status === 401) {
       await logOut();
       return false;
@@ -2199,17 +2219,20 @@ export async function createPaymentsCheckout(
     const sentAs = authorization.startsWith("Bearer ")
       ? sessionSubOf(authorization.slice("Bearer ".length))
       : null;
-    const response = await fetch(`${getApiBase()}/payments/checkout`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: authorization,
+    const response = await fetch(
+      withClientPlatform(`${getApiBase()}/payments/checkout`),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authorization,
+        },
+        body: JSON.stringify({
+          ...request,
+          hostname: window.location.origin,
+        }),
       },
-      body: JSON.stringify({
-        ...request,
-        hostname: window.location.origin,
-      }),
-    });
+    );
 
     if (response.status === 401) {
       await logOut();
@@ -2868,7 +2891,9 @@ export async function queueLobby(
     await ensureServerList();
     const token = await getPlayToken();
     const response = await fetch(
-      `${ClientEnv.gameHttpBase(gameID)}/${ClientEnv.gameWorkerPath(gameID)}/api/game/${gameID}/queue`,
+      withClientPlatform(
+        `${ClientEnv.gameHttpBase(gameID)}/${ClientEnv.gameWorkerPath(gameID)}/api/game/${gameID}/queue`,
+      ),
       {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
@@ -2895,7 +2920,9 @@ export async function boostLobby(
     await ensureServerList();
     const token = await getPlayToken();
     const response = await fetch(
-      `${ClientEnv.gameHttpBase(gameID)}/${ClientEnv.gameWorkerPath(gameID)}/api/game/${gameID}/boost`,
+      withClientPlatform(
+        `${ClientEnv.gameHttpBase(gameID)}/${ClientEnv.gameWorkerPath(gameID)}/api/game/${gameID}/boost`,
+      ),
       {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },

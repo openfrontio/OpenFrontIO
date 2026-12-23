@@ -47,6 +47,7 @@ import {
 } from "@openfront/shared/ZbinWire";
 import { ZbContext } from "@openfront/zbin";
 import { ClientEnv, NoServerError } from "src/client/ClientEnv";
+import { withClientPlatform } from "./Analytics";
 import { getPlayToken } from "./Auth";
 import { LobbyConfig } from "./ClientGameRunner";
 import { clientDevice, clientPlatform } from "./ClientPlatform";
@@ -513,8 +514,12 @@ export class Transport {
       this.handleConnectionRefused(CloseReason.Unknown);
       return;
     }
+    // The platform rides on the URL (not the join message) and goes into the
+    // game record, for analytics.
     const socket = new WebSocket(
-      `${ClientEnv.gameWsBase(this.lobbyConfig.gameID)}/${workerPath}`,
+      withClientPlatform(
+        `${ClientEnv.gameWsBase(this.lobbyConfig.gameID)}/${workerPath}`,
+      ),
     );
     this.socket = socket;
     let openedAt: number | null = null;

@@ -390,7 +390,9 @@ describe("claimReward", () => {
       currency: { soft: 150, hard: 0 },
     });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://api.openfront.io/rewards/7/claim");
+    expect(url).toBe(
+      "https://api.openfront.io/rewards/7/claim?client_platform=web",
+    );
     expect(init.method).toBe("POST");
   });
 
