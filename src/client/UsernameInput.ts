@@ -222,9 +222,8 @@ export class UsernameInput extends LitElement {
   // Typed into the free-text field since the menu opened and not yet
   // committed (see commitClanDraft).
   private clanDraftEdited = false;
-  // Staff: the clan tag as the menu opened, put back when the menu closes
-  // with the staff tag shown and an unfinished typed tag (see
-  // commitClanDraft). Null for non-staff.
+  // The clan tag as the menu opened, put back when the menu closes with the
+  // staff tag shown and an unfinished typed tag (see commitClanDraft).
   private clanTagAtOpen: string | null = null;
   // Staff only: the account's staff role and "Show staff tag", from
   // /users/@me and confirmed saves (null role: not staff, no staff option).
@@ -367,7 +366,7 @@ export class UsernameInput extends LitElement {
     }
     this.clanMenuOpen = true;
     this.clanDraftEdited = false;
-    this.clanTagAtOpen = this.staffRoleHere() === null ? null : this.clanTag;
+    this.clanTagAtOpen = this.clanTag;
     this.refreshMembership({ fresh: true });
     // Tracked separately from clanTag so typing a tag that matches a listed
     // clan doesn't blank the field mid-keystroke.
@@ -513,9 +512,12 @@ export class UsernameInput extends LitElement {
   }
 
   private selectStaffTag() {
+    // From the clan tag itself, not clanDraftEdited: clicking here leaves the
+    // field first, and its change event has already committed the draft.
     const unfinished =
-      this.clanDraftEdited &&
-      (this.clanDraft === "" || !validateClanTag(this.clanDraft).isValid);
+      this.clanTagAtOpen !== null &&
+      this.clanTag !== this.clanTagAtOpen &&
+      (this.clanTag === "" || !validateClanTag(this.clanTag).isValid);
     this.clanDraftEdited = false;
     this.clanMenuOpen = false;
     void this.showStaffTag(true);

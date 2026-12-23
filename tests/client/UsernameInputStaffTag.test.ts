@@ -389,6 +389,55 @@ describe("home name bar: staff tag", () => {
       expect(puts.map((p) => p.show)).toEqual([true]);
     });
 
+    it("the same when the field's change event comes first, as in a browser", async () => {
+      storeClan("ABC");
+      const el = await mount();
+      broadcast(staff(false));
+      await openMenu(el);
+      const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+      input.value = "X";
+      input.dispatchEvent(new Event("input"));
+      await flush(el);
+      // Clicking the option blurs the field first.
+      input.dispatchEvent(new Event("change"));
+      await flush(el);
+      staffOption(el)!.click();
+      await flush(el);
+      expect(el.getClanTag()).toBe("ABC");
+      expect(el.validationError).toBe("");
+      expect(puts.map((p) => p.show)).toEqual([true]);
+    });
+
+    it("a valid typed tag with the staff tag on is kept, and turns it off", async () => {
+      storeClan("ABC");
+      const el = await mount();
+      broadcast(staff(true));
+      await openMenu(el);
+      const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+      input.value = "XYZ";
+      input.dispatchEvent(new Event("input"));
+      await flush(el);
+      button(el).click();
+      await flush(el);
+      expect(el.getClanTag()).toBe("XYZ");
+      expect(puts.map((p) => p.show)).toEqual([false]);
+    });
+
+    it("a menu opened before /users/@me loaded still puts the clan back", async () => {
+      storeClan("ABC");
+      const el = await mount();
+      await openMenu(el);
+      broadcast(staff(true));
+      await flush(el);
+      const input = el.querySelector<HTMLInputElement>("#clan-tag-manual")!;
+      input.value = "";
+      input.dispatchEvent(new Event("input"));
+      await flush(el);
+      button(el).click();
+      await flush(el);
+      expect(el.getClanTag()).toBe("ABC");
+    });
+
     it("staff with the tag off keep today's behaviour", async () => {
       storeClan("ABC");
       const el = await mount();
