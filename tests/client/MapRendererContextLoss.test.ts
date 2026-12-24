@@ -107,7 +107,7 @@ describe("MapRenderer context loss", () => {
   });
 
   it("keeps seasonal art across a restore", () => {
-    const seasonal = { isLand: () => true } as unknown as SeasonalArt;
+    const seasonal = { unitAtlasPath: "x.png" } as unknown as SeasonalArt;
     const { view, canvas } = makeRenderer(seasonal);
 
     canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));

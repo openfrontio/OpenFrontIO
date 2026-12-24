@@ -75,7 +75,6 @@ const SPRITE_BYTES = 16;
 export class FxSpritePass {
   private gl: WebGL2RenderingContext;
   private mapW: number;
-  private mapH: number;
   private settings: RenderSettings;
 
   private program: WebGLProgram;
@@ -89,8 +88,6 @@ export class FxSpritePass {
   private atlasReady = false;
 
   private theme: FxTheme;
-  /** When the theme's next random map effect is due. */
-  private nextAmbientMs: number | null = null;
 
   private activeFx: ActiveFx[] = [];
   private timeFn: () => number = () => performance.now();
@@ -100,11 +97,10 @@ export class FxSpritePass {
     header: RendererConfig,
     settings: RenderSettings,
     private config: Config,
-    private seasonal?: SeasonalArt,
+    seasonal?: SeasonalArt,
   ) {
     this.gl = gl;
     this.mapW = header.mapWidth;
-    this.mapH = header.mapHeight;
     this.theme = seasonal?.fx ?? NORMAL_FX;
     this.settings = settings;
 
@@ -348,24 +344,14 @@ export class FxSpritePass {
     });
   }
 
-  /** Spawn the theme's random map effect when one is due. */
-  private spawnAmbient(now: number): void {
-    const ambient = this.theme.ambient;
-    if (!ambient || !this.seasonal) return;
-    const due = this.nextAmbientMs !== null && now >= this.nextAmbientMs;
-    if (this.nextAmbientMs !== null && !due) return;
-    // Counted from now, so time spent in a hidden tab isn't made up for.
-    this.nextAmbientMs = now + ambient.intervalMs;
-    if (!due) return;
-    // A few tries, so a map that is mostly water just gets fewer of them.
-    for (let i = 0; i < 10; i++) {
-      const x = Math.floor(Math.random() * this.mapW);
-      const y = Math.floor(Math.random() * this.mapH);
-      if (!this.seasonal.isLand(y * this.mapW + x)) continue;
-      const pick = Math.floor(Math.random() * ambient.types.length);
-      this.pushDebris(x, y, ambient.types[pick], now);
-      return;
-    }
+  /** Play one of the theme's ambient effects, if it has any. */
+  spawnAmbientFx(tileRef: number): void {
+    const types = this.theme.ambient;
+    if (types === undefined) return;
+    const x = tileRef % this.mapW;
+    const y = (tileRef - x) / this.mapW;
+    const type = types[Math.floor(Math.random() * types.length)];
+    this.pushDebris(x, y, type, this.timeFn());
   }
 
   // -------------------------------------------------------------------------
@@ -374,7 +360,6 @@ export class FxSpritePass {
 
   tick(): void {
     const now = this.timeFn();
-    this.spawnAmbient(now);
     if (this.activeFx.length === 0) return;
 
     for (let i = this.activeFx.length - 1; i >= 0; i--) {

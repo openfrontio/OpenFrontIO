@@ -38,18 +38,30 @@ describe("isNewYearSeason", () => {
 
 describe("newYearEffectsActive", () => {
   it("is on by default in season", () => {
-    expect(newYearEffectsActive(new UserSettings(), NEW_YEARS_DAY)).toBe(true);
+    expect(newYearEffectsActive(new UserSettings(), NEW_YEARS_DAY, false)).toBe(
+      true,
+    );
   });
 
   it("is off outside the season", () => {
-    expect(newYearEffectsActive(new UserSettings(), AFTER_SEASON)).toBe(false);
+    expect(newYearEffectsActive(new UserSettings(), AFTER_SEASON, false)).toBe(
+      false,
+    );
   });
 
   it("is off when the player turned it off", () => {
     const settings = new UserSettings();
     settings.toggleNewYearEffects();
     expect(settings.newYearEffects()).toBe(false);
-    expect(newYearEffectsActive(settings, NEW_YEARS_DAY)).toBe(false);
+    expect(newYearEffectsActive(settings, NEW_YEARS_DAY, false)).toBe(false);
+  });
+});
+
+describe("newYearEffectsActive in a replay", () => {
+  it("is off, so replays keep the normal look", () => {
+    expect(newYearEffectsActive(new UserSettings(), NEW_YEARS_DAY, true)).toBe(
+      false,
+    );
   });
 });
 

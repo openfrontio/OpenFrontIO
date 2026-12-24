@@ -11,10 +11,11 @@ export function isNewYearSeason(now: Date): boolean {
   return (month === 11 && day === 31) || (month === 0 && day <= 2);
 }
 
-/** Whether a game loading at `now` gets the New Year look. */
+/** Whether a game loading at `now` gets the New Year look. Replays never do. */
 export function newYearEffectsActive(
   settings: UserSettings,
   now: Date,
+  isReplay: boolean,
 ): boolean {
-  return isNewYearSeason(now) && settings.newYearEffects();
+  return !isReplay && isNewYearSeason(now) && settings.newYearEffects();
 }

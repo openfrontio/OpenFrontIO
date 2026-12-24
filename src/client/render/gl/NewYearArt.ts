@@ -48,21 +48,17 @@ const NEW_YEAR_FX: FxTheme = {
   ],
   debrisPlaysOnce: true,
   conquestRaise: 5, // the glasses are taller than the swords
-  ambient: {
-    types: [FIREWORK_RED, FIREWORK_CYAN, FIREWORK_YELLOW],
-    intervalMs: 5000,
-  },
+  ambient: [FIREWORK_RED, FIREWORK_CYAN, FIREWORK_YELLOW],
 };
 
 /** The MIRV is a glitter ball, which hangs upright. */
 const ROCKETS: ReadonlySet<string> = new Set([UT_ATOM_BOMB, UT_HYDROGEN_BOMB]);
 
 /** The New Year look. Atlases are built by scripts/buildNewYearAtlases.py. */
-export function newYearArt(isLand: (ref: number) => boolean): SeasonalArt {
+export function newYearArt(): SeasonalArt {
   return {
     fx: NEW_YEAR_FX,
     unitAtlasPath: "atlases/unit-atlas-newyear.png",
     pointedUnits: ROCKETS,
-    isLand,
   };
 }

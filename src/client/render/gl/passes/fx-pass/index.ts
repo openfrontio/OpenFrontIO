@@ -37,6 +37,7 @@ type SpritePass = Pick<
   | "spawnFxForUnit"
   | "applyRailroadDust"
   | "applyConquestEvents"
+  | "spawnAmbientFx"
   | "tick"
   | "draw"
   | "setTimeFn"
@@ -63,6 +64,7 @@ const NOOP_SPRITE_PASS: SpritePass = {
   spawnFxForUnit: noop,
   applyRailroadDust: noop,
   applyConquestEvents: noop,
+  spawnAmbientFx: noop,
   tick: noop,
   draw: noop,
   setTimeFn: noop,
@@ -175,6 +177,10 @@ export class FxPass {
 
   applyConquestEvents(events: ConquestFx[]): void {
     this.spritePass.applyConquestEvents(events);
+  }
+
+  spawnAmbientFx(tileRef: number): void {
+    this.spritePass.spawnAmbientFx(tileRef);
   }
 
   updateAttackRings(rings: AttackRingInput[]): void {

@@ -132,7 +132,7 @@ describe("FxSpritePass seasonal art", () => {
   });
 
   it("plays each New Year firework once, by its own length", async () => {
-    const h = makePass(newYearArt(() => false));
+    const h = makePass(newYearArt());
     await settle();
     expect(requested).toEqual([
       expect.stringContaining("fx-atlas-newyear.png"),
@@ -148,7 +148,7 @@ describe("FxSpritePass seasonal art", () => {
   it("falls back to the normal atlas and timings if the image fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     failing = (src) => src.includes("newyear");
-    const h = makePass(newYearArt(() => true));
+    const h = makePass(newYearArt());
     await settle();
     expect(requested[requested.length - 1]).toContain("fx-atlas.png");
     nukeAt(h.pass);
@@ -165,7 +165,7 @@ describe("effects spawned before a failed load", () => {
   it("are dropped, since their timings fit the seasonal sprites", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     failing = (src) => src.includes("newyear");
-    const h = makePass(newYearArt(() => true));
+    const h = makePass(newYearArt());
     nukeAt(h.pass);
     await settle();
     expect(h.at(100)).toEqual([]);
@@ -181,7 +181,7 @@ describe("conquest", () => {
   };
 
   it("raises the champagne glasses clear of the gold text", async () => {
-    expect(await conquerAt(newYearArt(() => true))).toBe(45);
+    expect(await conquerAt(newYearArt())).toBe(45);
   });
 
   it("leaves the normal swords where they were", async () => {
@@ -191,39 +191,26 @@ describe("conquest", () => {
   it("puts the swords back in place if the image fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     failing = (src) => src.includes("newyear");
-    expect(await conquerAt(newYearArt(() => true))).toBe(50);
+    expect(await conquerAt(newYearArt())).toBe(50);
   });
 });
 
 describe("random fireworks", () => {
-  it("spawns one per interval, over land", async () => {
-    const isLand = vi.fn(() => true);
-    const h = makePass(newYearArt(isLand));
+  it("plays one of the small fireworks where it is told to", async () => {
+    const h = makePass(newYearArt());
     await settle();
-    expect(h.at(0)).toEqual([]);
-    expect(h.at(4900)).toEqual([]);
-    const first = h.at(5000);
-    expect(first).toHaveLength(1);
-    expect([6, 7, 8]).toContain(first[0].type);
-    expect(isLand).toHaveBeenCalled();
+    h.pass.spawnAmbientFx(2050);
+    const drawn = h.at(100);
+    expect(drawn).toHaveLength(1);
+    expect([6, 7, 8]).toContain(drawn[0].type);
+    expect(drawn[0].y).toBe(20);
+    expect(h.at(1600)).toEqual([]); // once, not for the debris lifetime
   });
 
-  it("gives up quietly when it finds no land", async () => {
-    const isLand = vi.fn(() => false);
-    const h = makePass(newYearArt(isLand));
+  it("draws nothing for a look without them", async () => {
+    const h = makePass();
     await settle();
-    h.at(0);
-    expect(h.at(5000)).toEqual([]);
-    expect(isLand).toHaveBeenCalledTimes(10);
-    h.at(5100); // waits for the next interval rather than retrying each frame
-    expect(isLand).toHaveBeenCalledTimes(10);
-  });
-
-  it("does not catch up after a long gap", async () => {
-    const h = makePass(newYearArt(() => true));
-    await settle();
-    h.at(0);
-    expect(h.at(600_000)).toHaveLength(1);
-    expect(h.at(600_016)).toHaveLength(1);
+    h.pass.spawnAmbientFx(2050);
+    expect(h.at(100)).toEqual([]);
   });
 });

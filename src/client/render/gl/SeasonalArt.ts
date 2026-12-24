@@ -15,6 +15,4 @@ export interface SeasonalArt {
   unitAtlasPath: string;
   /** Units drawn nose up in that atlas, to be turned to face their travel. */
   pointedUnits: ReadonlySet<string>;
-  /** Whether a tile is land right now; random map effects only spawn on land. */
-  isLand(ref: number): boolean;
 }

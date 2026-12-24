@@ -155,7 +155,7 @@ describe("UnitPass seasonal art", () => {
   });
 
   it("switches to painted bombs once the New Year atlas has loaded", async () => {
-    const painted = makePass(newYearArt(() => true));
+    const painted = makePass(newYearArt());
     expect(painted()).toBe(0);
     await settle();
     expect(requested).toEqual([
@@ -165,7 +165,7 @@ describe("UnitPass seasonal art", () => {
   });
 
   it("leaves the context alone if disposed while loading", async () => {
-    makePass(newYearArt(() => true)).dispose();
+    makePass(newYearArt()).dispose();
     await settle();
     expect(uploads).toBe(0);
   });
@@ -173,7 +173,7 @@ describe("UnitPass seasonal art", () => {
   it("doesn't start the fallback load once disposed", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     failing = () => true;
-    makePass(newYearArt(() => true)).dispose();
+    makePass(newYearArt()).dispose();
     await settle();
     expect(requested).toHaveLength(1);
   });
@@ -181,7 +181,7 @@ describe("UnitPass seasonal art", () => {
   it("falls back to the normal atlas if the image fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     failing = (src) => src.includes("newyear");
-    const painted = makePass(newYearArt(() => true));
+    const painted = makePass(newYearArt());
     await settle();
     expect(requested[requested.length - 1]).toContain("unit-atlas.png");
     expect(painted()).toBe(0);
@@ -189,7 +189,7 @@ describe("UnitPass seasonal art", () => {
 });
 
 describe("rocket direction", () => {
-  const art = newYearArt(() => true);
+  const art = newYearArt();
 
   it.each([
     ["up", 0, -4, 0],

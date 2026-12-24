@@ -17,8 +17,8 @@ export interface FxTheme {
   debrisPlaysOnce: boolean;
   /** Tiles to raise the conquest sprite by, to clear the gold text below it. */
   conquestRaise: number;
-  /** Effects that spawn at random land tiles, one per interval. */
-  ambient?: { types: readonly number[]; intervalMs: number };
+  /** Sprites for ambient effects, which play now and then around the map. */
+  ambient?: readonly number[];
 }
 
 // ---------------------------------------------------------------------------

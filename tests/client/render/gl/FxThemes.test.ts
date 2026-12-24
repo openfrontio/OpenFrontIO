@@ -6,7 +6,7 @@ import {
   NORMAL_FX,
 } from "../../../../src/client/render/gl/passes/fx-pass/FxThemes";
 
-const NEW_YEAR_FX = newYearArt(() => true).fx;
+const NEW_YEAR_FX = newYearArt().fx;
 
 describe.each([
   ["normal", NORMAL_FX],

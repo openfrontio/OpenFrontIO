@@ -362,6 +362,10 @@ export class MapRenderer {
   applyDeadUnits(deadUnits: DeadUnitFx[]): void {
     this.renderer?.applyDeadUnits(deadUnits);
   }
+  /** Play a seasonal ambient effect at a tile (no-op in the normal look). */
+  spawnAmbientFx(tileRef: number): void {
+    this.renderer?.spawnAmbientFx(tileRef);
+  }
   applyConquestEvents(events: ConquestFx[]): void {
     this.renderer?.applyConquestEvents(events);
   }

@@ -1040,6 +1040,11 @@ export class GPURenderer {
     });
   }
 
+  /** Play a seasonal ambient effect at a tile (no-op in the normal look). */
+  spawnAmbientFx(tileRef: number): void {
+    this.fxPass.spawnAmbientFx(tileRef);
+  }
+
   applyConquestEvents(events: ConquestFx[]): void {
     if (events.length > 0) {
       this.fxPass.applyConquestEvents(events);
