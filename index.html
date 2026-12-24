@@ -639,12 +639,13 @@
              From lg it leaves the column for the empty left one (the bottom
              HUD is its containing block) and fills its width, beside the
              500px control panel: the narrower the screen, the taller it gets.
-             On landscape phones it's over the events, on the left. It's
-             before the attacks in the DOM so the attacks and control panel
-             can share a column there; elsewhere the attacks are ordered
+             On landscape phones it's over the events, on the left, flush
+             with the screen edge (into the safe-area inset, like the events).
+             It's before the attacks in the DOM so the attacks and control
+             panel can share a column there; elsewhere the attacks are ordered
              first. -->
         <tutorial-panel
-          class="hidden w-full sm:max-lg:landscape:w-auto sm:max-lg:landscape:mx-2 sm:max-lg:landscape:col-start-1 sm:max-lg:landscape:row-start-2 lg:absolute lg:bottom-0 lg:max-[1200px]:left-2 lg:max-[1200px]:w-[calc(50%-250px-1rem)] min-[1200px]:left-4 min-[1200px]:w-[calc(50%-250px-1.5rem)] order-3 sm:order-none z-20 max-sm:side-bar:pe-8"
+          class="hidden w-full sm:max-lg:landscape:w-auto sm:max-lg:landscape:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:col-start-1 sm:max-lg:landscape:row-start-2 lg:absolute lg:bottom-0 lg:max-[1200px]:left-2 lg:max-[1200px]:w-[calc(50%-250px-1rem)] min-[1200px]:left-4 min-[1200px]:w-[calc(50%-250px-1.5rem)] order-3 sm:order-none z-20 max-sm:side-bar:pe-8"
         ></tutorial-panel>
         <!-- Only a box of its own on landscape phones: there it's the right
              column of the grid, at the bottom. -->
