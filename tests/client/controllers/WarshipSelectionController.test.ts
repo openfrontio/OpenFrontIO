@@ -1,5 +1,9 @@
+import { EventBus } from "@openfront/shared/EventBus";
 import { WarshipSelectionController } from "../../../src/client/controllers/WarshipSelectionController";
-import { UnitSelectionEvent } from "../../../src/client/InputHandler";
+import {
+  MouseUpEvent,
+  UnitSelectionEvent,
+} from "../../../src/client/InputHandler";
 
 describe("WarshipSelectionController", () => {
   let game: any;
@@ -92,5 +96,40 @@ describe("WarshipSelectionController", () => {
     } as unknown as UnitSelectionEvent);
     expect(ui["multiSelectedWarships"]).toEqual(units);
     expect(ui["selectedUnit"]).toBeNull();
+  });
+
+  it("selects another warship right after the selected one was sunk", () => {
+    const me = {};
+    const sunk: any = { id: () => 1, isActive: () => true };
+    const other = {
+      id: () => 2,
+      isActive: () => true,
+      tile: () => 0,
+      owner: () => me,
+    };
+    Object.assign(game, {
+      myPlayer: () => me,
+      units: () => [other],
+      isValidCoord: () => true,
+      ref: () => 0,
+      isWater: () => true,
+      manhattanDist: () => 0,
+    });
+    transformHandler.screenToWorldCoordinates = () => ({ x: 0, y: 0 });
+    const bus = new EventBus();
+    const ui = new WarshipSelectionController(
+      game,
+      bus,
+      transformHandler,
+      view,
+    );
+    ui.init();
+    bus.emit(new UnitSelectionEvent(sunk, true));
+
+    sunk.isActive = () => false;
+    ui.tick();
+    bus.emit(new MouseUpEvent(0, 0));
+
+    expect(view.setSelectedUnits).toHaveBeenLastCalledWith([2]);
   });
 });
