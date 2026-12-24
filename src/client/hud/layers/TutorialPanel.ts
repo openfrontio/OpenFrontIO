@@ -486,7 +486,7 @@ export class TutorialPanel extends LitElement implements Controller {
           <svg
             viewBox="0 0 24 24"
             fill="currentColor"
-            class="size-5 text-red-500"
+            class="size-5 -translate-y-px text-red-500"
             aria-hidden="true"
           >
             <path
