@@ -64,6 +64,11 @@ describe("Streamer Mode", () => {
     expect(el.textContent).toContain(STREAMER_MODE_MASK);
     expect(el.textContent).not.toContain("secret_discord");
     expect(el.querySelector("img")).toBeNull();
+
+    el.data = null;
+    await el.updateComplete;
+
+    expect(el.textContent).not.toContain(STREAMER_MODE_MASK);
   });
 
   it("masks Steam persona name and hides avatar URL when masked", async () => {

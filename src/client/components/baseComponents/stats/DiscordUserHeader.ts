@@ -29,8 +29,8 @@ export class DiscordUserHeader extends LitElement {
   }
 
   private get discordDisplayName(): string {
-    if (this.masked) return STREAMER_MODE_MASK;
-    return this._data?.username ?? "";
+    if (!this._data) return "";
+    return this.masked ? STREAMER_MODE_MASK : this._data.username;
   }
 
   render() {
