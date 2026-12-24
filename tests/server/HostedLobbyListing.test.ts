@@ -1016,6 +1016,23 @@ describe("host-left lobby teardown", () => {
     expect(game.autoStartAt()).toBeDefined();
   });
 
+  it("stops the start countdown when the host drops", async () => {
+    const gm = new GameManager(mockLogger);
+    const game = gm.createGame("g-countdown-drop", undefined, CREATOR)!;
+
+    const hostWs = fakeWs();
+    const guestWs = fakeWs();
+    game.joinClient(makeClient("host", CREATOR, hostWs));
+    game.joinClient(makeClient("guest", OTHER_CREATOR, guestWs));
+    game.setStartsAt(Date.now() + 10_000);
+
+    await hostWs.trigger("close", 1006);
+    await passTime(20_000, guestWs);
+    gm.tick();
+    expect(game.phase()).toBe(GamePhase.Lobby);
+    expect(game.gameInfo().startsAt).toBeUndefined();
+  });
+
   it("keeps a lobby listed after its host dropped going past the grace", async () => {
     const gm = new GameManager(mockLogger);
     const game = gm.createGame("g-listed-after-drop", undefined, CREATOR)!;

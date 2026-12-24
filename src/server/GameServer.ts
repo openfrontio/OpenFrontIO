@@ -1235,6 +1235,9 @@ export class GameServer {
         gameID: this.id,
       });
       this.hostDroppedAt = Date.now();
+      // Stop a countdown the host armed: the game must not start without
+      // them, and their seat went with forgetReconnect above.
+      this.startsAt = undefined;
     }
     if (!this.ended) {
       this.reconcileClanOverflow();
