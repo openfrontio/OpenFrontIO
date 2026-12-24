@@ -31,6 +31,10 @@ import {
   provisionalProgress,
 } from "../ProvisionalProgress";
 import { steamSDK } from "../SteamSDK";
+import {
+  STREAMER_MODE_KEY,
+  USER_SETTINGS_CHANGED_EVENT,
+} from "../UserSettings";
 import { playerProfileUrl } from "../utilities/PlayerProfileUrl";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { copyToClipboard, showToast, translateText } from "../Utils";
@@ -140,6 +144,14 @@ export class NavAccountMenu extends LitElement {
           this.handleProvisionalChanged,
         ),
         on(document, FEEDBACK_POLL_RETIRED, this.handleFeedbackRetired),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${STREAMER_MODE_KEY}`,
+          () => {
+            const cached = latestUserMeResponse();
+            if (cached !== null) updateAccountNavButton(cached);
+          },
+        ),
         on(document, "click", this.handleDocumentClick),
         on(window, "keydown", this.handleKeyDown),
         on(window, "showPage", this.closeMenu),
