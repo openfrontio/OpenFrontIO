@@ -179,4 +179,32 @@ describe("nav notification menu", () => {
     element.remove();
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
+
+  it("centers the panel on vertical viewports and right-aligns on desktop", async () => {
+    const element = await mount();
+    const bell = trigger(element);
+    const rectSpy = vi.spyOn(bell, "getBoundingClientRect");
+    const widthSpy = vi.spyOn(window, "innerWidth", "get");
+    const heightSpy = vi.spyOn(window, "innerHeight", "get");
+
+    widthSpy.mockReturnValue(390);
+    heightSpy.mockReturnValue(844);
+    rectSpy.mockReturnValue({ right: 200, bottom: 48 } as DOMRect);
+    let panel = (await openMenu(element)).parentElement!;
+    expect(panel.style.top).toBe("56px");
+    expect(panel.style.left).toBe("50%");
+    expect(panel.style.right).toBe("auto");
+    expect(panel.style.transform).toBe("translateX(-50%)");
+
+    bell.click();
+    await element.updateComplete;
+    widthSpy.mockReturnValue(1280);
+    heightSpy.mockReturnValue(720);
+    rectSpy.mockReturnValue({ right: 1100, bottom: 52 } as DOMRect);
+    panel = (await openMenu(element)).parentElement!;
+    expect(panel.style.top).toBe("60px");
+    expect(panel.style.right).toBe("180px");
+    expect(panel.style.left).toBe("");
+    expect(panel.style.transform).toBe("");
+  });
 });
