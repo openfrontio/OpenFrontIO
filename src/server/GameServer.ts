@@ -2718,6 +2718,17 @@ export class GameServer {
     // duplicate session admitted alongside this record must still go.
     const alreadyKicked = this.isKicked(clientID);
     const dropped = this.clients.kick(client);
+    // A host kicked while their lobby waits for them can't come back, so
+    // close it now rather than when the grace runs out.
+    if (
+      this.hostDroppedAt !== undefined &&
+      client.persistentID === this.creatorPersistentID &&
+      !this.isListed() &&
+      !this.ended &&
+      !this.hasStarted()
+    ) {
+      this.closeForHostLeft();
+    }
     if (dropped.length === 0) {
       this.log.warn(
         alreadyKicked
