@@ -4,7 +4,7 @@
   "name": "The Philippines",
   "translation_key": "map.thephilippines",
   "author": "AprogameZ",
-  "description": "The Philippines, officially the Republic of the Philippines, is an archipelagic country in Southeast Asia. Located in the western Pacific Ocean, it consists of about 7,641 islands, with a total area of about 300,000 square kilometers. The unique geography of this country translates to a fun battlefield with the two large islands of Luzon and Mindanao, and several smaller ones in the sandwiched Visayas region. This map incudes the modern 18 regions, precolonial states, and countries that have occupied the country as nations.",
+  "description": "The Philippines, officially the Republic of the Philippines, is an archipelagic country in Southeast Asia. Located in the western Pacific Ocean, it consists of about 7,641 islands, with a total area of about 300,000 square kilometers. The unique geography of this country translates to a fun battlefield with the two large islands of Luzon and Mindanao, and several smaller ones in the sandwiched Visayas region. This map includes the modern 18 regions, precolonial states, and countries that have occupied the country as nations.",
   "categories": [
     "asia",
     "countries"
@@ -138,7 +138,7 @@
         1494,
         3002
       ],
-      "name": "Bangsamoro Autonomous Region ",
+      "name": "Bangsamoro Autonomous Region",
       "flag": "ph"
     },
     {
@@ -224,7 +224,23 @@
       "name": "United States of America",
       "flag": "us"
     }
-  ]
+  ],
+  "teamGameSpawnAreas": {
+    "2": [
+      {
+        "height": 2096,
+        "width": 2056,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "height": 1404,
+        "width": 2056,
+        "x": 0,
+        "y": 2096
+      }
+    ]
+  }
 }
 
 
