@@ -409,7 +409,15 @@ const ROOT_FILE_TYPES: Record<string, string> = {
   ".zip": "application/zip",
 };
 
+// Root files whose type their extension does not say. Apple reads the
+// Universal Links file, which has none, only when it is served as JSON.
+const ROOT_FILE_TYPES_BY_PATH: Record<string, string> = {
+  ".well-known/apple-app-site-association": "application/json",
+};
+
 function rootFileContentType(relativePath: string): string {
+  const byPath = ROOT_FILE_TYPES_BY_PATH[relativePath];
+  if (byPath !== undefined) return byPath;
   const ext = path.posix.extname(relativePath).toLowerCase();
   const type = ROOT_FILE_TYPES[ext];
   if (type === undefined) {
