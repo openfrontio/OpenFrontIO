@@ -8,6 +8,11 @@ import type { FxTheme } from "./passes/fx-pass/FxThemes";
  */
 export interface SeasonalArt {
   fx: FxTheme;
+  /**
+   * Unit atlas, a path under resources/, laid out like the normal one. Its
+   * bombs are painted: they keep their own colors instead of being filled in.
+   */
+  unitAtlasPath: string;
   /** Whether a tile is land right now; random map effects only spawn on land. */
   isLand(ref: number): boolean;
 }

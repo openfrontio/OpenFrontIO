@@ -54,5 +54,9 @@ const NEW_YEAR_FX: FxTheme = {
 
 /** The New Year look. Atlases are built by scripts/buildNewYearAtlases.py. */
 export function newYearArt(isLand: (ref: number) => boolean): SeasonalArt {
-  return { fx: NEW_YEAR_FX, isLand };
+  return {
+    fx: NEW_YEAR_FX,
+    unitAtlasPath: "atlases/unit-atlas-newyear.png",
+    isLand,
+  };
 }

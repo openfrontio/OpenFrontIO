@@ -27,6 +27,12 @@ FX_ROWS = {
 }
 
 
+# unit-atlas column -> sprite. Columns are 13x13 cells in UnitPass.ts's
+# UNIT_ORDER. Greys of 180/130/70 flicker in game; other pixels are kept.
+UNIT_CELL = 13
+UNIT_COLS = {3: "atom_rocket", 4: "hydrogen_rocket", 5: "mirv_glitter_ball"}
+
+
 def load(path: Path) -> Image.Image:
     return Image.open(path).convert("RGBA")
 
@@ -69,5 +75,15 @@ def build_fx() -> None:
     )
 
 
+def build_units() -> None:
+    atlas = load(ATLASES / "unit-atlas.png")
+    for col, name in UNIT_COLS.items():
+        sprite = load(ART / f"{name}.png")
+        assert sprite.size == (UNIT_CELL, UNIT_CELL), f"{name} is {sprite.size}"
+        atlas.paste(sprite, (col * UNIT_CELL, 0))
+    atlas.save(ATLASES / "unit-atlas-newyear.png", optimize=True)
+
+
 if __name__ == "__main__":
     build_fx()
+    build_units()

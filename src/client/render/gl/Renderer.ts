@@ -598,6 +598,7 @@ export class GPURenderer {
       this.effectTex,
       this.settings,
       config,
+      seasonal,
     );
     this.namePass = new NamePass(
       gl,

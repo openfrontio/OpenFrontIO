@@ -51,6 +51,7 @@ import {
 } from "../../types";
 import { DynamicInstanceBuffer } from "../DynamicBuffer";
 import type { RenderSettings } from "../RenderSettings";
+import type { SeasonalArt } from "../SeasonalArt";
 import unitFragSrc from "../shaders/unit/unit.frag.glsl?raw";
 import unitVertSrc from "../shaders/unit/unit.vert.glsl?raw";
 import {
@@ -61,7 +62,7 @@ import {
 } from "../utils/ColorUtils";
 import { createProgram, shaderSrc } from "../utils/GlUtils";
 
-const unitAtlasUrl = assetUrl("atlases/unit-atlas.png");
+const UNIT_ATLAS_PATH = "atlases/unit-atlas.png";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -91,6 +92,10 @@ const ATLAS_COLS = UNIT_ORDER.length;
 
 /** Atlas column of the hydrogen bomb — drives the GPU glow halo. */
 const HYDROGEN_BOMB_COL = UNIT_ORDER.indexOf(UT_HYDROGEN_BOMB);
+
+/** Bombs, which seasonal atlases paint in their own colors (contiguous). */
+const BOMB_FIRST_COL = UNIT_ORDER.indexOf(UT_ATOM_BOMB);
+const BOMB_LAST_COL = UNIT_ORDER.indexOf(UT_MIRV);
 
 /** Atlas column of the warship — gates the warship cosmetic effect. */
 const WARSHIP_COL = UNIT_ORDER.indexOf(UT_WARSHIP);
@@ -218,6 +223,7 @@ export class UnitPass {
   private uHBombGlowStrength: WebGLUniformLocation;
   private uHBombGlowInner: WebGLUniformLocation;
   private uUntargetableAlpha: WebGLUniformLocation;
+  private uPaintedArt: WebGLUniformLocation;
 
   private affiliationTex: WebGLTexture | null = null;
   private altView = false;
@@ -244,6 +250,8 @@ export class UnitPass {
   private paletteTex: WebGLTexture;
   private effectTex: WebGLTexture;
   private atlasTex: WebGLTexture;
+  /** The loaded atlas is a seasonal one, whose bombs are painted. */
+  private paintedArt = false;
 
   /** Render frame counter received from renderer — drives uTick shader uniform and flicker effects */
   private frameTick = 0;
@@ -269,6 +277,7 @@ export class UnitPass {
     effectTex: WebGLTexture,
     settings: RenderSettings,
     config: Config,
+    seasonal?: SeasonalArt,
   ) {
     this.gl = gl;
     this.settings = settings;
@@ -294,6 +303,8 @@ export class UnitPass {
       shaderSrc(unitFragSrc, {
         PALETTE_SIZE: getPaletteSize(),
         ATLAS_COLS,
+        BOMB_FIRST_COL,
+        BOMB_LAST_COL,
         WARSHIP_COL,
         WARSHIP_EFFECT_ROW_BASE: WARSHIP_EFFECT_BLOCK * MAX_TRAIL_COLORS,
         TRAIN_FIRST_COL,
@@ -331,6 +342,7 @@ export class UnitPass {
       this.program,
       "uUntargetableAlpha",
     )!;
+    this.uPaintedArt = gl.getUniformLocation(this.program, "uPaintedArt")!;
 
     // Texture unit bindings
     gl.useProgram(this.program);
@@ -360,7 +372,7 @@ export class UnitPass {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
     // Start async atlas build
-    void this.loadAtlas();
+    void this.loadAtlas(seasonal);
 
     // --- Shared quad buffer ---
     this.quadBuf = gl.createBuffer()!;
@@ -392,11 +404,18 @@ export class UnitPass {
     this.missileVao = createUnitVao(gl, this.quadBuf, missileGlBuf);
   }
 
-  private async loadAtlas(): Promise<void> {
+  private async loadAtlas(seasonal?: SeasonalArt): Promise<void> {
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.src = unitAtlasUrl;
-    await img.decode();
+    img.src = assetUrl(seasonal?.unitAtlasPath ?? UNIT_ATLAS_PATH);
+    try {
+      await img.decode();
+    } catch (e) {
+      if (!seasonal) throw e;
+      console.warn("Failed to load seasonal unit atlas:", e);
+      return this.loadAtlas();
+    }
+    this.paintedArt = seasonal !== undefined;
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -598,6 +617,7 @@ export class UnitPass {
     gl.uniform1f(this.uFlickerSpeed, us.flickerSpeed);
     gl.uniform3f(this.uAngryColor, us.angryR, us.angryG, us.angryB);
     gl.uniform1i(this.uAltView, this.altView ? 1 : 0);
+    gl.uniform1i(this.uPaintedArt, this.paintedArt ? 1 : 0);
     const af = this.settings.affiliation;
     gl.uniform3f(this.uSelfColor, af.selfR, af.selfG, af.selfB);
     gl.uniform3f(this.uAllyColor, af.allyR, af.allyG, af.allyB);
