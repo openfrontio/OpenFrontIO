@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isNewYearSeason,
-  resolveSeasonalFx,
+  newYearEffectsActive,
 } from "../../src/client/SeasonalFx";
 import "../../src/client/UserSettingModal";
 import type { UserSettingModal } from "../../src/client/UserSettingModal";
@@ -9,7 +9,6 @@ import { UserSettings } from "../../src/client/UserSettings";
 
 const NEW_YEARS_DAY = new Date(2027, 0, 1, 12, 0);
 const AFTER_SEASON = new Date(2027, 0, 3, 0, 0);
-const isLand = (ref: number) => ref === 7;
 
 function resetUserSettings() {
   localStorage.clear();
@@ -37,25 +36,20 @@ describe("isNewYearSeason", () => {
   });
 });
 
-describe("resolveSeasonalFx", () => {
-  it("is on by default in season and passes the land lookup through", () => {
-    const fx = resolveSeasonalFx(new UserSettings(), NEW_YEARS_DAY, isLand);
-    expect(fx?.theme).toBe("newYear");
-    expect(fx?.isLand(7)).toBe(true);
-    expect(fx?.isLand(8)).toBe(false);
+describe("newYearEffectsActive", () => {
+  it("is on by default in season", () => {
+    expect(newYearEffectsActive(new UserSettings(), NEW_YEARS_DAY)).toBe(true);
   });
 
   it("is off outside the season", () => {
-    expect(
-      resolveSeasonalFx(new UserSettings(), AFTER_SEASON, isLand),
-    ).toBeUndefined();
+    expect(newYearEffectsActive(new UserSettings(), AFTER_SEASON)).toBe(false);
   });
 
   it("is off when the player turned it off", () => {
     const settings = new UserSettings();
     settings.toggleNewYearEffects();
     expect(settings.newYearEffects()).toBe(false);
-    expect(resolveSeasonalFx(settings, NEW_YEARS_DAY, isLand)).toBeUndefined();
+    expect(newYearEffectsActive(settings, NEW_YEARS_DAY)).toBe(false);
   });
 });
 

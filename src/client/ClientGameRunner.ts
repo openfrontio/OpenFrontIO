@@ -94,6 +94,7 @@ import {
   showGLGate,
   trackGLInit,
 } from "./render/gl";
+import { newYearArt } from "./render/gl/NewYearArt";
 import { ALL_UNIT_TYPES } from "./render/types";
 import {
   loadLobbyMap,
@@ -102,6 +103,7 @@ import {
   scenarioStartInfo,
 } from "./scenario/LobbyScenario";
 import { useScenarioMap } from "./scenario/ScenarioBundle";
+import { newYearEffectsActive } from "./SeasonalFx";
 import { versionedPathForMismatchedGame } from "./ServerList";
 import { audioMixer, initAudioMixer } from "./sound/AudioMixer";
 import { SoundManager } from "./sound/SoundManager";
@@ -769,6 +771,7 @@ function createWebGLView(
   terrainMap: TerrainMapData,
   config: Config,
   settings: RenderSettings,
+  newYearEffects: boolean,
 ): {
   view: MapRenderer;
   glCanvas: HTMLCanvasElement;
@@ -840,6 +843,7 @@ function createWebGLView(
       settings,
       captureRaf,
       captureCaf,
+      newYearEffects ? newYearArt((ref) => gameMap.isLand(ref)) : undefined,
     );
   } catch (e) {
     if (e instanceof GLUnavailableError) {
@@ -1108,6 +1112,7 @@ async function createClientGame(
       gameMap,
       config,
       resolveRenderSettings(),
+      newYearEffectsActive(userSettings, new Date()),
     );
     cleanups.unshift(
       () => view.dispose(),

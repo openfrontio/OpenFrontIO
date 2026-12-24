@@ -1,15 +1,8 @@
 import type { UserSettings } from "./UserSettings";
 
-/**
- * A limited-time look for the in-game sprites. The renderer uses its normal
- * art when it isn't given one. The settings screen imports this file, so it
- * must not import game client code.
- */
-export interface SeasonalFx {
-  theme: "newYear";
-  /** Whether a tile is land right now; random map effects only spawn on land. */
-  isLand(ref: number): boolean;
-}
+// When the limited-time in-game looks are on. The settings screen imports this
+// file, so it must not import game client code; the art is in
+// render/gl/NewYearArt.ts.
 
 /** Dec 31 through Jan 2, in the time zone of `now` (the player's local clock). */
 export function isNewYearSeason(now: Date): boolean {
@@ -18,12 +11,10 @@ export function isNewYearSeason(now: Date): boolean {
   return (month === 11 && day === 31) || (month === 0 && day <= 2);
 }
 
-/** The seasonal look for a game loading at `now`, if any. */
-export function resolveSeasonalFx(
+/** Whether a game loading at `now` gets the New Year look. */
+export function newYearEffectsActive(
   settings: UserSettings,
   now: Date,
-  isLand: (ref: number) => boolean,
-): SeasonalFx | undefined {
-  if (!isNewYearSeason(now) || !settings.newYearEffects()) return undefined;
-  return { theme: "newYear", isLand };
+): boolean {
+  return isNewYearSeason(now) && settings.newYearEffects();
 }

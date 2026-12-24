@@ -16,6 +16,7 @@ import type {
   RendererConfig,
 } from "../../../types";
 import type { RenderSettings } from "../../RenderSettings";
+import type { SeasonalArt } from "../../SeasonalArt";
 import { GLContextLostError } from "../../utils/GlUtils";
 import { FxAttackRingPass } from "./FxAttackRingPass";
 import { nukeExplosionRadius } from "./FxSettings";
@@ -116,11 +117,12 @@ export class FxPass {
     header: RendererConfig,
     settings: RenderSettings,
     private config: Config,
+    seasonal?: SeasonalArt,
   ) {
     this.mapW = header.mapWidth;
     this.settings = settings;
     this.spritePass = buildOptional(
-      () => new FxSpritePass(gl, header, settings, config),
+      () => new FxSpritePass(gl, header, settings, config, seasonal),
       NOOP_SPRITE_PASS,
     );
     this.shockwavePass = buildOptional(
