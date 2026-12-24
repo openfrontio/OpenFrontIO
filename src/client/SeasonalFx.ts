@@ -1,0 +1,21 @@
+import type { UserSettings } from "./UserSettings";
+
+// When the limited-time in-game looks are on. The settings screen imports this
+// file, so it must not import game client code; the art is in
+// render/gl/NewYearArt.ts.
+
+/** Dec 31 through Jan 2, in the time zone of `now` (the player's local clock). */
+export function isNewYearSeason(now: Date): boolean {
+  const month = now.getMonth();
+  const day = now.getDate();
+  return (month === 11 && day === 31) || (month === 0 && day <= 2);
+}
+
+/** Whether a game loading at `now` gets the New Year look. Replays never do. */
+export function newYearEffectsActive(
+  settings: UserSettings,
+  now: Date,
+  isReplay: boolean,
+): boolean {
+  return !isReplay && isNewYearSeason(now) && settings.newYearEffects();
+}
