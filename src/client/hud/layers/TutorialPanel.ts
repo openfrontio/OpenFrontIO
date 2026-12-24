@@ -597,7 +597,7 @@ export class TutorialPanel extends LitElement implements Controller {
 
   private renderStep() {
     if (this.completeTicks !== null) {
-      return html`<p class="basis-full px-2">
+      return html`<p class="basis-full px-2 text-base">
         ${translateText("tutorial.complete")}
       </p>`;
     }
@@ -606,12 +606,12 @@ export class TutorialPanel extends LitElement implements Controller {
     const done = this.progress.stepDone();
     return html`
       <p
-        class="flex basis-full gap-1.5 px-2 ${done ? "text-emerald-400" : ""}"
+        class="flex basis-full gap-1.5 px-2 text-base ${done ? "text-emerald-400" : ""}"
         ?data-step-done=${done}
       >
         ${
           done
-            ? html`<of-icon name="check" size="16" class="mt-0.5"></of-icon>`
+            ? html`<of-icon name="check" size="16" class="mt-1"></of-icon>`
             : nothing
         }
         ${
