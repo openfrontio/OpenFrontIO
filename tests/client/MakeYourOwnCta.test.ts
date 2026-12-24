@@ -22,7 +22,7 @@ vi.mock("../../src/client/Api", async (original) => ({
 }));
 
 const track = vi.hoisted(() => vi.fn());
-vi.mock("../../src/client/Analytics", () => ({
+vi.mock("../../src/client/tracking/Analytics", () => ({
   analytics: () => ({ track }),
   analyticsPlatform: () => "web",
 }));

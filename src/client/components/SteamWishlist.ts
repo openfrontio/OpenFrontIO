@@ -1,8 +1,8 @@
 import { html, LitElement, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { analytics, analyticsPlatform } from "../Analytics";
 import { isDesktopShell } from "../DesktopShell";
 import { gamePortal } from "../GamePortal";
+import { analytics, analyticsPlatform } from "../tracking/Analytics";
 import { translateText } from "../Utils";
 
 const STEAM_APP_ID = "3560670";

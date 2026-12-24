@@ -48,7 +48,8 @@ vi.mock("../../src/client/InGameModal", () => ({
 
 const Experiments = await import("../../src/client/Experiments");
 const Cosmetics = await import("../../src/client/Cosmetics");
-const { StoreTracker } = await import("../../src/client/StoreTracking");
+const { StoreTracker } =
+  await import("../../src/client/tracking/StoreTracking");
 const { getUserMe, invalidateUserMe } = await import("../../src/client/Api");
 const { showInGameAlert } = await import("../../src/client/InGameModal");
 await import("../../src/client/components/SaleBanner");

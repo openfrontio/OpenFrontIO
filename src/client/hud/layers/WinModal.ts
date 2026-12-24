@@ -85,7 +85,6 @@ import "../../components/PurchaseButton";
 import { gamePortal } from "../../GamePortal";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
-import { trackLoginPrompt } from "../../LoginTracking";
 import type { MatchmakingMode } from "../../Matchmaking";
 import {
   gameShareMoment,
@@ -105,7 +104,6 @@ import {
   pollCapsBooster,
   pollGameXp,
 } from "../../ProgressionApi";
-import { XpPanelViews } from "../../ProgressionTracking";
 import { promotionsHidden } from "../../Promotions";
 import {
   applyGameXp,
@@ -135,7 +133,9 @@ import {
   prepareOffer,
   starterOfferDeps,
 } from "../../StarterPackOfferTrigger";
-import { StoreTracker } from "../../StoreTracking";
+import { trackLoginPrompt } from "../../tracking/LoginTracking";
+import { XpPanelViews } from "../../tracking/ProgressionTracking";
+import { StoreTracker } from "../../tracking/StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
 import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { UserSettings } from "../../UserSettings";

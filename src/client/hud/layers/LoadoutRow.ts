@@ -24,7 +24,10 @@ import { HUD_LABEL } from "../HudModal";
 
 import type { LoadoutItem } from "../../components/card/LoadoutItems";
 import type { LookRow } from "../../components/card/SavedLooks";
-import { noteLoginTrigger, trackLoginPrompt } from "../../LoginTracking";
+import {
+  noteLoginTrigger,
+  trackLoginPrompt,
+} from "../../tracking/LoginTracking";
 
 export {
   type LoadoutItem,
@@ -145,7 +148,7 @@ export class LoadoutRow extends LitElement {
   async connectedCallback(): Promise<void> {
     super.connectedCallback();
     if (this.tracker === null && typeof IntersectionObserver !== "undefined") {
-      const { StoreTracker } = await import("../../StoreTracking");
+      const { StoreTracker } = await import("../../tracking/StoreTracking");
       // Removed (or given a tracker) while the module loaded: none to make.
       if (!this.isConnected || this.tracker !== null) return;
       this.tracker = new StoreTracker();

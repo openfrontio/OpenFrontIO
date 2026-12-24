@@ -6,30 +6,30 @@ import {
   type AnalyticsPlatform,
   CLIENT_PLATFORM_PARAM,
 } from "@openfront/shared/WireSchemas";
-import { getApiBase } from "./ApiBase";
+import { getApiBase } from "../ApiBase";
 import {
   currentSessionSub,
   knownSignedOut,
   peekAuthHeader,
   sessionSubOf,
-} from "./Auth";
-import type { DeluxePlacement } from "./components/deluxe/DeluxeOffer";
-import { crazyGamesSDK } from "./CrazyGamesSDK";
-import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
-import type { GamePortalName } from "./GamePortal";
-import { currentGameVersion } from "./GameVersion";
+} from "../Auth";
+import type { DeluxePlacement } from "../components/deluxe/DeluxeOffer";
+import { crazyGamesSDK } from "../CrazyGamesSDK";
+import { isDesktopShell, isIosAppShell, isSteamShell } from "../DesktopShell";
+import type { GamePortalName } from "../GamePortal";
+import { currentGameVersion } from "../GameVersion";
+import { Platform } from "../Platform";
+import type { CtaVariant } from "../scenario/MakeYourOwn";
+import { generateCryptoRandomUUID } from "../Utils";
 import type {
   LoginFailReason,
   LoginMethod,
   LoginTrigger,
 } from "./LoginTracking";
-import { Platform } from "./Platform";
 import type {
   ProgressionViewSource,
   XpPanelViewState,
 } from "./ProgressionTracking";
-import type { CtaVariant } from "./scenario/MakeYourOwn";
-import { generateCryptoRandomUUID } from "./Utils";
 
 // Player analytics: every client event goes through one tracker, which sends
 // them to the API's POST /events (infra lib/ClientEvents.ts) every 30 s and

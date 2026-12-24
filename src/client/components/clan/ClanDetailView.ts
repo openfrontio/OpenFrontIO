@@ -18,7 +18,7 @@ import {
   fetchCosmetics,
   refreshStaleCosmetics,
 } from "../../Cosmetics";
-import { openSignIn } from "../../LoginTracking";
+import { openSignIn } from "../../tracking/LoginTracking";
 import "../ConfirmDialog";
 import "../CopyButton";
 import "./ClanBoostDialog";
