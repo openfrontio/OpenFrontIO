@@ -159,6 +159,8 @@ export class ScenarioEditor extends LitElement {
   @state() nationId: string | null = null;
   /** The Play button's menu: the nations to play as, or why there are none. */
   @state() playMenu = false;
+  /** The menu beside undo and redo: import and export the terrain as a PNG. */
+  @state() fileMenu = false;
   @state() settingsOpen = false;
   /** What the last settings change removed, if anything. */
   @state() settingsRemoved: SettingsRemoved | null = null;
@@ -707,8 +709,19 @@ export class ScenarioEditor extends LitElement {
     if (playable.length === 1 && !this.landless().includes(playable[0].id)) {
       playScenario(this, playable[0].id);
     } else this.playMenu = !this.playMenu;
-    // The two open in the same place.
-    if (this.playMenu) this.settingsOpen = false;
+    // The three open in the same place.
+    if (this.playMenu) {
+      this.settingsOpen = false;
+      this.fileMenu = false;
+    }
+  }
+
+  toggleFileMenu(): void {
+    this.fileMenu = !this.fileMenu;
+    if (this.fileMenu) {
+      this.playMenu = false;
+      this.settingsOpen = false;
+    }
   }
 
   // ---- Tools ----
@@ -765,7 +778,10 @@ export class ScenarioEditor extends LitElement {
   toggleSettings(): void {
     this.settingsOpen = !this.settingsOpen;
     this.settingsRemoved = null;
-    if (this.settingsOpen) this.playMenu = false;
+    if (this.settingsOpen) {
+      this.playMenu = false;
+      this.fileMenu = false;
+    }
     // Sizes typed and not applied go with the inputs.
     if (this.doc !== null) {
       this.width = this.doc.width;
@@ -993,6 +1009,7 @@ export class ScenarioEditor extends LitElement {
     this.select.endTurn();
     this.playMenu = false;
     this.settingsOpen = false;
+    this.fileMenu = false;
     this.publishDialog = true;
   }
 }
