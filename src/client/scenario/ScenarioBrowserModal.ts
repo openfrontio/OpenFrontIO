@@ -30,6 +30,7 @@ import {
 } from "../DesktopShell";
 import { all, type Cleanup, on, whileConnected } from "../Lifecycle";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
+import { canHandOffToSteam, launchSteam } from "../SteamHandoff";
 import { lastUserMeResponse, whenUserMeKnown } from "../UserMeBroadcast";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
@@ -393,7 +394,12 @@ export class ScenarioBrowserModal extends BaseModal {
 
   private toggleEditorDrawer = () => {
     this.editorDrawer = !this.editorDrawer;
-    if (this.editorDrawer) this.trackEditorButton();
+    if (this.editorDrawer) {
+      this.trackEditorButton();
+      if (this.editorPitch() === "steam" && canHandOffToSteam()) {
+        launchSteam();
+      }
+    }
   };
 
   // A player who went for the editor and can't open it here: counted when

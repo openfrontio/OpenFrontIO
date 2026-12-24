@@ -11,6 +11,14 @@ export type SteamHandoffMode = "none" | "ask" | "steam";
 // The desktop shell reads `+join_game <gameID>` from its launch arguments
 // (openfront-desktop, inviteIds.ts). The flag name is a contract with builds
 // already installed on players' machines.
+export function steamLaunchUrl(): string {
+  return `steam://run/${STEAM_APP_ID}`;
+}
+
+export function launchSteam(): void {
+  window.location.href = steamLaunchUrl();
+}
+
 export function steamJoinUrl(gameId: string): string {
   return `steam://run/${STEAM_APP_ID}//+join_game%20${gameId}/`;
 }

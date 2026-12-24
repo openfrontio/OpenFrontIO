@@ -19,6 +19,12 @@ vi.mock(
   }),
 );
 
+const steamHandoff = vi.hoisted(() => ({ launchSteam: vi.fn() }));
+vi.mock("../../../src/client/SteamHandoff", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  launchSteam: steamHandoff.launchSteam,
+}));
+
 const workshop = vi.hoisted(() => ({ mirrorVoteToWorkshop: vi.fn() }));
 vi.mock("../../../src/client/scenario/WorkshopVote", () => workshop);
 
@@ -575,9 +581,11 @@ describe("<scenario-browser-modal>", () => {
 
     it("points a Deluxe owner on the web to the Steam app", async () => {
       delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+      steamHandoff.launchSteam.mockClear();
       const el = await browser();
       expect(toggle(el)!.dataset.editorDrawerToggle).toBe("steam");
       await click(el, "[data-editor-drawer-toggle]");
+      expect(steamHandoff.launchSteam).toHaveBeenCalledTimes(1);
       expect(track).toHaveBeenCalledWith({
         event: "editor_cta_click",
         placement: "scenario_header_button",
@@ -596,6 +604,8 @@ describe("<scenario-browser-modal>", () => {
       });
       expect(drawer(el)!.textContent).toContain("make_your_own.open_on_steam");
       expect(drawer(el)!.querySelector("deluxe-offer")).toBeNull();
+      await click(el, "[data-editor-drawer-toggle]");
+      expect(steamHandoff.launchSteam).toHaveBeenCalledTimes(1);
     });
 
     it("isn't there for a player who can open the editor, nor in the picker", async () => {
