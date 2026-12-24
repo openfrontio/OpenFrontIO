@@ -305,8 +305,8 @@ under them. It is as tall as what it holds, so the map shows below it, and
 the map opens centred in the room it leaves. Picking the picked tool again
 hides its options. On a narrow screen, which the panel covers the width of, it
 is at most half as tall as the screen and scrolls. A line at the bottom of the map says what a click or drag
-does (`HintBar`). Undo and redo are in the top bar, and beside them a menu
-that imports and exports the terrain as a PNG (`FileMenu`). The panels are functions
+does (`HintBar`). Undo and redo are in the top bar, and beside them the map
+menu, a map icon: Change size, Import PNG and Export PNG (`MapMenu`). The panels are functions
 in `src/client/scenario/editor/panels/`, not elements: the document changes
 in place, so an element given the same one wouldn't render again. A new tool
 is one more button and one more case in `ToolPanel`. A
@@ -327,8 +327,7 @@ the Terrain tab's Nations moves it too.
   name, the picked one highlighted, and a click on a marker picks it.
   Territory, structures and warships are hidden (the renderer's
   `passEnabled` switches, which it reads each frame), so the view looks
-  like the published map. The foot of the panel sets the map's width and
-  height.
+  like the published map.
 - **Scenario**: Nations and the units tool. Nations lists the scenario's
   nations and edits their name, flag, team, troops, gold, playable and
   allies, under the picked one's row. Each row has the colour the map draws
@@ -395,8 +394,9 @@ puts each nation without a team the settings have on the team with the
 fewest nations, in list order, and ends the alliances between nations it
 makes teammates. Turning teams off takes every nation off its team.
 
-Changing the map's width or height is the one edit the engine cannot take
-live. It rebuilds the engine from the document.
+Changing the map's width or height, from the map menu's Change size, is the
+one edit the engine cannot take live. It rebuilds the engine from the
+document, so undo can't go back past it.
 
 A terrain edit that takes structures, warships or spawns with it says how many
 above the tool's options, until the next edit or undo: the Terrain tab hides
@@ -514,8 +514,7 @@ part of import. The image is cropped from the top left to the limits below,
 as the generator crops it, and the draft takes the cropped size; an image
 with a side under 100 is refused.
 
-The menu beside undo and redo has Import PNG and Export PNG, on both tabs.
-Export PNG downloads the terrain as `<name>.png` (`HeightmapExport.ts`). It
+The map menu has Import PNG and Export PNG, on both tabs. Export PNG downloads the terrain as `<name>.png` (`HeightmapExport.ts`). It
 has one pixel per tile: water transparent, impassable black, land grey at
 140 + 2 x its elevation. Import reads that back to the same terrain, tile
 for tile, so an author can edit it in an image editor or give it to the map

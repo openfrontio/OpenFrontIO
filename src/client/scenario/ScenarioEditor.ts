@@ -159,8 +159,11 @@ export class ScenarioEditor extends LitElement {
   @state() nationId: string | null = null;
   /** The Play button's menu: the nations to play as, or why there are none. */
   @state() playMenu = false;
-  /** The menu beside undo and redo: import and export the terrain as a PNG. */
-  @state() fileMenu = false;
+  /**
+   * The map menu, beside undo and redo: its items, or the map size fields
+   * its Change size opens.
+   */
+  @state() mapMenu: "items" | "size" | null = null;
   @state() settingsOpen = false;
   /** What the last settings change removed, if anything. */
   @state() settingsRemoved: SettingsRemoved | null = null;
@@ -712,16 +715,24 @@ export class ScenarioEditor extends LitElement {
     // The three open in the same place.
     if (this.playMenu) {
       this.settingsOpen = false;
-      this.fileMenu = false;
+      this.mapMenu = null;
     }
   }
 
-  toggleFileMenu(): void {
-    this.fileMenu = !this.fileMenu;
-    if (this.fileMenu) {
+  toggleMapMenu(): void {
+    this.mapMenu = this.mapMenu === null ? "items" : null;
+    if (this.mapMenu !== null) {
       this.playMenu = false;
       this.settingsOpen = false;
     }
+  }
+
+  /** The map menu's size fields, starting from the map's size. */
+  openMapSize(): void {
+    if (this.doc === null) return;
+    this.width = this.doc.width;
+    this.height = this.doc.height;
+    this.mapMenu = "size";
   }
 
   // ---- Tools ----
@@ -780,12 +791,7 @@ export class ScenarioEditor extends LitElement {
     this.settingsRemoved = null;
     if (this.settingsOpen) {
       this.playMenu = false;
-      this.fileMenu = false;
-    }
-    // Sizes typed and not applied go with the inputs.
-    if (this.doc !== null) {
-      this.width = this.doc.width;
-      this.height = this.doc.height;
+      this.mapMenu = null;
     }
   }
 
@@ -1009,7 +1015,7 @@ export class ScenarioEditor extends LitElement {
     this.select.endTurn();
     this.playMenu = false;
     this.settingsOpen = false;
-    this.fileMenu = false;
+    this.mapMenu = null;
     this.publishDialog = true;
   }
 }

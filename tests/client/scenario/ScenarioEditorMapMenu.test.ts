@@ -1,7 +1,7 @@
 /**
- * The menu beside undo and redo: Export PNG downloads the terrain, and
- * Import PNG replaces it, in one undoable edit, after resizing the map
- * if the image is another size. jsdom decodes no images, so the test
+ * The map menu beside undo and redo: Change size shows the size fields,
+ * Export PNG downloads the terrain, and Import PNG replaces it, in one
+ * undoable edit, after resizing the map if the image is another size. jsdom decodes no images, so the test
  * hands the import the pixels heightmapImage gives for a document.
  */
 
@@ -73,7 +73,7 @@ type Editor = HTMLElement & {
   editor: DocumentEditor | null;
   doc: ScenarioDocument | null;
   status: string;
-  fileMenu: boolean;
+  mapMenu: string | null;
   playMenu: boolean;
   width: number;
   height: number;
@@ -82,7 +82,7 @@ type Editor = HTMLElement & {
 
 /** A 100 x 100 scenario: land in rows 0-49, all of it South's. */
 function landDoc(width = 100, height = 100): ScenarioDocument {
-  const doc = newScenarioDocument("File menu", width, height);
+  const doc = newScenarioDocument("Map menu", width, height);
   for (let t = 0; t < 50 * width; t++) {
     doc.terrain[t] = land(0);
     doc.owners[t] = 1;
@@ -128,8 +128,20 @@ function image(
   );
 }
 
+function button(el: HTMLElement, label: string): HTMLButtonElement | undefined {
+  return [...el.querySelectorAll("button")].find(
+    (b) => b.textContent!.trim() === label,
+  );
+}
+
+async function type(el: Editor, input: HTMLInputElement, value: string) {
+  input.value = value;
+  input.dispatchEvent(new Event("input"));
+  await el.updateComplete;
+}
+
 async function openMenu(el: Editor): Promise<void> {
-  el.querySelector<HTMLElement>("[data-file-menu]")!.click();
+  el.querySelector<HTMLElement>("[data-map-menu]")!.click();
   await el.updateComplete;
 }
 
@@ -151,18 +163,59 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("Scenario editor file menu", () => {
+describe("Scenario editor map menu", () => {
   it("opens beside undo and redo, closing the Play menu", async () => {
     const el = await open(landDoc());
     el.playMenu = true;
     await openMenu(el);
-    expect(el.fileMenu).toBe(true);
+    expect(el.mapMenu).toBe("items");
     expect(el.playMenu).toBe(false);
-    const menu = el.querySelector("[data-file-menu-popover]")!;
+    const menu = el.querySelector("[data-map-menu-popover]")!;
     expect(menu.textContent).toContain("scenario_editor.import_heightmap");
     expect(menu.textContent).toContain("scenario_editor.export_heightmap");
     await openMenu(el);
-    expect(el.querySelector("[data-file-menu-popover]")).toBeNull();
+    expect(el.querySelector("[data-map-menu-popover]")).toBeNull();
+  });
+
+  it("changes the size from its fields, which start at the map's", async () => {
+    const el = await open(landDoc());
+    el.resize = vi.fn(async () => {});
+    await openMenu(el);
+    el.querySelector<HTMLElement>("[data-change-size]")!.click();
+    await el.updateComplete;
+    expect(el.mapMenu).toBe("size");
+    const menu = el.querySelector<HTMLElement>("[data-map-menu-popover]")!;
+    const width = () => menu.querySelector<HTMLInputElement>("input")!;
+    const resize = () => button(menu, "scenario_editor.resize")!;
+    expect(width().value).toBe("100");
+    // The size the map is already, then one that isn't a multiple of 4.
+    expect(resize().disabled).toBe(true);
+    await type(el, width(), "102");
+    expect(resize().disabled).toBe(true);
+    expect(menu.textContent).toContain("scenario_editor.size_rule");
+    await type(el, width(), "200");
+    expect(resize().disabled).toBe(false);
+    resize().click();
+    await el.updateComplete;
+    expect(el.resize).toHaveBeenCalledOnce();
+    expect([el.width, el.height]).toEqual([200, 100]);
+    expect(el.mapMenu).toBeNull();
+  });
+
+  it("drops a size typed and not applied", async () => {
+    const el = await open(landDoc());
+    await openMenu(el);
+    el.querySelector<HTMLElement>("[data-change-size]")!.click();
+    await el.updateComplete;
+    const menu = () =>
+      el.querySelector<HTMLElement>("[data-map-menu-popover]")!;
+    await type(el, menu().querySelector("input")!, "400");
+    button(menu(), "common.back")!.click();
+    await el.updateComplete;
+    expect(el.mapMenu).toBe("items");
+    el.querySelector<HTMLElement>("[data-change-size]")!.click();
+    await el.updateComplete;
+    expect(menu().querySelector("input")!.value).toBe("100");
   });
 
   it("exports the open document and closes", async () => {
@@ -172,7 +225,7 @@ describe("Scenario editor file menu", () => {
     el.querySelector<HTMLElement>("[data-export-heightmap]")!.click();
     await el.updateComplete;
     expect(downloadHeightmap).toHaveBeenCalledWith(doc);
-    expect(el.fileMenu).toBe(false);
+    expect(el.mapMenu).toBeNull();
   });
 
   it("replaces the terrain in one undoable edit", async () => {
@@ -191,7 +244,7 @@ describe("Scenario editor file menu", () => {
     image(100, 100, want);
     await importPng(el, () => expect(el.editor!.canUndo()).toBe(true));
     expect(showInGameConfirm).not.toHaveBeenCalled();
-    expect(el.fileMenu).toBe(false);
+    expect(el.mapMenu).toBeNull();
     for (let t = 0; t < 100 * 100; t++) expect(doc.terrain[t]).toBe(want(t));
     // The water took South's land there; the rest is South's still.
     expect(doc.owners[0]).toBe(0);
@@ -206,7 +259,7 @@ describe("Scenario editor file menu", () => {
     // A resize starts a session, which jsdom can't: this does what it
     // leaves behind.
     el.resize = vi.fn(async () => {
-      const resized = newScenarioDocument("File menu", el.width, el.height);
+      const resized = newScenarioDocument("Map menu", el.width, el.height);
       el.editor = new DocumentEditor(resized, () => {});
       el.doc = resized;
     });
