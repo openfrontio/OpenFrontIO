@@ -68,10 +68,12 @@ function makePass(seasonal?: SeasonalArt) {
   }) as unknown as WebGL2RenderingContext;
 
   let now = 0;
+  const passEnabled = { fx: true };
   const pass = new FxSpritePass(
     gl,
     { mapWidth: 100, mapHeight: 100 } as unknown as RendererConfig,
     {
+      passEnabled,
       fx: {
         nukeRadiusAtom: 140,
         nukeRadiusHydro: 280,
@@ -91,6 +93,7 @@ function makePass(seasonal?: SeasonalArt) {
   pass.setTimeFn(() => now);
   return {
     pass,
+    passEnabled,
     /** Advance to `ms` and return what the pass draws there. */
     at(ms: number): Drawn[] {
       now = ms;
@@ -205,6 +208,15 @@ describe("random fireworks", () => {
     expect([6, 7, 8]).toContain(drawn[0].type);
     expect(drawn[0].y).toBe(20);
     expect(h.at(1600)).toEqual([]); // once, not for the debris lifetime
+  });
+
+  it("keeps none while effects are turned off", async () => {
+    const h = makePass(newYearArt());
+    await settle();
+    h.passEnabled.fx = false; // the renderer stops calling tick() and draw()
+    h.pass.spawnAmbientFx(2050);
+    h.passEnabled.fx = true;
+    expect(h.at(100)).toEqual([]);
   });
 
   it("draws nothing for a look without them", async () => {

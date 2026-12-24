@@ -348,6 +348,8 @@ export class FxSpritePass {
   spawnAmbientFx(tileRef: number): void {
     const types = this.theme.ambient;
     if (types === undefined) return;
+    // With effects off nothing ticks, so effects added now would pile up.
+    if (!this.settings.passEnabled.fx) return;
     const x = tileRef % this.mapW;
     const y = (tileRef - x) / this.mapW;
     const type = types[Math.floor(Math.random() * types.length)];
