@@ -513,6 +513,13 @@ part of import. The image is cropped from the top left to the limits below,
 as the generator crops it, and the draft takes the cropped size; an image
 with a side under 100 is refused.
 
+The Terrain tab exports the other way: Export PNG, at the foot of its
+panel, downloads the terrain as `<name>.png` (`HeightmapExport.ts`). It has
+one pixel per tile: water transparent, impassable black, land grey at
+140 + 2 x its elevation. Import reads that back to the same terrain, tile
+for tile, so an author can edit it in an image editor or give it to the map
+generator. Nations, territory and units are not in it.
+
 Limits: width and height are multiples of 4, each from 100 to 5000, so a
 map is at most 25 million tiles. The engine, renderer and snapshot all
 scale with area, and the largest stock maps in play are 8-11 million
@@ -977,7 +984,8 @@ is a convenience, not a gate: the client is open source, so anyone can open
 the editor in their own build. What they cannot do is create or publish on
 the API.
 
-The editor has no way to export a scenario to a file. It can import one: a
+The editor has no way to export a scenario to a file, only its terrain as a
+heightmap PNG (see "Terrain"). It can import one: a
 document in its stored form (a `scenario.json` built outside the editor)
 becomes a new draft on the account, so importing needs the entitlement too.
 Drafts and published versions go through the API, so the entitlement covers

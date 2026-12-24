@@ -1,9 +1,10 @@
 /**
- * The map's width and height.
+ * The map's width and height, and its terrain as a heightmap PNG.
  */
 
 import { html, nothing } from "lit";
 import { translateText } from "../../../Utils";
+import { downloadHeightmap } from "../../HeightmapExport";
 import {
   isScenarioSize,
   MAX_SIDE,
@@ -14,7 +15,7 @@ import { BUTTON, field, INPUT, note } from "../EditorControls";
 
 /**
  * The Terrain tab's settings, at the foot of its panel: the map's width and
- * height, which a resize rebuilds the engine for.
+ * height, which a resize rebuilds the engine for, and the heightmap export.
  */
 export function renderMapSize(ed: ScenarioEditor) {
   const doc = ed.doc!;
@@ -44,6 +45,21 @@ export function renderMapSize(ed: ScenarioEditor) {
         </button>
       </div>
       ${ed.settingsOpen ? renderSizeInputs(ed, doc) : nothing}
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          ${translateText("scenario_editor.heightmap")}
+          <span class="block text-xs text-white/60">
+            ${translateText("scenario_editor.export_heightmap_hint")}
+          </span>
+        </div>
+        <button
+          class=${BUTTON}
+          data-export-heightmap
+          @click=${() => void downloadHeightmap(doc)}
+        >
+          ${translateText("scenario_editor.export_heightmap")}
+        </button>
+      </div>
     </div>
   `;
 }
