@@ -462,7 +462,9 @@ export class TutorialPanel extends LitElement implements Controller {
     // it). From sm the wrapper is `contents`: the close rejoins the header
     // after the counter (sm:order-first) and the actions become the footer row
     // (sm:order-last). The step stays before the actions in the DOM, so they
-    // are read after the text they act on.
+    // are read after the text they act on. From sm the header is a slim
+    // 24px line; on phones it keeps 32px touch targets, as the actions share
+    // it anyway.
     return html`
       <div
         dir=${textDirection()}
@@ -470,11 +472,11 @@ export class TutorialPanel extends LitElement implements Controller {
         @contextmenu=${(e: MouseEvent) => e.preventDefault()}
       >
         <span
-          class="hud-caps order-first flex min-h-8 items-center ps-2 text-[11px] font-bold uppercase tracking-[0.12em] text-cyber-yellow"
+          class="hud-caps order-first flex min-h-8 sm:min-h-6 items-center ps-2 text-[11px] font-bold uppercase tracking-[0.12em] text-cyber-yellow"
           >${translateText("tutorial.title")}</span
         >
         <a
-          class="${HUD_ICON_BUTTON} order-first"
+          class="${HUD_ICON_BUTTON} order-first sm:size-6"
           href=${TUTORIAL_VIDEO_WATCH_URL}
           target="_blank"
           rel="noopener noreferrer"
@@ -506,7 +508,7 @@ export class TutorialPanel extends LitElement implements Controller {
         <div class="-order-1 ms-auto flex items-center gap-2 sm:contents">
           ${this.confirmingClose ? nothing : this.renderActions()}
           <button
-            class="${HUD_ICON_BUTTON} sm:order-first"
+            class="${HUD_ICON_BUTTON} sm:order-first sm:size-6"
             title=${translateText("tutorial.close")}
             aria-label=${translateText("tutorial.close")}
             aria-expanded=${this.confirmingClose}
