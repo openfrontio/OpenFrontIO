@@ -1,0 +1,170 @@
+{
+  "categories": ["asia", "countries"],
+  "id": "ThePhilippines",
+  "map": {
+    "height": 3500,
+    "num_land_tiles": 1062656,
+    "width": 2056
+  },
+  "map16x": {
+    "height": 875,
+    "num_land_tiles": 60296,
+    "width": 514
+  },
+  "map4x": {
+    "height": 1750,
+    "num_land_tiles": 255445,
+    "width": 1028
+  },
+  "name": "The Philippines",
+  "nations": [
+    {
+      "coordinates": [824, 1457],
+      "flag": "ph",
+      "name": "National Capital Region"
+    },
+    {
+      "coordinates": [789, 1303],
+      "flag": "ph",
+      "name": "Central Luzon"
+    },
+    {
+      "coordinates": [705, 812],
+      "flag": "ph",
+      "name": "Ilocos Region"
+    },
+    {
+      "coordinates": [1040, 799],
+      "flag": "ph",
+      "name": "Cagayan Valley"
+    },
+    {
+      "coordinates": [849, 863],
+      "flag": "ph",
+      "name": "Cordillera Administrative Region"
+    },
+    {
+      "coordinates": [1044, 1607],
+      "flag": "ph",
+      "name": "Calabarzon"
+    },
+    {
+      "coordinates": [1356, 1734],
+      "flag": "ph",
+      "name": "Bicol Region"
+    },
+    {
+      "coordinates": [531, 2293],
+      "flag": "ph",
+      "name": "Mimaropa"
+    },
+    {
+      "coordinates": [1657, 2147],
+      "flag": "ph",
+      "name": "Eastern Visayas"
+    },
+    {
+      "coordinates": [1487, 2453],
+      "flag": "ph",
+      "name": "Central Visayas"
+    },
+    {
+      "coordinates": [1136, 2180],
+      "flag": "ph",
+      "name": "Western Visayas"
+    },
+    {
+      "coordinates": [1171, 2510],
+      "flag": "ph",
+      "name": "Negros Island Region"
+    },
+    {
+      "coordinates": [1820, 2707],
+      "flag": "ph",
+      "name": "Caraga"
+    },
+    {
+      "coordinates": [1634, 2765],
+      "flag": "ph",
+      "name": "Northern Mindanao"
+    },
+    {
+      "coordinates": [1206, 2843],
+      "flag": "ph",
+      "name": "Zamboanga Peninsula"
+    },
+    {
+      "coordinates": [1494, 3002],
+      "flag": "ph",
+      "name": "Bangsamoro Autonomous Region"
+    },
+    {
+      "coordinates": [1616, 3260],
+      "flag": "ph",
+      "name": "SOCCSKSARGEN"
+    },
+    {
+      "coordinates": [1832, 2965],
+      "flag": "ph",
+      "name": "Davao Region"
+    },
+    {
+      "coordinates": [1429, 2358],
+      "flag": "burgundy",
+      "name": "Spanish East Indies"
+    },
+    {
+      "coordinates": [1434, 2886],
+      "flag": "Yellow_Flag",
+      "name": "Sultanate of Maguindanao"
+    },
+    {
+      "coordinates": [777, 1418],
+      "name": "Kingdom of Tondo"
+    },
+    {
+      "coordinates": [1835, 2531],
+      "name": "Kingdom of Butuan"
+    },
+    {
+      "coordinates": [976, 662],
+      "flag": "Empire of Japan",
+      "name": "Japanese Empire"
+    },
+    {
+      "coordinates": [856, 1816],
+      "name": "Ma-i"
+    },
+    {
+      "coordinates": [1611, 3110],
+      "name": "Sultanate of Buayan"
+    },
+    {
+      "coordinates": [690, 1158],
+      "name": "Kingdom of Caboloan"
+    },
+    {
+      "coordinates": [813, 1495],
+      "flag": "us",
+      "name": "United States of America"
+    }
+  ],
+  "teamGameSpawnAreas": {
+    "2": [
+      {
+        "height": 2096,
+        "width": 2056,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "height": 1404,
+        "width": 2056,
+        "x": 0,
+        "y": 2096
+      }
+    ]
+  },
+  "themes": ["asia"],
+  "translation_key": "map.thephilippines"
+}
