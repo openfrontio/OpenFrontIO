@@ -165,7 +165,7 @@ const KICK_REASON_MATCH_CANCELLED = "kick_reason.match_cancelled";
 // How long an unstarted private lobby waits for a host whose connection
 // dropped. A phone suspends the app as soon as its player switches away (to
 // paste the invite link, say), and the connection goes with it.
-export const HOST_RECONNECT_GRACE_MS = 2 * 60 * 1000;
+export const HOST_RECONNECT_GRACE_MS = 60 * 1000;
 
 export interface GameServerOptions {
   id: string;

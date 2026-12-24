@@ -918,7 +918,7 @@ describe("host-left lobby teardown", () => {
     expect(game.phase()).toBe(GamePhase.Lobby);
 
     // A friend follows the invite link while the host is away...
-    await passTime(30_000, guestWs);
+    await passTime(20_000, guestWs);
     const friendWs = fakeWs();
     expect(
       game.joinClient(
@@ -928,7 +928,7 @@ describe("host-left lobby teardown", () => {
 
     // ...and the host's client reconnects when the app comes back. Its
     // reconnect mapping went with the drop, so it joins afresh.
-    await passTime(60_000, guestWs, friendWs);
+    await passTime(30_000, guestWs, friendWs);
     const hostBackWs = fakeWs();
     expect(game.joinClient(makeClient("hostback", CREATOR, hostBackWs))).toBe(
       "joined",
