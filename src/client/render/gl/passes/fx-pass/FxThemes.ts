@@ -15,6 +15,8 @@ export interface FxTheme {
   debris: readonly { type: number; radiusFactor: number; density: number }[];
   /** Debris plays its animation once, instead of lasting debrisLifetimeMs. */
   debrisPlaysOnce: boolean;
+  /** Tiles to raise the conquest sprite by, to clear the gold text below it. */
+  conquestRaise: number;
   /** Effects that spawn at random land tiles, one per interval. */
   ambient?: { types: readonly number[]; intervalMs: number };
 }
@@ -134,4 +136,5 @@ export const NORMAL_FX: FxTheme = {
     { type: FX_MINI_SMOKE_FIRE, radiusFactor: 0.9, density: 1 / 70 },
   ],
   debrisPlaysOnce: false,
+  conquestRaise: 0,
 };

@@ -47,6 +47,7 @@ const NEW_YEAR_FX: FxTheme = {
     { type: FIREWORK_YELLOW, radiusFactor: 0.9, density: 1 / 70 },
   ],
   debrisPlaysOnce: true,
+  conquestRaise: 5, // the glasses are taller than the swords
   ambient: {
     types: [FIREWORK_RED, FIREWORK_CYAN, FIREWORK_YELLOW],
     intervalMs: 5000,

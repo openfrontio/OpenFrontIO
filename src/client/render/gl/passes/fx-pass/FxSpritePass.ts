@@ -244,7 +244,7 @@ export class FxSpritePass {
       if (now - startMs >= fx.conquestLifetimeMs) continue;
       this.activeFx.push({
         x: evt.x,
-        y: evt.y,
+        y: evt.y - this.theme.conquestRaise,
         fxType: FX_CONQUEST,
         startMs,
         lifetimeMs: fx.conquestLifetimeMs,

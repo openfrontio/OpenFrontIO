@@ -36,6 +36,7 @@ class StubImage {
 interface Drawn {
   type: number;
   frame: number;
+  y: number;
 }
 
 function makePass(seasonal?: SeasonalArt) {
@@ -53,7 +54,11 @@ function makePass(seasonal?: SeasonalArt) {
           const bytes = new Uint8Array(data.buffer);
           drawn = [];
           for (let i = 0; i < length; i += 4) {
-            drawn.push({ type: data[i + 2], frame: bytes[i * 4 + 12] });
+            drawn.push({
+              type: data[i + 2],
+              frame: bytes[i * 4 + 12],
+              y: data[i + 1],
+            });
           }
         };
       }
@@ -75,6 +80,9 @@ function makePass(seasonal?: SeasonalArt) {
         debrisLifetimeMs: 6000,
         debrisFadeIn: 0.1,
         debrisFadeOut: 0.8,
+        conquestLifetimeMs: 2500,
+        conquestFadeIn: 0.1,
+        conquestFadeOut: 0.6,
       },
     } as unknown as RenderSettings,
     { msPerTick: () => 100 } as unknown as Config,
@@ -161,6 +169,29 @@ describe("effects spawned before a failed load", () => {
     nukeAt(h.pass);
     await settle();
     expect(h.at(100)).toEqual([]);
+  });
+});
+
+describe("conquest", () => {
+  const conquerAt = async (seasonal?: SeasonalArt) => {
+    const h = makePass(seasonal);
+    await settle();
+    h.pass.applyConquestEvents([{ x: 50, y: 50, gold: 1000 }]);
+    return h.at(1000)[0].y;
+  };
+
+  it("raises the champagne glasses clear of the gold text", async () => {
+    expect(await conquerAt(newYearArt(() => true))).toBe(45);
+  });
+
+  it("leaves the normal swords where they were", async () => {
+    expect(await conquerAt()).toBe(50);
+  });
+
+  it("puts the swords back in place if the image fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    failing = (src) => src.includes("newyear");
+    expect(await conquerAt(newYearArt(() => true))).toBe(50);
   });
 });
 
