@@ -472,7 +472,7 @@ export class TutorialPanel extends LitElement implements Controller {
         @contextmenu=${(e: MouseEvent) => e.preventDefault()}
       >
         <span
-          class="hud-caps order-first flex min-h-8 sm:min-h-6 items-center ps-2 text-[11px] font-bold uppercase tracking-[0.12em] text-cyber-yellow"
+          class="hud-caps order-first flex min-h-8 sm:min-h-6 items-center ps-2 text-[13px] font-bold uppercase tracking-[0.12em] text-cyber-yellow"
           >${translateText("tutorial.title")}</span
         >
         <a
