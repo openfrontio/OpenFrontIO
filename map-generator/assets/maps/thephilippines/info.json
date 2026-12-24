@@ -1,0 +1,230 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "ThePhilippines",
+  "name": "The Philippines",
+  "translation_key": "map.thephilippines",
+  "author": "AprogameZ",
+  "description": "The Philippines, officially the Republic of the Philippines, is an archipelagic country in Southeast Asia. Located in the western Pacific Ocean, it consists of about 7,641 islands, with a total area of about 300,000 square kilometers. The unique geography of this country translates to a fun battlefield with the two large islands of Luzon and Mindanao, and several smaller ones in the sandwiched Visayas region. This map incudes the modern 18 regions, precolonial states, and countries that have occupied the country as nations.",
+  "categories": [
+    "asia",
+    "countries"
+  ],
+  "themes": [
+    "asia"
+  ],
+  "nations": [
+    {
+      "coordinates": [
+        824,
+        1457
+      ],
+      "name": "National Capital Region",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        789,
+        1303
+      ],
+      "name": "Central Luzon",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        705,
+        812
+      ],
+      "name": "Ilocos Region",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1040,
+        799
+      ],
+      "name": "Cagayan Valley",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        849,
+        863
+      ],
+      "name": "Cordillera Administrative Region",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1044,
+        1607
+      ],
+      "name": "Calabarzon",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1356,
+        1734
+      ],
+      "name": "Bicol Region",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        531,
+        2293
+      ],
+      "name": "Mimaropa",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1657,
+        2147
+      ],
+      "name": "Eastern Visayas",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1487,
+        2453
+      ],
+      "name": "Central Visayas",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1136,
+        2180
+      ],
+      "name": "Western Visayas",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1171,
+        2510
+      ],
+      "name": "Negros Island Region",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1820,
+        2707
+      ],
+      "name": "Caraga",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1634,
+        2765
+      ],
+      "name": "Northern Mindanao",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1206,
+        2843
+      ],
+      "name": "Zamboanga Peninsula",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1494,
+        3002
+      ],
+      "name": "Bangsamoro Autonomous Region ",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1616,
+        3260
+      ],
+      "name": "SOCCSKSARGEN",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1832,
+        2965
+      ],
+      "name": "Davao Region",
+      "flag": "ph"
+    },
+    {
+      "coordinates": [
+        1429,
+        2358
+      ],
+      "name": "Spanish East Indies",
+      "flag": "burgundy"
+    },
+    {
+      "coordinates": [
+        1434,
+        2886
+      ],
+      "name": "Sultanate of Maguindanao",
+      "flag": "Yellow_Flag"
+    },
+    {
+      "coordinates": [
+        777,
+        1418
+      ],
+      "name": "Kingdom of Tondo"
+    },
+    {
+      "coordinates": [
+        1835,
+        2531
+      ],
+      "name": "Kingdom of Butuan"
+    },
+    {
+      "coordinates": [
+        976,
+        662
+      ],
+      "name": "Japanese Empire",
+      "flag": "Empire of Japan"
+    },
+    {
+      "coordinates": [
+        856,
+        1816
+      ],
+      "name": "Ma-i"
+    },
+    {
+      "coordinates": [
+        1611,
+        3110
+      ],
+      "name": "Sultanate of Buayan"
+    },
+    {
+      "coordinates": [
+        690,
+        1158
+      ],
+      "name": "Kingdom of Caboloan"
+    },
+    {
+      "coordinates": [
+        813,
+        1495
+      ],
+      "name": "United States of America",
+      "flag": "us"
+    }
+  ]
+}
+
+
