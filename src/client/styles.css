@@ -557,13 +557,42 @@ unit-display .tutorial-highlight::after {
   }
 
   unit-display .tutorial-highlight::after {
-    content: "▶";
+    content: "▶\FE0E";
     bottom: auto;
     left: auto;
     top: 50%;
     right: calc(100% + 3px);
     transform: translate(0, -50%);
     animation-name: tutorialArrowBobSide;
+  }
+}
+
+/* Below lg the hotbar scrolls, and its scroll box would clip the enlarged
+   button, its glow and the arrow. While a button is highlighted the box gets
+   room around the buttons, taken back by negative margins so nothing moves.
+   The extra room lets clicks through to what's under it. */
+@media (width < 64rem) {
+  unit-display .unit-display-scroll:has(.tutorial-highlight) {
+    pointer-events: none;
+  }
+
+  unit-display .unit-display-grid:has(.tutorial-highlight) {
+    pointer-events: auto;
+  }
+}
+
+@media (width < 64rem) and (orientation: landscape) {
+  unit-display .unit-display-scroll:has(.tutorial-highlight) {
+    padding: 2.5rem 1.5rem 0.75rem;
+    margin: -2.5rem -1.5rem -0.75rem;
+  }
+}
+
+@media (width < 64rem) and (orientation: portrait) {
+  unit-display .unit-display-scroll:has(.tutorial-highlight) {
+    padding: 1.25rem 0.5rem 1.25rem 2rem;
+    margin: -1.25rem -0.5rem -1.25rem -2rem;
+    max-height: calc(100dvh / var(--hud-zoom, 1) - 5.5rem + 2.5rem);
   }
 }
 
