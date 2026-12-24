@@ -69,4 +69,173 @@ describe("CosmeticInfo — generative AI", () => {
     expect(en.cosmetics.ai_none_label).toBeTruthy();
     expect(en.cosmetics.ai_unknown_label).toBeTruthy();
   });
+
+  it("toggles open on ? click and closes on second ? click or tooltip click without bubbling", async () => {
+    const parentClicks: number[] = [];
+    const host = document.createElement("div");
+    host.addEventListener("click", () => parentClicks.push(1));
+    document.body.appendChild(host);
+
+    const el = new CosmeticInfo();
+    el.rarity = "rare";
+    host.appendChild(el);
+    await el.updateComplete;
+
+    const btn = el.querySelector<HTMLButtonElement>("button")!;
+    const tooltip = el.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(tooltip.classList.contains("hidden")).toBe(true);
+
+    btn.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(tooltip.classList.contains("pointer-events-auto")).toBe(true);
+    expect(tooltip.classList.contains("flex")).toBe(true);
+
+    // Tapping the tooltip itself closes it without bubbling to the card behind it.
+    tooltip.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(tooltip.classList.contains("hidden")).toBe(true);
+    expect(parentClicks).toHaveLength(0);
+
+    // Second tap on ? toggles open then closed.
+    btn.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    btn.click();
+    await el.updateComplete;
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(parentClicks).toHaveLength(0);
+  });
+
+  it("closes an open tooltip when another card's ? button is clicked", async () => {
+    const first = await renderInfo({ rarity: "rare" });
+    const second = await renderInfo({ rarity: "epic" });
+
+    const firstBtn = first.querySelector<HTMLButtonElement>("button")!;
+    const secondBtn = second.querySelector<HTMLButtonElement>("button")!;
+
+    firstBtn.click();
+    await first.updateComplete;
+    expect(firstBtn.getAttribute("aria-expanded")).toBe("true");
+
+    secondBtn.click();
+    await first.updateComplete;
+    await second.updateComplete;
+    expect(firstBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(secondBtn.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("suppresses hover and focus reveal after explicit dismissal until pointer leaves", async () => {
+    const el = await renderInfo({ rarity: "rare" });
+    const wrapper = el.querySelector<HTMLElement>("[data-cosmetic-info]")!;
+    const btn = el.querySelector<HTMLButtonElement>("button")!;
+    const tooltip = el.querySelector<HTMLElement>('[role="tooltip"]')!;
+
+    btn.click();
+    await el.updateComplete;
+    btn.click();
+    await el.updateComplete;
+
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(tooltip.className).not.toContain(
+      "pointer-fine:group-hover/cosmetic-info:flex",
+    );
+    expect(tooltip.className).not.toContain(
+      "pointer-fine:group-focus-within/cosmetic-info:flex",
+    );
+
+    wrapper.dispatchEvent(new Event("pointerleave"));
+    await el.updateComplete;
+    expect(tooltip.className).toContain(
+      "pointer-fine:group-hover/cosmetic-info:flex",
+    );
+    expect(tooltip.className).toContain(
+      "pointer-fine:group-focus-within/cosmetic-info:flex",
+    );
+  });
+
+  it("syncs aria-expanded with focus on fine-pointer devices and closes on focusout without blurring button", async () => {
+    const origMatchMedia = window.matchMedia;
+    let isFine = true;
+    const changeListeners = new Set<(e: MediaQueryListEvent) => void>();
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: () => ({
+        get matches() {
+          return isFine;
+        },
+        addEventListener: (
+          _type: string,
+          fn: (e: MediaQueryListEvent) => void,
+        ) => changeListeners.add(fn),
+        removeEventListener: (
+          _type: string,
+          fn: (e: MediaQueryListEvent) => void,
+        ) => changeListeners.delete(fn),
+      }),
+    });
+
+    try {
+      const el = await renderInfo({ rarity: "rare" });
+      const wrapper = el.querySelector<HTMLElement>("[data-cosmetic-info]")!;
+      const btn = el.querySelector<HTMLButtonElement>("button")!;
+      const tooltip = el.querySelector<HTMLElement>('[role="tooltip"]')!;
+
+      expect(tooltip.className).toContain(
+        "pointer-fine:group-focus-within/cosmetic-info:pointer-events-auto",
+      );
+
+      btn.focus();
+      wrapper.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
+
+      // Keyboard activation (detail === 0) closes a focus-shown tooltip on the first press.
+      btn.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(btn);
+
+      // Moving the pointer away while still focused keeps the tooltip dismissed.
+      wrapper.dispatchEvent(new Event("pointerleave"));
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+      expect(tooltip.className).not.toContain(
+        "pointer-fine:group-focus-within/cosmetic-info:flex",
+      );
+
+      // Re-open with keyboard, then tabbing away clears open and focused state.
+      btn.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
+      wrapper.dispatchEvent(
+        new FocusEvent("focusout", { relatedTarget: null }),
+      );
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+
+      // Media query change updates aria-expanded reactively while focused.
+      wrapper.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
+      isFine = false;
+      changeListeners.forEach((fn) =>
+        fn({ matches: false } as MediaQueryListEvent),
+      );
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("false");
+      btn.click();
+      await el.updateComplete;
+      expect(btn.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        configurable: true,
+        value: origMatchMedia,
+      });
+    }
+  });
 });
