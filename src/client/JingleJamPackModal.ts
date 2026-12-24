@@ -13,7 +13,7 @@ import {
   type PackTierId,
   startPackRelay,
 } from "./JingleJamRelay";
-import { openSignIn } from "./LoginTracking";
+import { openSignIn } from "./tracking/LoginTracking";
 import { translateText } from "./Utils";
 
 type Status = { kind: "loading" } | MyPackRewardsResult;

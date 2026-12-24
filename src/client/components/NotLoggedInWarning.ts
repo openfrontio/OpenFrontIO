@@ -2,7 +2,7 @@ import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { responseHasLinkedIdentity } from "../AccountIdentity";
-import { openSignIn } from "../LoginTracking";
+import { openSignIn } from "../tracking/LoginTracking";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
 

@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PubAdsService } from "../../../src/client/GoogleTag";
 import {
   AdSlotTracker,
   gptSlot,
   type AdSlotTrackerDeps,
-} from "../../src/client/AdSlotTracking";
-import type { AnalyticsEvent } from "../../src/client/Analytics";
-import type { PubAdsService } from "../../src/client/GoogleTag";
+} from "../../../src/client/tracking/AdSlotTracking";
+import type { AnalyticsEvent } from "../../../src/client/tracking/Analytics";
 
 function setup(over: Partial<AdSlotTrackerDeps> = {}) {
   const track = vi.fn<(e: AnalyticsEvent) => void>();
@@ -233,8 +233,8 @@ describe("startAdSlotTracking", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.resetModules();
-    vi.doUnmock("../../src/client/Analytics");
-    vi.doUnmock("../../src/client/AdGatekeeper");
+    vi.doUnmock("../../../src/client/tracking/Analytics");
+    vi.doUnmock("../../../src/client/AdGatekeeper");
     delete window.googletag;
     document.body.innerHTML = "";
   });
@@ -246,7 +246,7 @@ describe("startAdSlotTracking", () => {
     vi.useFakeTimers();
     const track = vi.fn<(e: AnalyticsEvent) => void>();
     let hide = () => {};
-    vi.doMock("../../src/client/Analytics", () => ({
+    vi.doMock("../../../src/client/tracking/Analytics", () => ({
       analytics: () => ({
         track,
         onHide: (fn: () => void) => {
@@ -255,7 +255,7 @@ describe("startAdSlotTracking", () => {
         },
       }),
     }));
-    vi.doMock("../../src/client/AdGatekeeper", () => ({
+    vi.doMock("../../../src/client/AdGatekeeper", () => ({
       adGatekeeper: { canShowAds: true },
     }));
 
@@ -280,7 +280,7 @@ describe("startAdSlotTracking", () => {
     vi.stubGlobal("ramp", ramp);
 
     const { startAdSlotTracking } =
-      await import("../../src/client/AdSlotTracking");
+      await import("../../../src/client/tracking/AdSlotTracking");
     startAdSlotTracking();
     startAdSlotTracking(); // once only
 

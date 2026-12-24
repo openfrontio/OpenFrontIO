@@ -70,7 +70,7 @@ import {
 } from "../../src/client/components/card/SavedLooks";
 import { COSMETICS_CHANGED } from "../../src/client/Experiments";
 import { WinModal } from "../../src/client/hud/layers/WinModal";
-import { XpPanelViews } from "../../src/client/ProgressionTracking";
+import { XpPanelViews } from "../../src/client/tracking/ProgressionTracking";
 import { UserSettings } from "../../src/client/UserSettings";
 
 if (!customElements.get("win-modal")) {

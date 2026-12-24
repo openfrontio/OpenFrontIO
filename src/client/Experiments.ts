@@ -6,7 +6,7 @@ import {
 } from "@openfront/shared/ApiSchemas";
 import { getApiBase } from "./ApiBase";
 import { peekAuthHeader, userAuth } from "./Auth";
-import { storePlatform } from "./StoreTracking";
+import { storePlatform } from "./tracking/StoreTracking";
 
 // Store experiments: which test group the signed-in player is in, the catalog
 // cohort that group is priced with, and the exposures that count them in a

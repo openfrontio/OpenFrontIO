@@ -76,17 +76,10 @@ import { showInGameAlert } from "./InGameModal";
 import { consumeLinkResult } from "./LinkResult";
 import "./GameStatsModal";
 import { consumeLoginResult, LoginResult } from "./LoginResult";
-import {
-  forgetLoginTrigger,
-  trackEmailLoginFail,
-  trackLoginPrompt,
-  trackLoginStart,
-} from "./LoginTracking";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
-import "./PlayerProfileModal";
 import { levelFraction } from "./Progression";
-import { trackProgressionView } from "./ProgressionTracking";
+import "./PlayerProfileModal";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
@@ -99,6 +92,13 @@ import {
   withSaveSince,
 } from "./StaffTagEvents";
 import { steamSDK } from "./SteamSDK";
+import {
+  forgetLoginTrigger,
+  trackEmailLoginFail,
+  trackLoginPrompt,
+  trackLoginStart,
+} from "./tracking/LoginTracking";
+import { trackProgressionView } from "./tracking/ProgressionTracking";
 import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
 import { currentPagePath, translateText } from "./Utils";

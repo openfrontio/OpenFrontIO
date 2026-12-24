@@ -23,7 +23,7 @@ vi.mock("../../src/client/InGameModal", () => ({
 const trackers = vi.hoisted(() => ({
   made: [] as { disposed: boolean }[],
 }));
-vi.mock("../../src/client/StoreTracking", () => ({
+vi.mock("../../src/client/tracking/StoreTracking", () => ({
   StoreTracker: class {
     disposed = false;
     constructor() {

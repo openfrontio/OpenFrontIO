@@ -47,7 +47,6 @@ import {
 } from "@openfront/shared/ZbinWire";
 import { ZbContext } from "@openfront/zbin";
 import { ClientEnv, NoServerError } from "src/client/ClientEnv";
-import { withClientPlatform } from "./Analytics";
 import { getPlayToken } from "./Auth";
 import { LobbyConfig } from "./ClientGameRunner";
 import { clientDevice, clientPlatform } from "./ClientPlatform";
@@ -64,6 +63,7 @@ import {
 } from "./LobbyEvents";
 import { LocalServer } from "./LocalServer";
 import { describeSocketClose } from "./SocketClose";
+import { withClientPlatform } from "./tracking/Analytics";
 import { TURNSTILE_CANCELLED_CODE, TurnstileError } from "./TurnstileToken";
 import { exitGame, translateText } from "./Utils";
 import { PlayerView } from "./view";
