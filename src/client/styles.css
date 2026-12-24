@@ -549,11 +549,20 @@ unit-display .tutorial-highlight::after {
   }
 }
 
-/* Below lg in portrait the hotbar is a column on the right edge: the arrow
-   points at the button from its left. */
+/* Below lg in portrait the hotbar is a scrollable column on the right edge:
+   scaling or drawing an outer ring clips inside overflow-x-hidden, so keep the
+   tile unscaled and pulse an inset ring instead. */
 @media (width < 64rem) and (orientation: portrait) {
   unit-display .tutorial-highlight {
-    transform-origin: right center;
+    transform: none;
+    animation-name: tutorialHighlightInset;
+  }
+
+  :where(:root.reduce-motion) unit-display .tutorial-highlight {
+    animation: none;
+    box-shadow:
+      inset 0 0 0 2px #ffd700,
+      inset 0 0 8px rgba(255, 215, 0, 0.5);
   }
 
   unit-display .tutorial-highlight::after {
@@ -564,6 +573,21 @@ unit-display .tutorial-highlight::after {
     right: calc(100% + 3px);
     transform: translate(0, -50%);
     animation-name: tutorialArrowBobSide;
+  }
+}
+
+@keyframes tutorialHighlightInset {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 0 0 2px #ffd700,
+      inset 0 0 8px rgba(255, 215, 0, 0.5);
+  }
+
+  50% {
+    box-shadow:
+      inset 0 0 0 3px #ffd700,
+      inset 0 0 14px rgba(255, 215, 0, 0.9);
   }
 }
 
