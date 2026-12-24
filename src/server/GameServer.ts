@@ -1243,10 +1243,13 @@ export class GameServer {
   }
 
   // Closes the lobby once a dropped host has been gone for
-  // HOST_RECONNECT_GRACE_MS. GameManager calls this once per tick.
+  // HOST_RECONNECT_GRACE_MS. GameManager calls this once per tick. A lobby
+  // listed in the meantime carries on without its host, as in
+  // handleClientDisconnect.
   public closeIfHostGone(): void {
     if (
       this.hostDroppedAt === undefined ||
+      this.isListed() ||
       this.ended ||
       this.hasStarted() ||
       Date.now() - this.hostDroppedAt < HOST_RECONNECT_GRACE_MS
