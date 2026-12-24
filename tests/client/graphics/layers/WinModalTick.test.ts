@@ -24,7 +24,7 @@ vi.mock("../../../../src/client/Utils", () => ({
 }));
 
 const track = vi.hoisted(() => vi.fn());
-vi.mock("../../../../src/client/Analytics", () => ({
+vi.mock("../../../../src/client/tracking/Analytics", () => ({
   analytics: () => ({ track, flush: vi.fn() }),
   analyticsPlatform: () => "web",
 }));

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AnalyticsEvent } from "../../src/client/Analytics";
+import type { AnalyticsEvent } from "../../../src/client/tracking/Analytics";
 import {
   checkoutItem,
   endFromCurrencyResult,
@@ -7,7 +7,7 @@ import {
   trackBuyClick,
   trackCheckout,
   trackCheckoutEnd,
-} from "../../src/client/CheckoutTracking";
+} from "../../../src/client/tracking/CheckoutTracking";
 
 function fakeEvents() {
   const track = vi.fn<(e: AnalyticsEvent) => void>();

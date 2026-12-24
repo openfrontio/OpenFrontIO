@@ -100,7 +100,7 @@ const trackerMock = vi.hoisted(() => ({
   flush: vi.fn(),
   dispose: vi.fn(),
 }));
-vi.mock("../../../../src/client/StoreTracking", () => ({
+vi.mock("../../../../src/client/tracking/StoreTracking", () => ({
   StoreTracker: class {
     constructor() {
       trackerMock.made++;

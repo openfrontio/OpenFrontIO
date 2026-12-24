@@ -15,8 +15,10 @@ vi.mock("../../src/client/SteamSDK", () => ({
   steamSDK: { isOnSteam: () => false },
 }));
 vi.mock("../../src/client/GamePortal", () => ({ gamePortal: portal }));
-vi.mock("../../src/client/LoginTracking", async (original) => ({
-  ...(await original<typeof import("../../src/client/LoginTracking")>()),
+vi.mock("../../src/client/tracking/LoginTracking", async (original) => ({
+  ...(await original<
+    typeof import("../../src/client/tracking/LoginTracking")
+  >()),
   trackGuestSignedIn: tracking.trackGuestSignedIn,
 }));
 

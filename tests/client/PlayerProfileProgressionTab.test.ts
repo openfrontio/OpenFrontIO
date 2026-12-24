@@ -24,12 +24,15 @@ vi.mock("../../src/client/ProgressionApi", () => ({
   fetchProgressionConfig: vi.fn(async () => false),
 }));
 
-vi.mock("../../src/client/ProgressionTracking", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../src/client/ProgressionTracking")
-  >()),
-  trackProgressionView: trackProgressionViewMock,
-}));
+vi.mock(
+  "../../src/client/tracking/ProgressionTracking",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../src/client/tracking/ProgressionTracking")
+    >()),
+    trackProgressionView: trackProgressionViewMock,
+  }),
+);
 
 vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn(async () => {}),
