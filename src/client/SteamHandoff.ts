@@ -11,16 +11,12 @@ export type SteamHandoffMode = "none" | "ask" | "steam";
 // The desktop shell reads `+join_game <gameID>` from its launch arguments
 // (openfront-desktop, inviteIds.ts). The flag name is a contract with builds
 // already installed on players' machines.
-export function steamLaunchUrl(): string {
-  return `steam://run/${STEAM_APP_ID}`;
-}
-
-export function launchSteam(): void {
-  window.location.href = steamLaunchUrl();
-}
-
 export function steamJoinUrl(gameId: string): string {
   return `steam://run/${STEAM_APP_ID}//+join_game%20${gameId}/`;
+}
+
+export function steamLaunchUrl(): string {
+  return `steam://run/${STEAM_APP_ID}`;
 }
 
 // A custom-scheme navigation leaves this page in place, which is what lets
@@ -28,15 +24,23 @@ export function steamJoinUrl(gameId: string): string {
 // document's in-flight requests like any other navigation, so it has to wait
 // for load or the fallback is left with half its assets. Returns a cancel for
 // a launch still waiting, since the player can pick the browser first.
-export function launchSteamJoin(gameId: string): () => void {
+function launchSteamUrl(url: string): () => void {
   const go = () => {
-    window.location.href = steamJoinUrl(gameId);
+    window.location.href = url;
   };
   if (document.readyState === "complete") {
     go();
     return () => {};
   }
   return on(window, "load", go, { once: true });
+}
+
+export function launchSteam(): () => void {
+  return launchSteamUrl(steamLaunchUrl());
+}
+
+export function launchSteamJoin(gameId: string): () => void {
+  return launchSteamUrl(steamJoinUrl(gameId));
 }
 
 export function canHandOffToSteam(): boolean {

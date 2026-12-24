@@ -392,13 +392,23 @@ export class ScenarioBrowserModal extends BaseModal {
     this.closeEditorDrawer();
   };
 
+  private cancelSteamLaunch: (() => void) | null = null;
+
+  private clearSteamLaunch() {
+    this.cancelSteamLaunch?.();
+    this.cancelSteamLaunch = null;
+  }
+
   private toggleEditorDrawer = () => {
     this.editorDrawer = !this.editorDrawer;
     if (this.editorDrawer) {
       this.trackEditorButton();
       if (this.editorPitch() === "steam" && canHandOffToSteam()) {
-        launchSteam();
+        this.clearSteamLaunch();
+        this.cancelSteamLaunch = launchSteam();
       }
+    } else {
+      this.clearSteamLaunch();
     }
   };
 
@@ -427,6 +437,7 @@ export class ScenarioBrowserModal extends BaseModal {
   // Focus inside goes back to the button that opened it, not to the page:
   // the closed drawer is out of reach (inert).
   private closeEditorDrawer = () => {
+    this.clearSteamLaunch();
     const drawer = this.querySelector(`#${EDITOR_DRAWER_ID}`);
     if (drawer?.contains(document.activeElement)) {
       this.querySelector<HTMLElement>("[data-editor-drawer-toggle]")?.focus();
@@ -827,6 +838,7 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   protected onClose(): void {
+    this.clearSteamLaunch();
     this.editorDrawer = false;
     this.clearDlcRetryTimer();
     this.clearSearchTimer();
