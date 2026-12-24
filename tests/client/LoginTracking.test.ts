@@ -23,6 +23,7 @@ import {
   resetLoginPromptsForTest,
   resolveLoginReturn,
   trackEmailLoginFail,
+  trackGuestSignedIn,
   trackLoginFail,
   trackLoginPrompt,
   trackLoginStart,
@@ -272,6 +273,27 @@ describe("resolveLoginReturn", () => {
     resolveLoginReturn(ev)();
     sessionStorage.setItem("login-attempt", "{not json");
     resolveLoginReturn(ev)();
+    expect(ev.tracked()).toEqual([]);
+  });
+});
+
+describe("trackGuestSignedIn", () => {
+  it("records the guest a portal player signed in from", () => {
+    const ev = fakeEvents();
+    portal.on = true;
+    trackGuestSignedIn("GuestPub1", "crazygames", ev);
+    expect(ev.tracked()).toEqual([
+      {
+        event: "guest_signed_in",
+        guest_public_id: "GuestPub1",
+        method: "crazygames",
+      },
+    ]);
+  });
+
+  it("sends nothing for an id the API would refuse", () => {
+    const ev = fakeEvents();
+    trackGuestSignedIn("not a public id", "poki", ev);
     expect(ev.tracked()).toEqual([]);
   });
 });
