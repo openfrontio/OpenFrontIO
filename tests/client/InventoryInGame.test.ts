@@ -19,6 +19,7 @@ import {
   invalidateCosmetics,
 } from "../../src/client/Cosmetics";
 import { COSMETICS_CHANGED } from "../../src/client/Experiments";
+import { gamePortal } from "../../src/client/GamePortal";
 import "../../src/client/InventoryModal";
 import type { InventoryModal } from "../../src/client/InventoryModal";
 import {
@@ -812,6 +813,48 @@ describe("Inventory In game tab", () => {
       await settle(modal);
       expect(window.location.hash).toContain("sub=crowns");
     });
+
+    it("its Store tile is hidden on game portals, which have no checkout", async () => {
+      await open("crowns");
+      expect(
+        modal.querySelector("[data-inventory-store-tile]")!.classList,
+      ).toContain("no-game-portal");
+    });
+
+    it("an empty category's Browse the Store is hidden on game portals", async () => {
+      await open("crowns", makeUser([]));
+      expect(
+        modal.querySelector("[data-inventory-browse-store]")!.classList,
+      ).toContain("no-game-portal");
+    });
+
+    it.each([
+      ["crazygames", true],
+      ["poki", false],
+      ["viverse", false],
+      [null, false],
+    ] as const)(
+      "on %s, a plain note points to the Steam version: %s",
+      async (portal, shown) => {
+        const name = vi.spyOn(gamePortal, "name").mockReturnValue(portal);
+        try {
+          await open("crowns");
+          const note = modal.querySelector("[data-inventory-steam-note]");
+          if (!shown) {
+            expect(note).toBeNull();
+            return;
+          }
+          expect(note!.textContent).toContain(
+            "inventory.steam_more_customization",
+          );
+          // Not a link or a button: the portal allows no outside CTA.
+          expect(note!.querySelector("a, button")).toBeNull();
+          expect(note!.closest("a, button")).toBeNull();
+        } finally {
+          name.mockRestore();
+        }
+      },
+    );
 
     it("shows the player's boosters above the map", async () => {
       const user = makeUser(OWNED);

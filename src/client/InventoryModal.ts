@@ -54,6 +54,7 @@ import {
   selectedPatternNameFor,
 } from "./Cosmetics";
 import { COSMETICS_CHANGED } from "./Experiments";
+import { gamePortal } from "./GamePortal";
 import { openSignIn } from "./LoginTracking";
 import { modalRouter } from "./ModalRouter";
 import { type PricedItem, saleEndsAt } from "./ShownPrice";
@@ -805,7 +806,7 @@ export class InventoryModal extends BaseModal {
     return html`<button
       type="button"
       data-inventory-store-tile
-      class="flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-white/20 p-4 text-center text-sm font-bold text-sky-300 hover:border-white/40 hover:bg-white/5"
+      class="no-game-portal flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-white/20 p-4 text-center text-sm font-bold text-sky-300 hover:border-white/40 hover:bg-white/5"
       @click=${() => this.openStoreAt(category)}
     >
       <span
@@ -821,7 +822,7 @@ export class InventoryModal extends BaseModal {
     return html`<button
       type="button"
       data-inventory-browse-store
-      class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-sm font-bold text-white hover:bg-white/10"
+      class="no-game-portal min-h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-sm font-bold text-white hover:bg-white/10"
       @click=${() => this.openStoreAt(category)}
     >
       ${translateText("inventory.browse_store")}
@@ -1021,6 +1022,18 @@ export class InventoryModal extends BaseModal {
           ></o-button>`,
         })}
         ${this.renderTopTabs()}
+        ${
+          // No checkout on CrazyGames, so a plain note (no link: the portal
+          // allows none) says where the rest is.
+          gamePortal.name() === "crazygames"
+            ? html`<p
+                data-inventory-steam-note
+                class="mx-3 mt-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-center text-sm font-semibold text-white/80"
+              >
+                ${translateText("inventory.steam_more_customization")}
+              </p>`
+            : nothing
+        }
         <p
           data-inventory-status
           role="status"

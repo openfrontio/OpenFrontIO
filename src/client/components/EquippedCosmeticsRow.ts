@@ -20,6 +20,7 @@ import {
   equippedCosmetics,
   storeRouteFor,
 } from "../EquippedCosmetics";
+import { gamePortal } from "../GamePortal";
 import { translateText } from "../Utils";
 import { type LoadoutItem, loadoutItems } from "./card/LoadoutItems";
 import type { PlayerCardView } from "./card/PlayerCardModel";
@@ -31,6 +32,11 @@ import {
 } from "./card/SavedLooks";
 import "./EffectPreview";
 import { renderPatternPreview } from "./PatternPreview";
+
+// Game portals have no checkout: their tiles link to no Store.
+function storeRoute(equipped: EquippedCosmetic): string | null {
+  return gamePortal.isOnGamePortal() ? null : storeRouteFor(equipped);
+}
 
 const rarityRing: Record<string, string> = {
   common: "ring-white/15",
@@ -90,7 +96,7 @@ export class EquippedCosmeticsRow extends LitElement {
   }
 
   private openStore(equipped: EquippedCosmetic) {
-    const route = storeRouteFor(equipped);
+    const route = storeRoute(equipped);
     if (route === null) return;
     window.open(
       new URL(route, `${window.location.origin}/`).toString(),
@@ -143,7 +149,7 @@ export class EquippedCosmeticsRow extends LitElement {
 
   private renderTile(equipped: EquippedCosmetic): TemplateResult {
     const name = this.displayName(equipped);
-    const buyable = storeRouteFor(equipped) !== null;
+    const buyable = storeRoute(equipped) !== null;
     const rarity = equipped.resolved?.cosmetic?.rarity ?? "";
     const ring = rarityRing[rarity] ?? "ring-white/15";
     const label = buyable
