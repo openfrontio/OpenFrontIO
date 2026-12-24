@@ -4130,7 +4130,8 @@
       "send_boat": "Boats send your troops across water. Tap an enemy coastline across the water to open the radial menu, then select the boat.",
       "spawn": "Tap anywhere on the map to pick where you spawn."
     },
-    "title": "Tutorial"
+    "title": "Tutorial",
+    "watch_video": "Watch the tutorial video"
   },
   "unit_type": {
     "atom_bomb": "Atom Bomb",
