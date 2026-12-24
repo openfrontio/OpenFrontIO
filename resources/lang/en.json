@@ -4302,6 +4302,8 @@
     "move_right_desc": "Move the camera to the right.",
     "move_up": "Move Camera Up",
     "move_up_desc": "Move the camera upward.",
+    "new_year_effects_desc": "Show rockets, fireworks and confetti in game. Changes apply from your next game.",
+    "new_year_effects_label": "New Year Effects",
     "notification_scale_desc": "Makes the event feed, chat messages and alliance requests larger or smaller. Automatic makes them a little larger than the HUD on large screens. They never grow past what the screen can hold.",
     "notification_scale_label": "Notifications size",
     "nuke_alliance_safety_desc": "Prevents accidental nuke strikes on newly formed allies.",
