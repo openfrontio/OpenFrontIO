@@ -124,6 +124,24 @@ describe("graphics preview panel", () => {
       await settings.updateComplete;
       await Promise.resolve();
       expect(scrollIntoView).not.toHaveBeenCalled();
+
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = vi.fn().mockReturnValue({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      });
+      try {
+        settings.openGraphicsPanel();
+        await settings.updateComplete;
+        await Promise.resolve();
+        expect(scrollIntoView).toHaveBeenCalledWith({
+          behavior: "auto",
+          block: "start",
+        });
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
     } finally {
       Element.prototype.scrollIntoView = original;
     }

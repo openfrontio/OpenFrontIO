@@ -72,6 +72,7 @@ import {
   USER_SETTINGS_CHANGED_EVENT,
   UserSettings,
 } from "./UserSettings";
+import { prefersReducedMotion } from "./utilities/ReducedMotion";
 
 /**
  * Logged with no payload, ever.
@@ -1010,7 +1011,7 @@ export class UserSettingModal extends BaseModal {
         void this.updateComplete.then(() => {
           if (!this.graphicsAdvancedOpen) return;
           this.querySelector("#graphics-advanced-inline")?.scrollIntoView?.({
-            behavior: "smooth",
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
             block: "start",
           });
         });
