@@ -17,6 +17,8 @@ import {
 } from "../../../../src/client/render/types";
 
 const requested: string[] = [];
+/** Atlas images uploaded since the pass was built. */
+let uploads = 0;
 let failing: (src: string) => boolean = () => false;
 
 class StubImage {
@@ -37,7 +39,9 @@ class StubImage {
 }
 
 /** Build a pass with one bomb in flight; returns what uPaintedArt is drawn as. */
-function makePass(seasonal?: SeasonalArt): () => number | undefined {
+function makePass(seasonal?: SeasonalArt): (() => number | undefined) & {
+  dispose(): void;
+} {
   const uniforms = new Map<string, number>();
   const gl = new Proxy({} as Record<string, unknown>, {
     get(_t, name) {
@@ -46,6 +50,7 @@ function makePass(seasonal?: SeasonalArt): () => number | undefined {
         return (location: string, value: number) =>
           uniforms.set(location, value);
       }
+      if (name === "texImage2D") uploads++;
       return /^[A-Z0-9_]+$/.test(String(name)) ? 1 : () => ({});
     },
   }) as unknown as WebGL2RenderingContext;
@@ -68,10 +73,12 @@ function makePass(seasonal?: SeasonalArt): () => number | undefined {
     targetable: true,
   } as unknown as UnitState;
   pass.updateUnits(new Map([[1, bomb]]), 1);
-  return () => {
+  uploads = 0; // the placeholder
+  const painted = () => {
     pass.drawMissiles(new Float32Array(9));
     return uniforms.get("uPaintedArt");
   };
+  return Object.assign(painted, { dispose: () => pass.dispose() });
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -102,6 +109,20 @@ describe("UnitPass seasonal art", () => {
       expect.stringContaining("unit-atlas-newyear.png"),
     ]);
     expect(painted()).toBe(1);
+  });
+
+  it("leaves the context alone if disposed while loading", async () => {
+    makePass(newYearArt(() => true)).dispose();
+    await settle();
+    expect(uploads).toBe(0);
+  });
+
+  it("doesn't start the fallback load once disposed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    failing = () => true;
+    makePass(newYearArt(() => true)).dispose();
+    await settle();
+    expect(requested).toHaveLength(1);
   });
 
   it("falls back to the normal atlas if the image fails", async () => {

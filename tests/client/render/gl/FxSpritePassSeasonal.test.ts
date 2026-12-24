@@ -153,6 +153,17 @@ describe("FxSpritePass seasonal art", () => {
   });
 });
 
+describe("effects spawned before a failed load", () => {
+  it("are dropped, since their timings fit the seasonal sprites", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    failing = (src) => src.includes("newyear");
+    const h = makePass(newYearArt(() => true));
+    nukeAt(h.pass);
+    await settle();
+    expect(h.at(100)).toEqual([]);
+  });
+});
+
 describe("random fireworks", () => {
   it("spawns one per interval, over land", async () => {
     const isLand = vi.fn(() => true);

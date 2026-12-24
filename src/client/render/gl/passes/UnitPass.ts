@@ -6,7 +6,8 @@
  * — no rotation needed. Sprites are tiny grayscale PNGs colorized on the
  * GPU using the standard 3-band gray replacement (180/130/70). MIRV
  * Warhead uses a programmatic 3×3 white square (colorized to border
- * color); Shell is a single white pixel.
+ * color); Shell is a single white pixel. A seasonal atlas (SeasonalArt) can
+ * paint the bombs, columns 3-5, in their own colors instead.
  *
  * Two instanced draw calls per frame — ground units and missiles are
  * split into separate buffers for correct layer ordering:
@@ -404,6 +405,8 @@ export class UnitPass {
     this.missileVao = createUnitVao(gl, this.quadBuf, missileGlBuf);
   }
 
+  private isDisposed = false;
+
   private async loadAtlas(seasonal?: SeasonalArt): Promise<void> {
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -411,10 +414,12 @@ export class UnitPass {
     try {
       await img.decode();
     } catch (e) {
+      if (this.isDisposed) return;
       if (!seasonal) throw e;
       console.warn("Failed to load seasonal unit atlas:", e);
       return this.loadAtlas();
     }
+    if (this.isDisposed) return;
     this.paintedArt = seasonal !== undefined;
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
@@ -693,6 +698,7 @@ export class UnitPass {
   }
 
   dispose(): void {
+    this.isDisposed = true;
     const gl = this.gl;
     gl.deleteProgram(this.program);
     this.groundBuf.dispose();

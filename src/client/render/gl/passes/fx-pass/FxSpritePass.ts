@@ -214,8 +214,10 @@ export class FxSpritePass {
     } catch (e) {
       console.warn("Failed to load fx atlas:", e);
       if (this.isDisposed || this.theme === NORMAL_FX) return;
-      // The frame tables only fit their own atlas, so swap both.
+      // The frame tables only fit their own atlas, so swap both, and drop
+      // effects timed for the seasonal one (none has been drawn yet).
       this.theme = NORMAL_FX;
+      this.clear();
       await this.loadAtlas();
     }
   }
