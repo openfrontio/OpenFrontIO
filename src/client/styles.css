@@ -730,3 +730,13 @@ unit-display .tutorial-highlight::after {
 .unit-display-more-end::after {
   opacity: 1;
 }
+
+/* Prevent iOS Safari / WKWebView from auto-zooming on focus when inputs use
+   font sizes smaller than 16px (which leaves the viewport stuck zoomed in). */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
