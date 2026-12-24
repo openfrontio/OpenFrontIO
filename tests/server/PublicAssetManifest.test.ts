@@ -451,6 +451,10 @@ describe("PublicAssetManifest", () => {
     ).toBe("text/plain; charset=utf-8");
     // Android only accepts the App Links file served as JSON.
     expect(index[".well-known/assetlinks.json"].type).toBe("application/json");
+    // So does Apple the Universal Links file, which has no extension.
+    expect(index[".well-known/apple-app-site-association"].type).toBe(
+      "application/json",
+    );
     expect(index["press/"]).toEqual(index["press/index.html"]);
   });
 
