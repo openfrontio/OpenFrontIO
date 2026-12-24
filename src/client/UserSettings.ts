@@ -425,8 +425,9 @@ export class UserSettings {
             ? (UserSettings.cache.get(key) ?? null)
             : stored;
         // The cached one always goes: left there, it would show again on
-        // logout.
-        UserSettings.cache.set(key, null);
+        // logout. With nothing stored, the next read checks storage again.
+        if (stored === null) UserSettings.cache.delete(key);
+        else UserSettings.cache.set(key, null);
         if (bare === null) continue;
         const scopedKey = `${key}:${playerId}`;
         UserSettings.cache.set(scopedKey, bare);

@@ -607,6 +607,14 @@ describe("UserSettings per-player cosmetics (#4955)", () => {
     expect(s.getSelectedCrownName()).toBe("silver");
   });
 
+  it("shows a selection another logged-out tab made, after logout", () => {
+    UserSettings.setPlayerId("p1"); // nothing to move
+    localStorage.setItem(CROWN_KEY, "silver"); // the other tab
+
+    UserSettings.setPlayerId(null);
+    expect(new UserSettings().getSelectedCrownName()).toBe("silver");
+  });
+
   it("emits change events under the base key when the player changes", () => {
     const events: (string | null)[] = [];
     const listener = (e: Event) => events.push((e as CustomEvent).detail);
