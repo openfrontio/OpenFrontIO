@@ -22,6 +22,10 @@ export const CloseCode = {
   // A staff warning waits to be acknowledged. Terminal. Both the matchmaking
   // service and the game server send it.
   WarningPending: 4106,
+  // Sent by the client, never the server: the player chose to leave. Any
+  // other close may be a dropped connection the client will come back from,
+  // which the server treats differently (see GameServer.handleClientDisconnect).
+  Left: 4200,
 } as const;
 
 export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
