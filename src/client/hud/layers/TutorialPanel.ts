@@ -438,6 +438,11 @@ export class TutorialPanel extends LitElement implements Controller {
     }
   }
 
+  /** Whether the panel is up (InGamePromo keeps its corner ad away meanwhile). */
+  public isActive(): boolean {
+    return this.active;
+  }
+
   private dismissForever() {
     this.userSettings.setTutorialDismissed(true);
     this.setActive(false);

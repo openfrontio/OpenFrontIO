@@ -635,9 +635,13 @@
         ></attacks-display>
         <!-- Above the control panel's stacking context: in portrait below lg
              the unit bar inside it is fixed to the right edge and would
-             otherwise cover the panel's close button on phones. -->
+             otherwise cover the panel's close button on phones.
+             From xl it leaves the column for the empty bottom-left corner
+             (the bottom HUD is its containing block), as wide as the room
+             left of the 500px control panel allows. Narrower than that
+             the corner is too tight, so it stays above the control panel. -->
         <tutorial-panel
-          class="hidden w-full lg:w-0 lg:min-w-full order-3 sm:order-none z-20 max-sm:side-bar:pe-8"
+          class="hidden w-full lg:w-0 lg:min-w-full xl:absolute xl:bottom-0 xl:left-4 xl:min-w-0 xl:w-[min(28rem,calc(50%-250px-1.5rem))] order-3 sm:order-none z-20 max-sm:side-bar:pe-8"
         ></tutorial-panel>
         <!-- The unit bar is a row below the control panel from lg up, a row
              above it on landscape phones, and a column fixed to the right edge
