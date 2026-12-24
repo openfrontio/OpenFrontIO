@@ -1,7 +1,7 @@
 /**
- * Heightmap import (docs/ScenarioEditor.md, "Terrain"): a new scenario
- * whose terrain is a PNG read with the map generator's pixel rules
- * (imageTerrain in engine-lib/mapgen).
+ * Heightmap import (docs/ScenarioEditor.md, "Terrain"): terrain read from
+ * a PNG with the map generator's pixel rules (imageTerrain in
+ * engine-lib/mapgen), for a new scenario or an open one.
  */
 
 import { imageTerrain } from "@openfront/engine-lib/mapgen/GenerateMap";
@@ -26,9 +26,19 @@ export function heightmapSize(
 }
 
 /**
- * A new scenario `width` x `height` whose terrain is `pix`, that many
- * pixels of RGBA as heightmapPixels gives them.
+ * The terrain of `pix`, `width` x `height` pixels of RGBA as
+ * heightmapPixels gives them: one authored terrain byte a tile.
  */
+export function heightmapTerrain(
+  width: number,
+  height: number,
+  pix: Uint8Array,
+): Uint8Array {
+  return imageTerrain({ kind: "nrgba8", width, height, pix }, width, height)
+    .terrain;
+}
+
+/** A new scenario `width` x `height` whose terrain is `pix` (heightmapTerrain). */
 export function heightmapDocument(
   name: string,
   width: number,
@@ -36,9 +46,7 @@ export function heightmapDocument(
   pix: Uint8Array,
 ): ScenarioDocument {
   const doc = newScenarioDocument(name, width, height);
-  doc.terrain.set(
-    imageTerrain({ kind: "nrgba8", width, height, pix }, width, height).terrain,
-  );
+  doc.terrain.set(heightmapTerrain(width, height, pix));
   return doc;
 }
 

@@ -1,5 +1,5 @@
 /**
- * The icons of the editor's tools, and undo and redo.
+ * The icons of the editor's tools, undo and redo, and the map menu.
  */
 
 import "../../components/OfIcon";
@@ -42,4 +42,8 @@ export const UNDO_ICON = icon(
 
 export const REDO_ICON = icon(
   svg`<path d="M15 14l5-5-5-5" /><path d="M20 9H9a5 5 0 000 10h3" />`,
+);
+
+export const MAP_ICON = icon(
+  svg`<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z" /><path d="M9 4v14" /><path d="M15 6v14" />`,
 );

@@ -1,6 +1,6 @@
 /**
  * The editor's top bar: the scenario's name, the tabs, whether it's saved,
- * undo and redo, and Play, Publish and Exit.
+ * undo and redo, the map menu, and Play, Publish and Exit.
  */
 
 import { html, nothing } from "lit";
@@ -9,8 +9,9 @@ import type { ScenarioEditor } from "../../ScenarioEditor";
 import { apiErrorText } from "../../ScenarioEditorStart";
 import { isMapName } from "../../ScenarioExport";
 import { BAR_BUTTON, BAR_BUTTON_MAIN } from "../EditorControls";
-import { REDO_ICON, UNDO_ICON } from "../EditorIcons";
+import { MAP_ICON, REDO_ICON, UNDO_ICON } from "../EditorIcons";
 import type { EditorTab } from "../EditorTools";
+import { renderMapMenu } from "./MapMenu";
 import { renderPlayMenu } from "./PlayMenu";
 import { renderSettings } from "./SettingsPanel";
 
@@ -117,6 +118,17 @@ export function renderBar(ed: ScenarioEditor) {
       </div>
       <div class="ms-auto flex shrink-0">
         ${renderHistory(ed, false)} ${renderHistory(ed, true)}
+        <button
+          class=${ICON_BUTTON}
+          title=${translateText("scenario_editor.map_menu")}
+          aria-expanded=${ed.mapMenu !== null}
+          data-map-menu
+          @click=${() => ed.toggleMapMenu()}
+        >
+          ${MAP_ICON}<span class="sr-only"
+            >${translateText("scenario_editor.map_menu")}</span
+          >
+        </button>
       </div>
       ${
         ed.tab === "scenario"
@@ -161,9 +173,14 @@ export function renderBar(ed: ScenarioEditor) {
       </a>
     </div>
     ${ed.playMenu ? renderPlayMenu(ed) : nothing}
+    ${ed.mapMenu !== null ? renderMapMenu(ed) : nothing}
     ${ed.settingsOpen && ed.tab === "scenario" ? renderSettings(ed) : nothing}
   `;
 }
+
+/** Undo, redo and the map menu: an icon each. */
+const ICON_BUTTON =
+  "grid size-9 place-items-center rounded-lg text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-aquarius disabled:opacity-35 disabled:hover:bg-transparent";
 
 /** The undo button, or redo. */
 function renderHistory(ed: ScenarioEditor, redo: boolean) {
@@ -172,7 +189,7 @@ function renderHistory(ed: ScenarioEditor, redo: boolean) {
     redo ? "scenario_editor.redo" : "scenario_editor.undo",
   );
   return html`<button
-    class="grid size-9 place-items-center rounded-lg text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-aquarius disabled:opacity-35 disabled:hover:bg-transparent"
+    class=${ICON_BUTTON}
     title=${translateText("scenario_editor.tool_key", {
       tool: name,
       key: redo ? "Ctrl+Shift+Z" : "Ctrl+Z",
