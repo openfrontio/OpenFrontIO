@@ -1006,6 +1006,15 @@ export class UserSettingModal extends BaseModal {
   public openGraphicsPanel(onReturn?: () => void): boolean {
     if (this.inline) {
       this.graphicsAdvancedOpen = !this.graphicsAdvancedOpen;
+      if (this.graphicsAdvancedOpen) {
+        void this.updateComplete.then(() => {
+          if (!this.graphicsAdvancedOpen) return;
+          this.querySelector("#graphics-advanced-inline")?.scrollIntoView?.({
+            behavior: "smooth",
+            block: "start",
+          });
+        });
+      }
       return true;
     }
     const panel = this.querySelector<GraphicsSettingsModal>(
