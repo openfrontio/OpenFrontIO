@@ -24,6 +24,7 @@ import {
   loginFailReason,
   noteEmailLoginSucceeded,
   noteLoginSucceeded,
+  trackGuestSignedIn,
   trackLoginFail,
 } from "./LoginTracking";
 import type { SteamTicketResult } from "./SteamSDK";
@@ -33,6 +34,15 @@ import { generateCryptoRandomUUID, translateText } from "./Utils";
 export type UserAuth = { jwt: string; claims: TokenPayload } | false;
 
 const PERSISTENT_ID_KEY = "player_persistent_id";
+
+// A game-portal guest's refresh token. The portal runs us in a cross-site
+// iframe, which never gets the refresh cookie, so the guest's token is kept
+// here and sent in the /auth/refresh body instead (doPortalGuestRefresh).
+const PORTAL_GUEST_TOKEN_KEY = "portal_guest_token";
+// That guest's JWT subject, kept beside its token so a portal sign-in, even
+// on the page a VIVERSE sign-in reloads to, can record the guest it leaves
+// behind (doPortalLogin). WARNING: DO NOT EXPOSE THIS ID
+const PORTAL_GUEST_SUB_KEY = "portal_guest_sub";
 
 // Prefix for caching the active publicId returned by /users/@me keyed by
 // the player's persistent ID (sub claim in JWT). Keyed by persistent ID rather
@@ -841,10 +851,11 @@ async function doRefreshJwt(): Promise<void> {
     const token = await gamePortal.getUserToken();
     if (token) {
       // Signed-in portal account: exchange their token for our session.
-      // No portal account / not signed in falls through to the guest flow
-      // below.
       return doPortalLogin(portal, token);
     }
+    // No portal account / not signed in: a guest, kept across page loads by
+    // a token in localStorage rather than the cookie.
+    return doPortalGuestRefresh();
   }
   try {
     console.log("Refreshing jwt");
@@ -889,6 +900,149 @@ async function doRefreshJwt(): Promise<void> {
     __jwt = null;
     __lastExchange = "unreachable";
     return;
+  }
+}
+
+// A portal guest's /auth/refresh. The token rotates on every use, and the
+// server revokes the guest if a replaced token is sent again, so tabs of the
+// portal (which share localStorage) take turns: each reads the token only
+// once the previous refresh has stored its replacement. A response this tab
+// never stored (a reload or closed tab mid-request, a timeout) leaves the old
+// token here; the server accepts it once more for 60s after the rotation, so
+// the next load within that keeps the guest. One after it starts a new guest.
+async function doPortalGuestRefresh(): Promise<void> {
+  if (typeof navigator === "undefined" || !navigator.locks) {
+    return portalGuestRefresh();
+  }
+  let started = false;
+  try {
+    await navigator.locks.request(PORTAL_GUEST_TOKEN_KEY, () => {
+      started = true;
+      return portalGuestRefresh();
+    });
+  } catch (e) {
+    if (started) throw e;
+    // The lock itself was refused (a SecurityError in an opaque-origin or
+    // sandboxed iframe): refresh without it rather than not at all.
+    console.warn("Portal guest lock unavailable", e);
+    await portalGuestRefresh();
+  }
+}
+
+async function portalGuestRefresh(): Promise<void> {
+  const guestToken = readPortalGuestToken();
+  try {
+    console.log("Refreshing portal guest");
+    const response = await fetch(getApiBase() + "/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        guestToken === null ? { portal: true } : { portal: true, guestToken },
+      ),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 401) {
+      if (guestToken !== null) {
+        // This guest can't be resumed (expired, revoked, or it has since
+        // signed in, paid or been banned): start a new one.
+        forgetPortalGuestToken();
+        return portalGuestRefresh();
+      }
+      console.warn("Refresh rejected", response);
+      __lastExchange = "settled";
+      void logOut();
+      return;
+    }
+    if (response.status !== 200) {
+      // Transient, as in doRefreshJwt: keep the token, retry next time.
+      console.warn("Refresh failed", response);
+      __jwt = null;
+      __lastExchange = "unreachable";
+      return;
+    }
+    const json = await response.json();
+    const { jwt, expiresIn } = json;
+    // Absent from an API that predates portal guests: nothing to keep, and
+    // the next load starts a new guest, as it always has. Not kept either if
+    // a portal sign-in in another tab consumed the token meanwhile (it
+    // doesn't wait for this lock): writing it back would resume, and record
+    // again, a guest that sign-in already left behind. A token another tab
+    // stored meanwhile (no lock) is replaced: the server's newest is ours.
+    if (
+      typeof json.guestToken === "string" &&
+      (guestToken === null || readPortalGuestToken() !== null)
+    ) {
+      storePortalGuestToken(json.guestToken, decodeJwt(jwt).sub);
+    }
+    __expiresAt = Date.now() + expiresIn * 1000;
+    __lastExchange = "settled";
+    __jwt = jwt;
+    updateUserSettingsForJwt(jwt);
+  } catch (e) {
+    console.warn("Refresh failed", e);
+    __jwt = null;
+    __lastExchange = "unreachable";
+  }
+}
+
+// Storage can be unavailable in a portal's iframe (blocked third-party
+// storage): the guest then lasts only as long as the page, as before.
+// Its sub is then kept here, so a sign-in on the same page can still record
+// it. Only then: with working storage, another tab may have consumed it.
+// WARNING: DO NOT EXPOSE THIS ID
+let __unstoredPortalGuestSub: string | null = null;
+
+function readPortalGuestToken(): string | null {
+  try {
+    return localStorage.getItem(PORTAL_GUEST_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storePortalGuestToken(token: string, sub: string | undefined): void {
+  __unstoredPortalGuestSub = null;
+  try {
+    localStorage.setItem(PORTAL_GUEST_TOKEN_KEY, token);
+    if (sub === undefined) localStorage.removeItem(PORTAL_GUEST_SUB_KEY);
+    else localStorage.setItem(PORTAL_GUEST_SUB_KEY, sub);
+  } catch {
+    // As above.
+    __unstoredPortalGuestSub = sub ?? null;
+  }
+}
+
+// The persistent id (base64url) of the guest whose token is stored, if any.
+// WARNING: DO NOT EXPOSE THIS ID
+function readPortalGuestSub(): string | null {
+  try {
+    return localStorage.getItem(PORTAL_GUEST_SUB_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function forgetPortalGuestToken(): void {
+  __unstoredPortalGuestSub = null;
+  try {
+    localStorage.removeItem(PORTAL_GUEST_TOKEN_KEY);
+    localStorage.removeItem(PORTAL_GUEST_SUB_KEY);
+  } catch {
+    // As above.
+  }
+}
+
+// The publicId of the guest this browser kept, if a portal sign-in is about
+// to leave one behind (the portal account is its own; nothing is merged).
+// Only a guest whose /users/@me answered on this browser has a cached one.
+function portalGuestPublicId(): string | null {
+  const stored = readPortalGuestToken() === null ? null : readPortalGuestSub();
+  const sub = stored ?? __unstoredPortalGuestSub;
+  if (sub === null) return null;
+  try {
+    return getCachedPublicId(base64urlToUuid(sub));
+  } catch {
+    return null;
   }
 }
 
@@ -958,7 +1112,14 @@ async function doPortalLogin(
     console.log(`${portal} login succeeded`);
     __lastExchange = "settled";
     __jwt = jwt;
+    // Read before updateUserSettingsForJwt drops the guest's in-memory
+    // publicId. Every sign-in reaches here: in place (CrazyGames, Poki), a
+    // retry after a failed exchange, or the page VIVERSE reloads to.
+    const guestPublicId = portalGuestPublicId();
+    // Signed in: the guest this browser kept is done with.
+    forgetPortalGuestToken();
     updateUserSettingsForJwt(jwt);
+    if (guestPublicId !== null) trackGuestSignedIn(guestPublicId, portal);
   } catch (e) {
     console.warn(`${portal} login failed`, e);
     __jwt = null;

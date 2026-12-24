@@ -1,7 +1,7 @@
 import { analytics, type EventTracker } from "./Analytics";
 import { currentPublicId } from "./Auth";
 import { isSteamShell } from "./DesktopShell";
-import { gamePortal } from "./GamePortal";
+import { gamePortal, type GamePortalName } from "./GamePortal";
 import { generateCryptoRandomUUID } from "./Utils";
 
 // Sign-in funnel analytics (OPE-944). Sign-up and sign-in share the buttons,
@@ -18,11 +18,14 @@ import { generateCryptoRandomUUID } from "./Utils";
 //
 // Not on game portals, which sign in through their own SDK, nor in the Steam
 // shell, which signs in with the Steam ticket: its Discord and Google buttons
-// open the website in the browser, whose sign-in is tracked there.
+// open the website in the browser, whose sign-in is tracked there. A portal
+// guest who signs in through the portal is guest_signed_in instead
+// (trackGuestSignedIn).
 //
 // Never carries a token, an email, a provider's id or the auth code.
 // previous_public_id is the only id: the account the player was signed in to
-// when the attempt started, when there was one.
+// when the attempt started, when there was one. guest_signed_in's
+// guest_public_id is the same kind of id.
 
 // What sent the player to sign in.
 export type LoginTrigger =
@@ -98,6 +101,29 @@ export function trackLoginPrompt(trigger: LoginTrigger, events?: Events): void {
     if (!tracked() || promptsShown.has(trigger)) return;
     promptsShown.add(trigger);
     (events ?? analytics()).track({ event: "login_prompt_shown", trigger });
+  } catch {
+    // Nothing to do.
+  }
+}
+
+/**
+ * A game-portal guest signed in through the portal. The portal account is a
+ * separate one (the guest is not merged into it), so this records the guest
+ * the player came from. Tracked once the new session is in place, so it goes
+ * out as the new account's.
+ */
+export function trackGuestSignedIn(
+  guestPublicId: string,
+  portal: GamePortalName,
+  events?: Events,
+): void {
+  try {
+    if (!PUBLIC_ID_RE.test(guestPublicId)) return;
+    (events ?? analytics()).track({
+      event: "guest_signed_in",
+      guest_public_id: guestPublicId,
+      method: portal,
+    });
   } catch {
     // Nothing to do.
   }
