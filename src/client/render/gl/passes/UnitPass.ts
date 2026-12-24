@@ -2,12 +2,13 @@
  * UnitPass — GPU-rendered mobile unit sprites.
  *
  * Renders all mobile (non-structure) units: boats, nukes, shells, SAM
- * missiles, and MIRV warheads. All unit types are rotationally symmetric
- * — no rotation needed. Sprites are tiny grayscale PNGs colorized on the
+ * missiles, and MIRV warheads. The normal sprites are rotationally
+ * symmetric and drawn upright. Sprites are tiny grayscale PNGs colorized on the
  * GPU using the standard 3-band gray replacement (180/130/70). MIRV
  * Warhead uses a programmatic 3×3 white square (colorized to border
  * color); Shell is a single white pixel. A seasonal atlas (SeasonalArt) can
- * paint the bombs, columns 3-5, in their own colors instead.
+ * paint the bombs, columns 3-5, in their own colors instead, and have some of
+ * them turn to face their travel.
  *
  * Two instanced draw calls per frame — ground units and missiles are
  * split into separate buffers for correct layer ordering:
@@ -62,6 +63,7 @@ import {
   WARSHIP_EFFECT_BLOCK,
 } from "../utils/ColorUtils";
 import { createProgram, shaderSrc } from "../utils/GlUtils";
+import { UnitHeadings } from "./UnitHeadings";
 
 const UNIT_ATLAS_PATH = "atlases/unit-atlas.png";
 
@@ -115,7 +117,7 @@ const TRAIN_FIRST_COL = UNIT_ORDER.indexOf("TrainEngine");
  *   uint8 atlasIdx         —  1 byte  (atlas column 0–11)
  *   uint8 flags            —  1 byte  (0 = normal, 1 = flicker, 2 = angry, 3 = trade-friendly, 4 = retreating, 5 = flicker-untargetable)
  *   uint8 flickerHash      —  1 byte  (per-instance flicker phase offset)
- *   1 byte padding         — aligns to 4-byte boundary
+ *   uint8 heading          —  1 byte  (clockwise from up, 256 = full circle; 0 unless the seasonal art turns this unit)
  */
 const FLOATS_PER_INSTANCE = 4;
 const BYTES_PER_INSTANCE = FLOATS_PER_INSTANCE * 4;
@@ -192,9 +194,9 @@ function createUnitVao(
   gl.vertexAttribPointer(1, 3, gl.FLOAT, false, BYTES_PER_INSTANCE, 0);
   gl.vertexAttribDivisor(1, 1);
 
-  // Attribute 2: per-instance (atlasIdx, flags, flickerHash) — 3 uint8s at offset 12, converted to float
+  // Attribute 2: per-instance (atlasIdx, flags, flickerHash, heading) — 4 uint8s at offset 12, converted to float
   gl.enableVertexAttribArray(2);
-  gl.vertexAttribPointer(2, 3, gl.UNSIGNED_BYTE, false, BYTES_PER_INSTANCE, 12);
+  gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, BYTES_PER_INSTANCE, 12);
   gl.vertexAttribDivisor(2, 1);
 
   gl.bindVertexArray(null);
@@ -244,6 +246,13 @@ export class UnitPass {
   // missile buffer in drawMissiles.
   private smoothSegs: number[] = [];
   private lastUnitsUpdateMs = 0;
+
+  // Seasonal units that face their travel: (instanceIdx, unit id) pairs
+  // recorded each tick, turned per frame in drawMissiles.
+  private pointedUnits: ReadonlySet<string> = new Set();
+  private headings = new UnitHeadings();
+  private headingSlots: number[] = [];
+
   /** Simulation tick duration in ms (Config.msPerTick). */
   private tickIntervalMs: number;
 
@@ -421,6 +430,7 @@ export class UnitPass {
     }
     if (this.isDisposed) return;
     this.paintedArt = seasonal !== undefined;
+    this.pointedUnits = seasonal?.pointedUnits ?? new Set();
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -463,6 +473,7 @@ export class UnitPass {
     this.missileBuf.uint8[byteOff + 12] = atlasIdx;
     this.missileBuf.uint8[byteOff + 13] = flags;
     this.missileBuf.uint8[byteOff + 14] = flickerHashByte(x, y);
+    this.missileBuf.uint8[byteOff + 15] = 0; // heading, see applyHeadings
     this.missileCount++;
   }
 
@@ -478,6 +489,7 @@ export class UnitPass {
     this.groundCount = 0;
     this.missileCount = 0;
     this.smoothSegs.length = 0;
+    this.headingSlots.length = 0;
 
     for (const unit of units.values()) {
       if (!unit.isActive || unit.waitTicks > 0) continue;
@@ -549,6 +561,12 @@ export class UnitPass {
       const y = (unit.pos - x) / this.mapW;
 
       if (isMissile) {
+        if (this.pointedUnits.has(unit.unitType)) {
+          const lx = unit.lastPos % this.mapW;
+          const ly = (unit.lastPos - lx) / this.mapW;
+          this.headings.update(unit.id, x - lx, y - ly, gameTick);
+          this.headingSlots.push(this.missileCount, unit.id);
+        }
         if (
           SMOOTHED_NUKE_TYPES.has(unit.unitType) &&
           unit.lastPos !== unit.pos
@@ -569,6 +587,8 @@ export class UnitPass {
         this.emitGround(x, y, unit.ownerID, atlasIdx, flags);
       }
     }
+    this.headings.prune(gameTick);
+    this.applyHeadings(0);
 
     const gl = this.gl;
     if (this.groundCount > 0) {
@@ -664,6 +684,7 @@ export class UnitPass {
   /** Draw missiles/projectiles (nukes, shells, SAM, MIRV warheads). Render above structures. */
   drawMissiles(cameraMatrix: Float32Array): void {
     if (this.missileCount === 0) return;
+    this.applyHeadings(this.tickProgress());
     this.applyMissileSmoothing();
     this.bindProgram(cameraMatrix);
     const gl = this.gl;
@@ -671,15 +692,30 @@ export class UnitPass {
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.missileCount);
   }
 
+  /** How far through the current tick we are, 0 to 1. */
+  private tickProgress(): number {
+    return Math.min(
+      1,
+      (performance.now() - this.lastUnitsUpdateMs) / this.tickIntervalMs,
+    );
+  }
+
+  /** Write headings into the missile buffer. Moving units are re-uploaded by
+   *  applyMissileSmoothing; still ones aren't turning. */
+  private applyHeadings(alpha: number): void {
+    const slots = this.headingSlots;
+    for (let i = 0; i < slots.length; i += 2) {
+      this.missileBuf.uint8[slots[i] * BYTES_PER_INSTANCE + 15] =
+        this.headings.byte(slots[i + 1], alpha);
+    }
+  }
+
   /** Lerp smoothed nukes lastPos→pos by wall-clock progress through the
    *  current tick and re-upload the (small) missile instance buffer. */
   private applyMissileSmoothing(): void {
     const segs = this.smoothSegs;
     if (segs.length === 0) return;
-    const alpha = Math.min(
-      1,
-      (performance.now() - this.lastUnitsUpdateMs) / this.tickIntervalMs,
-    );
+    const alpha = this.tickProgress();
     const f32 = this.missileBuf.float32;
     for (let i = 0; i < segs.length; i += SMOOTH_SEG_STRIDE) {
       const off = segs[i] * FLOATS_PER_INSTANCE;

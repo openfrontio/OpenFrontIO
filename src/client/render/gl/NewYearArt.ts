@@ -1,4 +1,5 @@
 import newYearFxMeta from "resources/atlases/fx-atlas-newyear-meta.json";
+import { UT_ATOM_BOMB, UT_HYDROGEN_BOMB } from "../types";
 import {
   FX_CONQUEST,
   FX_MINI_BIG_SMOKE,
@@ -52,11 +53,15 @@ const NEW_YEAR_FX: FxTheme = {
   },
 };
 
+/** The MIRV is a glitter ball, which hangs upright. */
+const ROCKETS: ReadonlySet<string> = new Set([UT_ATOM_BOMB, UT_HYDROGEN_BOMB]);
+
 /** The New Year look. Atlases are built by scripts/buildNewYearAtlases.py. */
 export function newYearArt(isLand: (ref: number) => boolean): SeasonalArt {
   return {
     fx: NEW_YEAR_FX,
     unitAtlasPath: "atlases/unit-atlas-newyear.png",
+    pointedUnits: ROCKETS,
     isLand,
   };
 }

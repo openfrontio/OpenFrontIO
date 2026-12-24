@@ -13,6 +13,8 @@ export interface SeasonalArt {
    * bombs are painted: they keep their own colors instead of being filled in.
    */
   unitAtlasPath: string;
+  /** Units drawn nose up in that atlas, to be turned to face their travel. */
+  pointedUnits: ReadonlySet<string>;
   /** Whether a tile is land right now; random map effects only spawn on land. */
   isLand(ref: number): boolean;
 }
