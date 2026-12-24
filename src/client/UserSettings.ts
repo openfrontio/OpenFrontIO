@@ -104,6 +104,8 @@ export function keysMayBeShared(a: string, b: string, key?: string): boolean {
 }
 
 export const USER_SETTINGS_CHANGED_EVENT = "event:user-settings-changed";
+export const STREAMER_MODE_KEY = "settings.streamerMode";
+export const STREAMER_MODE_MASK = "••••••••";
 
 // index.html reads these keys directly to set the theme class before first paint.
 const HALLOWEEN_THEME_KEY = "settings.halloweenTheme";
@@ -648,6 +650,10 @@ export class UserSettings {
     return this.getBool("settings.lobbyIdVisibility", true);
   }
 
+  streamerMode(): boolean {
+    return this.getBool(STREAMER_MODE_KEY, false);
+  }
+
   lobbyStartAlerts() {
     return this.getBool("settings.lobbyStartAlerts", false);
   }
@@ -799,6 +805,10 @@ export class UserSettings {
 
   toggleLobbyIdVisibility() {
     this.setBool("settings.lobbyIdVisibility", !this.lobbyIdVisibility());
+  }
+
+  toggleStreamerMode(): void {
+    this.setBool(STREAMER_MODE_KEY, !this.streamerMode());
   }
 
   toggleCursorCostLabel() {

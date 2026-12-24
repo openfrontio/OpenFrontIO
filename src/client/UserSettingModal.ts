@@ -587,6 +587,10 @@ export class UserSettingModal extends BaseModal {
     );
   }
 
+  private toggleStreamerMode() {
+    this.userSettings.toggleStreamerMode();
+  }
+
   private toggleLobbyStartAlerts(e: Event) {
     const enabled = (e.target as HTMLInputElement).checked;
     this.userSettings.setLobbyStartAlerts(enabled);
@@ -2283,6 +2287,15 @@ export class UserSettingModal extends BaseModal {
         id="lobby-id-visibility-toggle"
         .checked=${!this.userSettings.lobbyIdVisibility()}
         @change=${this.toggleLobbyIdVisibility}
+      ></setting-toggle>
+
+      <!-- 🎥 Streamer Mode -->
+      <setting-toggle
+        label="${translateText("user_setting.streamer_mode_label")}"
+        description="${translateText("user_setting.streamer_mode_desc")}"
+        id="streamer-mode-toggle"
+        .checked=${this.userSettings.streamerMode()}
+        @change=${this.toggleStreamerMode}
       ></setting-toggle>
 
       <!-- 🔔 Lobby start alerts -->

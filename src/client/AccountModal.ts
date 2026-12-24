@@ -100,6 +100,12 @@ import {
 } from "./StaffTagEvents";
 import { steamSDK } from "./SteamSDK";
 import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
+import {
+  STREAMER_MODE_KEY,
+  STREAMER_MODE_MASK,
+  USER_SETTINGS_CHANGED_EVENT,
+  UserSettings,
+} from "./UserSettings";
 import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
 import { currentPagePath, translateText } from "./Utils";
 
@@ -189,9 +195,15 @@ export class AccountModal extends BaseModal {
   private gameHistoryCache: PlayerGameHistoryCache | null = null;
   private gamesScrollTop = 0;
   private restoreGamesScrollAfterOpen = false;
+  private readonly userSettings = new UserSettings();
 
   constructor() {
     super();
+
+    globalThis.addEventListener(
+      `${USER_SETTINGS_CHANGED_EVENT}:${STREAMER_MODE_KEY}`,
+      () => this.requestUpdate(),
+    );
 
     // The level shown counts XP from games still waiting to be scored, and
     // that changed (ProvisionalProgress.ts).
@@ -443,11 +455,13 @@ export class AccountModal extends BaseModal {
                 <div class="flex items-center gap-8 justify-center flex-wrap">
                   <discord-user-header
                     .data=${this.userMeResponse?.user?.discord ?? null}
+                    .masked=${this.userSettings.streamerMode()}
                   ></discord-user-header>
                   ${
                     this.userMeResponse?.user?.steam
                       ? html`<steam-user-header
                           .data=${this.userMeResponse.user.steam}
+                          .masked=${this.userSettings.streamerMode()}
                         ></steam-user-header>`
                       : null
                   }
@@ -1056,6 +1070,7 @@ export class AccountModal extends BaseModal {
 
   private renderLoggedInAs(): TemplateResult {
     const me = this.userMeResponse?.user;
+    const masked = this.userSettings.streamerMode();
     if (me?.discord) {
       return html`
         <div class="flex flex-col items-center gap-3 w-full">
@@ -1068,7 +1083,7 @@ export class AccountModal extends BaseModal {
         <div class="flex flex-col items-center gap-3 w-full">
           <div class="text-white text-lg font-medium">
             ${translateText("account_modal.linked_account", {
-              account_name: me.google.email,
+              account_name: masked ? STREAMER_MODE_MASK : me.google.email,
             })}
           </div>
           ${this.renderCurrency()} ${this.renderAppleLink()}
@@ -1080,7 +1095,7 @@ export class AccountModal extends BaseModal {
         <div class="flex flex-col items-center gap-3 w-full">
           <div class="text-white text-lg font-medium">
             ${translateText("account_modal.linked_account", {
-              account_name: me.email,
+              account_name: masked ? STREAMER_MODE_MASK : me.email,
             })}
           </div>
           ${this.renderCurrency()} ${this.renderGoogleLink()}
@@ -1120,7 +1135,9 @@ export class AccountModal extends BaseModal {
     if (google) {
       const label = google.email
         ? translateText("account_modal.linked_to_google_email", {
-            email: google.email,
+            email: this.userSettings.streamerMode()
+              ? STREAMER_MODE_MASK
+              : google.email,
           })
         : translateText("account_modal.linked_to_google");
       return html`

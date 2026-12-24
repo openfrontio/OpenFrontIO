@@ -1,6 +1,7 @@
 import type { DiscordUser } from "@openfront/shared/ApiSchemas";
 import { LitElement, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { STREAMER_MODE_MASK } from "../../../UserSettings";
 import { getDiscordAvatarUrl, translateText } from "../../../Utils";
 
 @customElement("discord-user-header")
@@ -10,6 +11,7 @@ export class DiscordUserHeader extends LitElement {
   }
 
   @state() private _data: DiscordUser | null = null;
+  @property({ type: Boolean }) masked = false;
 
   @property({ attribute: false })
   get data(): DiscordUser | null {
@@ -27,6 +29,7 @@ export class DiscordUserHeader extends LitElement {
   }
 
   private get discordDisplayName(): string {
+    if (this.masked) return STREAMER_MODE_MASK;
     return this._data?.username ?? "";
   }
 
@@ -37,18 +40,25 @@ export class DiscordUserHeader extends LitElement {
       <div class="flex items-center gap-2">
         ${
           this._data
-            ? html`
-                <div class="p-[3px] rounded-full bg-gray-500">
-                  <img
-                    class="w-12 h-12 rounded-full block"
-                    src="${imgSrc}"
-                    alt="${translateText("discord_user_header.avatar_alt")}"
-                    @error=${(e: Event) => {
-                      (e.target as HTMLImageElement).src = defaultAvatar;
-                    }}
-                  />
-                </div>
-              `
+            ? this.masked
+              ? html`
+                  <div
+                    class="w-12 h-12 rounded-full bg-gray-600/80 border-[3px] border-gray-500"
+                    aria-hidden="true"
+                  ></div>
+                `
+              : html`
+                  <div class="p-[3px] rounded-full bg-gray-500">
+                    <img
+                      class="w-12 h-12 rounded-full block"
+                      src="${imgSrc}"
+                      alt="${translateText("discord_user_header.avatar_alt")}"
+                      @error=${(e: Event) => {
+                        (e.target as HTMLImageElement).src = defaultAvatar;
+                      }}
+                    />
+                  </div>
+                `
             : null
         }
         <span class="font-semibold text-white">${this.discordDisplayName}</span>

@@ -1,5 +1,6 @@
 import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { responseHasLinkedIdentity } from "./AccountIdentity";
+import { UserSettings } from "./UserSettings";
 import { getDiscordAvatarUrl, translateText } from "./Utils";
 
 // Every account trigger rendered by <nav-account-menu> (the desktop nav pill
@@ -139,16 +140,24 @@ function updateInstance(
     setBordered(true);
   };
 
+  const streamerMode = new UserSettings().streamerMode();
+
   const discord =
     userMeResponse !== false ? userMeResponse.user.discord : undefined;
-  if (discord && avatarEl) {
-    const avatarAlt = translateText("main.user_avatar_alt", {
-      username: discord.username,
-    });
-    const url = getDiscordAvatarUrl(discord);
-    if (url) {
-      showAvatar(url, avatarAlt);
+  if (discord) {
+    if (streamerMode) {
+      showLoggedInPlain();
       return;
+    }
+    if (avatarEl) {
+      const avatarAlt = translateText("main.user_avatar_alt", {
+        username: discord.username,
+      });
+      const url = getDiscordAvatarUrl(discord);
+      if (url) {
+        showAvatar(url, avatarAlt);
+        return;
+      }
     }
   }
 
@@ -161,7 +170,7 @@ function updateInstance(
   const steam =
     userMeResponse !== false ? userMeResponse.user.steam : undefined;
   if (steam) {
-    if (steam.avatarUrl && avatarEl) {
+    if (!streamerMode && steam.avatarUrl && avatarEl) {
       const avatarAlt = translateText("main.user_avatar_alt", {
         username:
           steam.personaName ?? translateText("steam_user_header.default_name"),
