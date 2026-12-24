@@ -16,6 +16,7 @@ import {
 import type { DeluxePlacement } from "./components/deluxe/DeluxeOffer";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
+import type { GamePortalName } from "./GamePortal";
 import { currentGameVersion } from "./GameVersion";
 import { all, type Cleanup, on } from "./Lifecycle";
 import type {
@@ -55,10 +56,12 @@ const FLUSH_MS = 30_000;
 // 30 s flush keeps the queue far below that.
 const MAX_BATCH = 50;
 // The events whose fields describe the signed-in account (what it can open or
-// owns): sent only as the account they were tracked for.
+// owns, or the guest it signed in from): sent only as the account they were
+// tracked for.
 const ACCOUNT_EVENTS: ReadonlySet<AnalyticsEvent["event"]> = new Set([
   "editor_cta_impression",
   "editor_cta_click",
+  "guest_signed_in",
 ]);
 // How many flushes an account's event waits for its token (~5 min).
 const MAX_WAITS = 10;
@@ -183,6 +186,12 @@ export type AnalyticsEvent =
       new_account?: boolean;
       previous_public_id?: string;
       attempt_id?: string;
+    }
+  // A game-portal guest signed in through the portal (LoginTracking).
+  | {
+      event: "guest_signed_in";
+      guest_public_id: string;
+      method: GamePortalName;
     };
 
 // What a buy button press did: "sent" to the purchase, or stopped before it.
