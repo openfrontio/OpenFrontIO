@@ -127,7 +127,8 @@ describe("KOTH core alerts", () => {
       hud.tick();
       await hud.updateComplete;
       const banner = hud.querySelector(`[data-throne-alert="${key}"]`)!;
-      expect(banner.classList.contains("hud-panel")).toBe(true);
+      expect(banner.classList.contains("shadow-hud-panel")).toBe(true);
+      expect(banner.classList.contains("hud-panel")).toBe(false);
       expect(banner.textContent?.replace(/\s+/g, " ").trim()).toBe(
         `${label} ${timer}`,
       );
@@ -137,9 +138,7 @@ describe("KOTH core alerts", () => {
           .querySelector("span.font-normal.tabular-nums")
           ?.textContent?.trim(),
       ).toBe(timer);
-      expect(banner.className).toContain(
-        key === "enemy" ? "border-red" : "border-green",
-      );
+      expect(banner.className).not.toMatch(/\bborder\b/);
       const color = key === "enemy" ? "red" : "green";
       expect(banner.getAttribute("style")).toContain(
         `background-color: color-mix(in srgb, var(--color-gray-800), var(--color-${color}-500) 25%)`,
@@ -238,6 +237,9 @@ describe("KOTH core alerts", () => {
     const collusion = hud.querySelector("[data-collusion-warning]")!;
     const slot = messages.nextElementSibling!;
     expect(slot.hasAttribute("inert")).toBe(true);
+    expect(
+      slot.querySelector("[data-koth-spawn-warning]")?.classList,
+    ).toContain("border-2");
     expect(slot.nextElementSibling).toBe(collusion);
     expect(collusion.textContent).toContain(
       english.heads_up_message.ffa_collusion,
@@ -267,15 +269,18 @@ describe("KOTH core alerts", () => {
     const warning = hud.querySelector("[data-game-toast]")!;
     expect(spawn.nextElementSibling).toBe(warning);
     expect(warning.nextElementSibling).toBe(reminder);
-    expect(
-      warning.querySelector("[data-koth-spawn-warning]")?.textContent,
-    ).toContain(english.king_of_the_hill.spawn_blocked);
+    const warningPanel = warning.querySelector("[data-koth-spawn-warning]")!;
+    expect(warningPanel.textContent).toContain(
+      english.king_of_the_hill.spawn_blocked,
+    );
+    expect(warningPanel.classList.contains("border-2")).toBe(true);
 
     vi.advanceTimersByTime(3500);
     await hud.updateComplete;
     expect(spawn.nextElementSibling).toBe(warning);
     expect(warning.hasAttribute("inert")).toBe(true);
     expect(warning.nextElementSibling).toBe(reminder);
+    expect(warningPanel.classList.contains("border-2")).toBe(true);
 
     showSpawnWarning();
     await hud.updateComplete;
@@ -337,6 +342,7 @@ describe("KOTH core alerts", () => {
       "[data-game-toast-content]",
     )!;
     expect(warning.classList.contains("hud-panel")).toBe(true);
+    expect(warning.classList.contains("border-2")).toBe(true);
     expect(warning.classList.contains("border-red-500/50")).toBe(true);
     expect(warning.style.backgroundColor).toBe("");
   });

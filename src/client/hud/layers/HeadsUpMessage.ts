@@ -358,13 +358,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
     return html`<div
       data-throne-alert=${key}
       data-throne-id=${id}
-      class="hud-panel w-fit min-w-0 max-w-full rounded-md border px-3 py-2 text-center font-sans text-sm wrap-anywhere leading-snug text-white lg:rounded-lg lg:text-base ${
-        spectator
-          ? "border-white/20"
-          : enemy
-            ? "border-red-500/30"
-            : "border-green-500/30"
-      }"
+      class="hud-backdrop w-fit min-w-0 max-w-full rounded-md px-3 py-2 text-center font-sans text-sm wrap-anywhere leading-snug text-white shadow-hud-panel lg:rounded-lg lg:text-base"
       style="background-color: ${background};"
     >
       <strong>${translateText(`king_of_the_hill.${key}_throne`)}</strong>
@@ -402,6 +396,10 @@ export class HeadsUpMessage extends LitElement implements Controller {
 
   private renderKothToast(atThroneSpawn = false, reserveSpace = false) {
     const spacer = atThroneSpawn && !this.toastAtThroneSpawn;
+    const border =
+      spacer || this.toastColor === "red"
+        ? "border-2 border-red-500/50"
+        : "border border-green-500/50";
     return html`<div
       ?data-game-toast=${!spacer}
       ?data-koth-spawn-warning-slot=${reserveSpace}
@@ -417,7 +415,7 @@ export class HeadsUpMessage extends LitElement implements Controller {
       <div
         data-game-toast-content
         ?data-koth-spawn-warning=${atThroneSpawn}
-        class="hud-panel rounded-md border px-3 py-2 text-center font-sans text-sm font-medium tabular-nums wrap-anywhere leading-snug text-white lg:text-base ${this.toastColor === "red" ? "border-red-500/50" : "border-green-500/50"}"
+        class="hud-panel rounded-md px-3 py-2 text-center font-sans text-sm font-medium tabular-nums wrap-anywhere leading-snug text-white lg:text-base ${border}"
         style="
           transform: translate3d(${this.toastDragOffset.x}px, ${Math.max(0, this.toastDragOffset.y)}px, 0);
           transition: ${this.toastPointerId === null ? "transform 180ms ease-out" : "none"};"
