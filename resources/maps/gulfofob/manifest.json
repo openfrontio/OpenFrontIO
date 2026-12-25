@@ -1,0 +1,113 @@
+{
+  "categories": ["new", "asia"],
+  "id": "GulfOfOb",
+  "map": {
+    "height": 2392,
+    "num_land_tiles": 1744323,
+    "width": 1052
+  },
+  "map16x": {
+    "height": 598,
+    "num_land_tiles": 106668,
+    "width": 263
+  },
+  "map4x": {
+    "height": 1196,
+    "num_land_tiles": 432672,
+    "width": 526
+  },
+  "name": "Gulf of Ob",
+  "nations": [
+    {
+      "coordinates": [423, 1641],
+      "flag": "ru",
+      "name": "Mys-Kamenny"
+    },
+    {
+      "coordinates": [363, 1871],
+      "flag": "ru",
+      "name": "Novy Port"
+    },
+    {
+      "coordinates": [138, 2089],
+      "flag": "ru",
+      "name": "Yar-Sale"
+    },
+    {
+      "coordinates": [293, 2297],
+      "flag": "ru",
+      "name": "Nori"
+    },
+    {
+      "coordinates": [859, 1853],
+      "flag": "ru",
+      "name": "Nakhodka"
+    },
+    {
+      "coordinates": [967, 1935],
+      "flag": "ru",
+      "name": "Tazovskii"
+    },
+    {
+      "coordinates": [573, 1818],
+      "flag": "ru",
+      "name": "Yamburg"
+    },
+    {
+      "coordinates": [768, 1458],
+      "flag": "ru",
+      "name": "Antipayuta"
+    },
+    {
+      "coordinates": [316, 1151],
+      "flag": "ru",
+      "name": "Seyakha"
+    },
+    {
+      "coordinates": [266, 795],
+      "flag": "ru",
+      "name": "Sabetta"
+    },
+    {
+      "coordinates": [504, 1062],
+      "flag": "ru",
+      "name": "Tadebya-Yakha"
+    },
+    {
+      "coordinates": [933, 915],
+      "flag": "ru",
+      "name": "Gyda"
+    },
+    {
+      "coordinates": [554, 545],
+      "flag": "",
+      "name": "Reindeer Herds"
+    },
+    {
+      "coordinates": [876, 1183],
+      "flag": "",
+      "name": "Polar Bears"
+    },
+    {
+      "coordinates": [434, 2271],
+      "flag": "ru",
+      "name": "Zapolyarnyi"
+    },
+    {
+      "coordinates": [934, 2367],
+      "flag": "ru",
+      "name": "Urengoy"
+    },
+    {
+      "coordinates": [699, 2123],
+      "flag": "",
+      "name": "Permafrost Plagues"
+    },
+    {
+      "coordinates": [106, 425],
+      "flag": "",
+      "name": "Arctic Foxes"
+    }
+  ],
+  "translation_key": "map.gulfofob"
+}
