@@ -1,9 +1,9 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, nothing } from "lit";
 import { customElement, property, query } from "lit/decorators.js";
-import { analytics } from "../Analytics";
 import { isDesktopShell } from "../DesktopShell";
 import { gamePortal } from "../GamePortal";
+import { analytics } from "../tracking/Analytics";
 import { translateText } from "../Utils";
 import { steamStoreUrl, watchSteamCtaView } from "./SteamWishlist";
 

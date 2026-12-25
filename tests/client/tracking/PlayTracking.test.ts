@@ -2,8 +2,11 @@ import { GameMode, GameType } from "@openfront/engine-api/game/GameTypes";
 import type { GameConfig } from "@openfront/engine-api/Schemas";
 import { CloseReason } from "@openfront/shared/CloseCodes";
 import { describe, expect, it, vi } from "vitest";
-import type { AnalyticsEvent } from "../../src/client/Analytics";
-import { lobbyKind, PlayTracking } from "../../src/client/PlayTracking";
+import type { AnalyticsEvent } from "../../../src/client/tracking/Analytics";
+import {
+  lobbyKind,
+  PlayTracking,
+} from "../../../src/client/tracking/PlayTracking";
 
 const GAME_ID = "AbCd1234";
 

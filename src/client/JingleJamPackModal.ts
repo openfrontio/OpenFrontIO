@@ -14,7 +14,7 @@ import {
   startPackRelay,
 } from "./JingleJamRelay";
 import { all, type Cleanup, on } from "./Lifecycle";
-import { openSignIn } from "./LoginTracking";
+import { openSignIn } from "./tracking/LoginTracking";
 import { translateText } from "./Utils";
 
 type Status = { kind: "loading" } | MyPackRewardsResult;

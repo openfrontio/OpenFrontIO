@@ -36,6 +36,7 @@ import type { SpawnCenter } from "./passes/SpawnOverlayPass";
 import type { AttackTroopLabel } from "./passes/WorldTextPass";
 import { type GpuInfo, GPURenderer } from "./Renderer";
 import type { RenderSettings } from "./RenderSettings";
+import type { SeasonalArt } from "./SeasonalArt";
 
 /** A context loss and what came of it, for telemetry. */
 export type GLContextEvent =
@@ -100,6 +101,9 @@ export class MapRenderer {
     private settings: RenderSettings,
     private raf?: typeof requestAnimationFrame,
     private caf?: typeof cancelAnimationFrame,
+    // Limited-time sprites, if any. Held like the settings, so a context
+    // restore keeps the look the game started with.
+    private seasonal?: SeasonalArt,
   ) {
     this.initRenderer();
 
@@ -130,6 +134,7 @@ export class MapRenderer {
       this.settings,
       this.raf,
       this.caf,
+      this.seasonal,
     );
 
     this.lastGpu = this.renderer.gpu;
@@ -356,6 +361,10 @@ export class MapRenderer {
   }
   applyDeadUnits(deadUnits: DeadUnitFx[]): void {
     this.renderer?.applyDeadUnits(deadUnits);
+  }
+  /** Play a seasonal ambient effect at a tile (no-op in the normal look). */
+  spawnAmbientFx(tileRef: number): void {
+    this.renderer?.spawnAmbientFx(tileRef);
   }
   applyConquestEvents(events: ConquestFx[]): void {
     this.renderer?.applyConquestEvents(events);

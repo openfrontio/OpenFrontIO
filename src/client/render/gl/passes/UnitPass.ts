@@ -2,11 +2,13 @@
  * UnitPass — GPU-rendered mobile unit sprites.
  *
  * Renders all mobile (non-structure) units: boats, nukes, shells, SAM
- * missiles, and MIRV warheads. All unit types are rotationally symmetric
- * — no rotation needed. Sprites are tiny grayscale PNGs colorized on the
+ * missiles, and MIRV warheads. The normal sprites are rotationally
+ * symmetric and drawn upright. Sprites are tiny grayscale PNGs colorized on the
  * GPU using the standard 3-band gray replacement (180/130/70). MIRV
  * Warhead uses a programmatic 3×3 white square (colorized to border
- * color); Shell is a single white pixel.
+ * color); Shell is a single white pixel. A seasonal atlas (SeasonalArt) can
+ * paint the bombs, columns 3-5, in their own colors instead, and have some of
+ * them turn to face their travel.
  *
  * Two instanced draw calls per frame — ground units and missiles are
  * split into separate buffers for correct layer ordering:
@@ -51,6 +53,7 @@ import {
 } from "../../types";
 import { DynamicInstanceBuffer } from "../DynamicBuffer";
 import type { RenderSettings } from "../RenderSettings";
+import type { SeasonalArt } from "../SeasonalArt";
 import unitFragSrc from "../shaders/unit/unit.frag.glsl?raw";
 import unitVertSrc from "../shaders/unit/unit.vert.glsl?raw";
 import {
@@ -60,8 +63,9 @@ import {
   WARSHIP_EFFECT_BLOCK,
 } from "../utils/ColorUtils";
 import { createProgram, shaderSrc } from "../utils/GlUtils";
+import { UnitHeadings } from "./UnitHeadings";
 
-const unitAtlasUrl = assetUrl("atlases/unit-atlas.png");
+const UNIT_ATLAS_PATH = "atlases/unit-atlas.png";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -92,6 +96,10 @@ const ATLAS_COLS = UNIT_ORDER.length;
 /** Atlas column of the hydrogen bomb — drives the GPU glow halo. */
 const HYDROGEN_BOMB_COL = UNIT_ORDER.indexOf(UT_HYDROGEN_BOMB);
 
+/** Bombs, which seasonal atlases paint in their own colors (contiguous). */
+const BOMB_FIRST_COL = UNIT_ORDER.indexOf(UT_ATOM_BOMB);
+const BOMB_LAST_COL = UNIT_ORDER.indexOf(UT_MIRV);
+
 /** Atlas column of the warship — gates the warship cosmetic effect. */
 const WARSHIP_COL = UNIT_ORDER.indexOf(UT_WARSHIP);
 
@@ -109,7 +117,7 @@ const TRAIN_FIRST_COL = UNIT_ORDER.indexOf("TrainEngine");
  *   uint8 atlasIdx         —  1 byte  (atlas column 0–11)
  *   uint8 flags            —  1 byte  (0 = normal, 1 = flicker, 2 = angry, 3 = trade-friendly, 4 = retreating, 5 = flicker-untargetable)
  *   uint8 flickerHash      —  1 byte  (per-instance flicker phase offset)
- *   1 byte padding         — aligns to 4-byte boundary
+ *   uint8 heading          —  1 byte  (clockwise from up, 256 = full circle; 0 unless the seasonal art turns this unit)
  */
 const FLOATS_PER_INSTANCE = 4;
 const BYTES_PER_INSTANCE = FLOATS_PER_INSTANCE * 4;
@@ -186,9 +194,9 @@ function createUnitVao(
   gl.vertexAttribPointer(1, 3, gl.FLOAT, false, BYTES_PER_INSTANCE, 0);
   gl.vertexAttribDivisor(1, 1);
 
-  // Attribute 2: per-instance (atlasIdx, flags, flickerHash) — 3 uint8s at offset 12, converted to float
+  // Attribute 2: per-instance (atlasIdx, flags, flickerHash, heading) — 4 uint8s at offset 12, converted to float
   gl.enableVertexAttribArray(2);
-  gl.vertexAttribPointer(2, 3, gl.UNSIGNED_BYTE, false, BYTES_PER_INSTANCE, 12);
+  gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, false, BYTES_PER_INSTANCE, 12);
   gl.vertexAttribDivisor(2, 1);
 
   gl.bindVertexArray(null);
@@ -218,6 +226,7 @@ export class UnitPass {
   private uHBombGlowStrength: WebGLUniformLocation;
   private uHBombGlowInner: WebGLUniformLocation;
   private uUntargetableAlpha: WebGLUniformLocation;
+  private uPaintedArt: WebGLUniformLocation;
 
   private affiliationTex: WebGLTexture | null = null;
   private altView = false;
@@ -237,6 +246,13 @@ export class UnitPass {
   // missile buffer in drawMissiles.
   private smoothSegs: number[] = [];
   private lastUnitsUpdateMs = 0;
+
+  // Seasonal units that face their travel: (instanceIdx, unit id) pairs
+  // recorded each tick, turned per frame in drawMissiles.
+  private pointedUnits: ReadonlySet<string> = new Set();
+  private headings = new UnitHeadings();
+  private headingSlots: number[] = [];
+
   /** Simulation tick duration in ms (Config.msPerTick). */
   private tickIntervalMs: number;
 
@@ -244,6 +260,8 @@ export class UnitPass {
   private paletteTex: WebGLTexture;
   private effectTex: WebGLTexture;
   private atlasTex: WebGLTexture;
+  /** The loaded atlas is a seasonal one, whose bombs are painted. */
+  private paintedArt = false;
 
   /** Render frame counter received from renderer — drives uTick shader uniform and flicker effects */
   private frameTick = 0;
@@ -269,6 +287,7 @@ export class UnitPass {
     effectTex: WebGLTexture,
     settings: RenderSettings,
     config: Config,
+    seasonal?: SeasonalArt,
   ) {
     this.gl = gl;
     this.settings = settings;
@@ -294,6 +313,8 @@ export class UnitPass {
       shaderSrc(unitFragSrc, {
         PALETTE_SIZE: getPaletteSize(),
         ATLAS_COLS,
+        BOMB_FIRST_COL,
+        BOMB_LAST_COL,
         WARSHIP_COL,
         WARSHIP_EFFECT_ROW_BASE: WARSHIP_EFFECT_BLOCK * MAX_TRAIL_COLORS,
         TRAIN_FIRST_COL,
@@ -331,6 +352,7 @@ export class UnitPass {
       this.program,
       "uUntargetableAlpha",
     )!;
+    this.uPaintedArt = gl.getUniformLocation(this.program, "uPaintedArt")!;
 
     // Texture unit bindings
     gl.useProgram(this.program);
@@ -360,7 +382,7 @@ export class UnitPass {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
     // Start async atlas build
-    void this.loadAtlas();
+    void this.loadAtlas(seasonal);
 
     // --- Shared quad buffer ---
     this.quadBuf = gl.createBuffer()!;
@@ -392,11 +414,23 @@ export class UnitPass {
     this.missileVao = createUnitVao(gl, this.quadBuf, missileGlBuf);
   }
 
-  private async loadAtlas(): Promise<void> {
+  private isDisposed = false;
+
+  private async loadAtlas(seasonal?: SeasonalArt): Promise<void> {
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.src = unitAtlasUrl;
-    await img.decode();
+    img.src = assetUrl(seasonal?.unitAtlasPath ?? UNIT_ATLAS_PATH);
+    try {
+      await img.decode();
+    } catch (e) {
+      if (this.isDisposed) return;
+      if (!seasonal) throw e;
+      console.warn("Failed to load seasonal unit atlas:", e);
+      return this.loadAtlas();
+    }
+    if (this.isDisposed) return;
+    this.paintedArt = seasonal !== undefined;
+    this.pointedUnits = seasonal?.pointedUnits ?? new Set();
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -439,6 +473,7 @@ export class UnitPass {
     this.missileBuf.uint8[byteOff + 12] = atlasIdx;
     this.missileBuf.uint8[byteOff + 13] = flags;
     this.missileBuf.uint8[byteOff + 14] = flickerHashByte(x, y);
+    this.missileBuf.uint8[byteOff + 15] = 0; // heading, see applyHeadings
     this.missileCount++;
   }
 
@@ -454,6 +489,7 @@ export class UnitPass {
     this.groundCount = 0;
     this.missileCount = 0;
     this.smoothSegs.length = 0;
+    this.headingSlots.length = 0;
 
     for (const unit of units.values()) {
       if (!unit.isActive || unit.waitTicks > 0) continue;
@@ -525,6 +561,12 @@ export class UnitPass {
       const y = (unit.pos - x) / this.mapW;
 
       if (isMissile) {
+        if (this.pointedUnits.has(unit.unitType)) {
+          const lx = unit.lastPos % this.mapW;
+          const ly = (unit.lastPos - lx) / this.mapW;
+          this.headings.update(unit.id, x - lx, y - ly, gameTick);
+          this.headingSlots.push(this.missileCount, unit.id);
+        }
         if (
           SMOOTHED_NUKE_TYPES.has(unit.unitType) &&
           unit.lastPos !== unit.pos
@@ -545,6 +587,8 @@ export class UnitPass {
         this.emitGround(x, y, unit.ownerID, atlasIdx, flags);
       }
     }
+    this.headings.prune(gameTick);
+    this.applyHeadings(0);
 
     const gl = this.gl;
     if (this.groundCount > 0) {
@@ -598,6 +642,7 @@ export class UnitPass {
     gl.uniform1f(this.uFlickerSpeed, us.flickerSpeed);
     gl.uniform3f(this.uAngryColor, us.angryR, us.angryG, us.angryB);
     gl.uniform1i(this.uAltView, this.altView ? 1 : 0);
+    gl.uniform1i(this.uPaintedArt, this.paintedArt ? 1 : 0);
     const af = this.settings.affiliation;
     gl.uniform3f(this.uSelfColor, af.selfR, af.selfG, af.selfB);
     gl.uniform3f(this.uAllyColor, af.allyR, af.allyG, af.allyB);
@@ -639,6 +684,7 @@ export class UnitPass {
   /** Draw missiles/projectiles (nukes, shells, SAM, MIRV warheads). Render above structures. */
   drawMissiles(cameraMatrix: Float32Array): void {
     if (this.missileCount === 0) return;
+    this.applyHeadings(this.tickProgress());
     this.applyMissileSmoothing();
     this.bindProgram(cameraMatrix);
     const gl = this.gl;
@@ -646,15 +692,30 @@ export class UnitPass {
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.missileCount);
   }
 
+  /** How far through the current tick we are, 0 to 1. */
+  private tickProgress(): number {
+    return Math.min(
+      1,
+      (performance.now() - this.lastUnitsUpdateMs) / this.tickIntervalMs,
+    );
+  }
+
+  /** Write headings into the missile buffer. Moving units are re-uploaded by
+   *  applyMissileSmoothing; still ones aren't turning. */
+  private applyHeadings(alpha: number): void {
+    const slots = this.headingSlots;
+    for (let i = 0; i < slots.length; i += 2) {
+      this.missileBuf.uint8[slots[i] * BYTES_PER_INSTANCE + 15] =
+        this.headings.byte(slots[i + 1], alpha);
+    }
+  }
+
   /** Lerp smoothed nukes lastPos→pos by wall-clock progress through the
    *  current tick and re-upload the (small) missile instance buffer. */
   private applyMissileSmoothing(): void {
     const segs = this.smoothSegs;
     if (segs.length === 0) return;
-    const alpha = Math.min(
-      1,
-      (performance.now() - this.lastUnitsUpdateMs) / this.tickIntervalMs,
-    );
+    const alpha = this.tickProgress();
     const f32 = this.missileBuf.float32;
     for (let i = 0; i < segs.length; i += SMOOTH_SEG_STRIDE) {
       const off = segs[i] * FLOATS_PER_INSTANCE;
@@ -673,6 +734,7 @@ export class UnitPass {
   }
 
   dispose(): void {
+    this.isDisposed = true;
     const gl = this.gl;
     gl.deleteProgram(this.program);
     this.groundBuf.dispose();

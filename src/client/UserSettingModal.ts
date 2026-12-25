@@ -48,6 +48,7 @@ import { KeyboardLayoutController } from "./KeyboardLayout";
 import { all, type Cleanup, on, whileConnected } from "./Lifecycle";
 import { pushMapLayerState } from "./MapLayerSettings";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
+import { isNewYearSeason } from "./SeasonalFx";
 import type { AudioControls } from "./sound/CuePlayer";
 import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
@@ -715,6 +716,10 @@ export class UserSettingModal extends BaseModal {
   private toggleChristmasTheme() {
     this.userSettings.toggleChristmasTheme();
     this.syncSeasonalThemeClasses();
+  }
+
+  private toggleNewYearEffects() {
+    this.userSettings.toggleNewYearEffects();
   }
 
   private togglePerformanceOverlay() {
@@ -2354,6 +2359,18 @@ export class UserSettingModal extends BaseModal {
         .checked=${this.userSettings.christmasTheme()}
         @change=${this.toggleChristmasTheme}
       ></setting-toggle>
+
+      ${
+        isNewYearSeason(new Date())
+          ? html`<setting-toggle
+              label="${translateText("user_setting.new_year_effects_label")}"
+              description="${translateText("user_setting.new_year_effects_desc")}"
+              id="new-year-effects-toggle"
+              .checked=${this.userSettings.newYearEffects()}
+              @change=${this.toggleNewYearEffects}
+            ></setting-toggle>`
+          : null
+      }
 
       <!-- Help messages (moved here from the in-game menu) -->
       <setting-toggle

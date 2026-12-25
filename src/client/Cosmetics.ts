@@ -30,7 +30,6 @@ import {
   PlayerEffect,
   PlayerPattern,
 } from "@openfront/shared/WireSchemas";
-import type { BuyClickResult } from "./Analytics";
 import {
   changeSubscriptionTier,
   getApiBase,
@@ -48,12 +47,6 @@ import {
   sessionUncertain,
   userAuth,
 } from "./Auth";
-import {
-  currencyOf,
-  trackBuyClick,
-  trackCheckout,
-  trackCheckoutEnd,
-} from "./CheckoutTracking";
 import { isFirstColourOf } from "./ColourSetOffer";
 import {
   cardItemName,
@@ -80,7 +73,6 @@ import {
 } from "./Experiments";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import { on } from "./Lifecycle";
-import { trackLoginPrompt } from "./LoginTracking";
 import {
   classifyPurchaseReturn,
   paymentsProvider,
@@ -93,8 +85,16 @@ import { PURCHASE_REFUSED } from "./PurchaseRefused";
 import { currentPrice } from "./SalePrice";
 import { noteServerDate, serverNow } from "./ServerClock";
 import { staffTagProfileRead, staffTagReadEpoch } from "./StaffTagEvents";
-import { storeItemKey, storePlatform } from "./StoreTracking";
 import { STEAM_TIER_CHANGE_IN_APP } from "./SubscriptionPolicy";
+import type { BuyClickResult } from "./tracking/Analytics";
+import {
+  currencyOf,
+  trackBuyClick,
+  trackCheckout,
+  trackCheckoutEnd,
+} from "./tracking/CheckoutTracking";
+import { trackLoginPrompt } from "./tracking/LoginTracking";
+import { storeItemKey, storePlatform } from "./tracking/StoreTracking";
 import {
   UserSettings,
   type CosmeticLoadout,

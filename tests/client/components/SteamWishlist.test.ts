@@ -7,8 +7,10 @@ vi.mock("../../../src/client/Utils", () => ({
   translateText: (key: string) => key,
 }));
 const track = vi.hoisted(() => vi.fn());
-vi.mock("../../../src/client/Analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/client/Analytics")>()),
+vi.mock("../../../src/client/tracking/Analytics", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/client/tracking/Analytics")
+  >()),
   analytics: () => ({ track }),
 }));
 class FakeResizeObserver {

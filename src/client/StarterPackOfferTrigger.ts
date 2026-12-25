@@ -14,7 +14,7 @@ import {
   starterOfferDue,
   starterOfferEligible,
 } from "./StarterPackOffer";
-import { storePlatform } from "./StoreTracking";
+import { storePlatform } from "./tracking/StoreTracking";
 import { lastUserMeResponse } from "./UserMeBroadcast";
 import type { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";

@@ -86,8 +86,19 @@ export class NavUtilityIcons extends LitElement {
 
     const rect = trigger.getBoundingClientRect();
     panel.style.top = `${rect.bottom + 8}px`;
-    panel.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
     render(this.renderNotificationsMenu(), panel);
+    const shouldCenter =
+      window.innerWidth < window.innerHeight ||
+      rect.right - panel.offsetWidth < 8;
+    if (shouldCenter) {
+      panel.style.left = "50%";
+      panel.style.right = "auto";
+      panel.style.transform = "translateX(-50%)";
+    } else {
+      panel.style.left = "";
+      panel.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+      panel.style.transform = "";
+    }
     if (createdPanel) {
       panel.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     }
