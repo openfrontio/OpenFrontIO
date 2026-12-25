@@ -776,3 +776,25 @@ unit-display .tutorial-highlight {
 .unit-display-more-end::after {
   opacity: 1;
 }
+
+/* Prevent iOS Safari / WKWebView from auto-zooming on focus when inputs use
+   font sizes smaller than 16px (which leaves the viewport stuck zoomed in).
+   Use @layer base for unstyled inputs and only override small text utilities so
+   larger controls (e.g. the username input and text-lg/xl/2xl) keep their size. */
+@supports (-webkit-touch-callout: none) {
+  @layer base {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select
+  ):is(.text-xs, .text-sm) {
+    font-size: 16px;
+  }
+}
