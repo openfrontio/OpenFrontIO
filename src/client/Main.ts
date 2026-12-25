@@ -1332,7 +1332,9 @@ class Client {
       invalidateUserMe();
       snapshotLapseMarker();
       const generation = ++authGeneration;
-      const result = await retrySteamSignIn();
+      // Already signed in by a later userAuth(): only the profile is missing.
+      const signedIn = getDesktopSessionState().status === "signed-in";
+      const result = await (signedIn ? userAuth() : retrySteamSignIn());
       applyUserMe(generation)(result === false ? false : await getUserMe());
     });
 
