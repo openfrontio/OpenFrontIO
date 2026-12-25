@@ -468,7 +468,7 @@ export class TutorialPanel extends LitElement implements Controller {
     return html`
       <div
         dir=${textDirection()}
-        class="hud-panel pointer-events-auto flex w-full flex-wrap items-center gap-2 p-2 text-sm text-white sm:mb-1 sm:max-lg:landscape:mb-0 sm:rounded-xl sm:max-lg:landscape:rounded-l-none sm:max-lg:landscape:pl-[calc(0.5rem+env(safe-area-inset-left))]"
+        class="hud-panel pointer-events-auto flex w-full flex-wrap items-center gap-2 p-2 text-sm text-white sm:mb-1 sm:max-lg:landscape:mb-0 sm:rounded-xl sm:max-lg:landscape:rounded-none sm:max-lg:landscape:rounded-tr-xl sm:max-lg:landscape:pl-[calc(0.5rem+env(safe-area-inset-left))] sm:max-lg:landscape:pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
         @contextmenu=${(e: MouseEvent) => e.preventDefault()}
       >
         <span
