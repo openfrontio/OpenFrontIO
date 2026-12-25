@@ -28,6 +28,7 @@ export function getDefaultKeybinds(isMac: boolean): Record<string, string> {
     toggleView: "Space",
     preventStacking: "KeyH",
     coordinateGrid: "KeyM",
+    allianceView: "KeyV",
     performanceOverlay: "Shift+KeyD",
     buildCity: "Digit1",
     buildFactory: "Digit2",

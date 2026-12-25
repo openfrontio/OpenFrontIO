@@ -16,9 +16,27 @@ uniform float uEmbargoTintRatio;
 uniform float uFriendlyTintRatio;
 uniform vec3 uEmbargoTint;
 uniform vec3 uFriendlyTint;
+uniform int uAllianceView;
+uniform usampler2D uIsAlly;       // R8UI, 1 = ally of the hovered player
+uniform vec3 uAllyColor;
 
 in vec2 vWorldPos;
 out vec4 fragColor;
+
+uint ownerAt(ivec2 tc) {
+  return texelFetch(uTileTex, tc, 0).r & uint(OWNER_MASK);
+}
+
+bool nearEdge(ivec2 tc, uint owner) {
+  ivec2 hi = ivec2(uMapSize) - 1;
+  for (int dy = -ALLY_OUTLINE_TILES; dy <= ALLY_OUTLINE_TILES; dy++) {
+    for (int dx = -ALLY_OUTLINE_TILES; dx <= ALLY_OUTLINE_TILES; dx++) {
+      ivec2 p = clamp(tc + ivec2(dx, dy), ivec2(0), hi);
+      if (ownerAt(p) != owner) return true;
+    }
+  }
+  return false;
+}
 
 void main() {
   ivec2 tc = ivec2(floor(vWorldPos));
@@ -26,6 +44,13 @@ void main() {
 
   uint raw = texelFetch(uTileTex, tc, 0).r;
   uint owner = raw & uint(OWNER_MASK);
+
+  if (uAllianceView != 0 && owner != 0u &&
+      texelFetch(uIsAlly, ivec2(int(owner), 0), 0).r == 1u &&
+      nearEdge(tc, owner)) {
+    fragColor = vec4(uAllyColor, 1.0);
+    return;
+  }
 
   // Read pre-computed border flags from BorderComputePass
   vec4 borderData = texelFetch(uBorderTex, tc, 0);

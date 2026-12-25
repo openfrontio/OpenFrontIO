@@ -1492,6 +1492,16 @@ export class UserSettingModal extends BaseModal {
       ></setting-keybind>
 
       <setting-keybind
+        action="allianceView"
+        label=${translateText("user_setting.alliance_view_label")}
+        description=${translateText("user_setting.alliance_view_desc")}
+        defaultKey=${this.defaultKeybinds.allianceView}
+        .value=${this.getKeyValue("allianceView")}
+        .display=${this.getKeyChar("allianceView")}
+        @change=${this.handleKeybindChange}
+      ></setting-keybind>
+
+      <setting-keybind
         action="altKey"
         .allowModifiers=${true}
         label=${translateText("user_setting.graphics_refresh_modifier")}

@@ -3,9 +3,12 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HoverHighlightController } from "../../../src/client/controllers/HoverHighlightController";
-import { MouseMoveEvent } from "../../../src/client/InputHandler";
+import {
+  AllianceViewEvent,
+  MouseMoveEvent,
+} from "../../../src/client/InputHandler";
 import { setup } from "../../util/Setup";
 
 describe("HoverHighlightController", () => {
@@ -13,8 +16,16 @@ describe("HoverHighlightController", () => {
   let eventBus: any;
   let transformHandler: any;
   let view: any;
+  let frames: Map<number, () => void>;
 
   beforeEach(async () => {
+    frames = new Map();
+    let frameID = 0;
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+      frames.set(++frameID, callback);
+      return frameID;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
     game = await setup(
       "giantworldmap",
       { infiniteGold: true, instantBuild: true },
@@ -33,7 +44,109 @@ describe("HoverHighlightController", () => {
     view = {
       setMouseWorldPos: vi.fn(),
       setHighlightOwner: vi.fn(),
+      setAllies: vi.fn(),
     };
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function nextFrame() {
+    const callbacks = [...frames.values()];
+    frames.clear();
+    callbacks.forEach((callback) => callback());
+  }
+
+  describe("alliance view", () => {
+    let player1: any;
+    let player2: any;
+    let moveMouse: (e: MouseMoveEvent) => void;
+    let setAllianceViewHeld: (e: AllianceViewEvent) => void;
+    let ui: HoverHighlightController;
+    let dispose: () => void;
+
+    beforeEach(() => {
+      player1 = game.player("player1_id");
+      player2 = game.addPlayer(
+        new PlayerInfo("player2", PlayerType.Human, null, "player2_id"),
+      );
+      player1.conquer(game.ref(200, 200));
+      player2.conquer(game.ref(210, 200));
+
+      ui = new HoverHighlightController(game, eventBus, transformHandler, view);
+      dispose = ui.init();
+      moveMouse = eventBus.on.mock.calls[0][1];
+      setAllianceViewHeld = eventBus.on.mock.calls[1][1];
+    });
+
+    function ally(a: any, b: any) {
+      const request = a.createAllianceRequest(b);
+      request.accept();
+    }
+
+    it("shows the hovered player's allies while the key is held", () => {
+      ally(player1, player2);
+      moveMouse(new MouseMoveEvent(200, 200));
+      expect(view.setAllies).not.toHaveBeenCalled();
+
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      expect(view.setAllies).toHaveBeenLastCalledWith([player2.smallID()]);
+
+      setAllianceViewHeld(new AllianceViewEvent(false));
+      expect(view.setAllies).toHaveBeenLastCalledWith([]);
+    });
+
+    it("follows the cursor to another player", () => {
+      const player3 = game.addPlayer(
+        new PlayerInfo("player3", PlayerType.Human, null, "player3_id"),
+      );
+      ally(player1, player3);
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      moveMouse(new MouseMoveEvent(200, 200));
+      expect(view.setAllies).toHaveBeenLastCalledWith([player3.smallID()]);
+
+      moveMouse(new MouseMoveEvent(210, 200));
+      expect(view.setAllies).toHaveBeenLastCalledWith([]);
+    });
+
+    it("follows the map when it moves under a still cursor", () => {
+      ally(player1, player2);
+      moveMouse(new MouseMoveEvent(205, 200));
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      expect(view.setAllies).toHaveBeenLastCalledWith([]);
+
+      transformHandler.screenToWorldCoordinates = (x: number, y: number) => ({
+        x: x - 5,
+        y,
+      });
+      nextFrame();
+      expect(view.setAllies).toHaveBeenLastCalledWith([player2.smallID()]);
+    });
+
+    it("stops following the map when the game is closed", () => {
+      nextFrame();
+      expect(frames.size).toBe(1);
+      dispose();
+      expect(frames.size).toBe(0);
+    });
+
+    it("turns off over unowned land", () => {
+      ally(player1, player2);
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      moveMouse(new MouseMoveEvent(200, 200));
+      expect(view.setAllies).toHaveBeenLastCalledWith([player2.smallID()]);
+
+      moveMouse(new MouseMoveEvent(205, 200));
+      expect(view.setAllies).toHaveBeenLastCalledWith([]);
+    });
+
+    it("picks up an alliance formed while the key is held", () => {
+      moveMouse(new MouseMoveEvent(200, 200));
+      setAllianceViewHeld(new AllianceViewEvent(true));
+      ally(player1, player2);
+
+      ui.tick();
+      expect(view.setAllies).toHaveBeenLastCalledWith([player2.smallID()]);
+    });
   });
 
   it("sets highlight owner for land tiles and updates mouse world pos", () => {
