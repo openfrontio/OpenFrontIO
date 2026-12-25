@@ -1,0 +1,53 @@
+{
+  "categories": ["new", "north_america"],
+  "id": "BelcherIslands",
+  "map": {
+    "height": 2076,
+    "num_land_tiles": 408304,
+    "width": 1380
+  },
+  "map16x": {
+    "height": 519,
+    "num_land_tiles": 21107,
+    "width": 345
+  },
+  "map4x": {
+    "height": 1038,
+    "num_land_tiles": 94850,
+    "width": 690
+  },
+  "name": "Belcher Islands",
+  "nations": [
+    {
+      "coordinates": [527, 1583],
+      "flag": "Nunavut",
+      "name": "South Camp"
+    },
+    {
+      "coordinates": [822, 760],
+      "flag": "Nunavut",
+      "name": "Sanikiluaq"
+    },
+    {
+      "coordinates": [1181, 1142],
+      "flag": "Nunavut",
+      "name": "Tukarak Island"
+    },
+    {
+      "coordinates": [325, 1096],
+      "flag": "Nunavut",
+      "name": "Kugong Island"
+    },
+    {
+      "coordinates": [789, 1221],
+      "flag": "",
+      "name": "Ancient Cyanobacteria"
+    },
+    {
+      "coordinates": [401, 340],
+      "flag": "Nunavut",
+      "name": "Split Island"
+    }
+  ],
+  "translation_key": "map.belcherislands"
+}
