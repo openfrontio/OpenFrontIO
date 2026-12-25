@@ -29,6 +29,10 @@ describe("the game link's player to follow", () => {
       `${shell}?player=SYNTHPUBLIC1`,
     );
     expect(followingUrl(shell, "")).toBe(shell);
+    // With the moment to open at, so another build's shell opens there too.
+    expect(
+      followingUrl(shell, "?player=SYNTHPUBLIC1&turn=1420&tile=77&x=1"),
+    ).toBe(`${shell}?player=SYNTHPUBLIC1&turn=1420&tile=77`);
     // Anything that isn't a public id is dropped, never carried along.
     expect(followingUrl(shell, "?player=javascript:alert(1)")).toBe(shell);
     expect(followingUrl(shell, "?player=%3Cscript%3E")).toBe(shell);

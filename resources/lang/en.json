@@ -3217,6 +3217,7 @@
     "replay_speed": "Replay speed"
   },
   "replay_viewer": {
+    "awaiting_moment": "Jumping to {time} once it's loaded…",
     "bot_difficulty": "Bot Difficulty",
     "cancel": "Cancel",
     "continue_failed": "Failed to continue this game.",

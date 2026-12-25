@@ -204,6 +204,7 @@ import { classicReplayHref } from "./replay/ReplayEntry";
 import {
   parseReplayViewerFollow,
   parseReplayViewerHash,
+  parseReplayViewerMoment,
 } from "./replay/ReplayViewerRoute";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
 import {
@@ -1671,6 +1672,7 @@ class Client {
     const viewer = new ReplayViewer();
     viewer.gameID = gameID;
     viewer.follow = parseReplayViewerFollow(window.location.hash);
+    viewer.moment = parseReplayViewerMoment(window.location.hash);
     document.body.appendChild(viewer);
   }
 
