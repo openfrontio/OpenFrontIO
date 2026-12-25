@@ -619,7 +619,7 @@
          The events column takes no more than that height. -->
     <div
       id="game-bottom-hud"
-      class="[body:not(.in-game)_&]:hidden! hud-zoom fixed top-[max(calc(5rem+var(--game-health-offset,0px)),calc(var(--top-hud-bottom,0px)/var(--hud-zoom,1)+0.5rem))] bottom-0 left-0 w-full z-[200] flex flex-col max-sm:justify-end pointer-events-none sm:flex-row sm:max-lg:landscape:grid sm:max-lg:landscape:grid-cols-[1fr_500px] sm:max-lg:landscape:grid-rows-[minmax(0,1fr)_auto] sm:items-end lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-end min-[1200px]:px-4"
+      class="[body:not(.in-game)_&]:hidden! hud-zoom fixed top-[max(calc(5rem+var(--game-health-offset,0px)),calc(var(--top-hud-bottom,0px)/var(--hud-zoom,1)+0.5rem))] bottom-0 left-0 w-full z-[200] flex flex-col max-sm:justify-end pointer-events-none sm:flex-row sm:max-lg:landscape:grid sm:max-lg:landscape:grid-cols-[minmax(0,1fr)_500px] sm:max-lg:landscape:grid-rows-[minmax(0,1fr)_minmax(0,auto)] sm:items-end lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-end min-[1200px]:px-4"
       style="
         padding-bottom: env(safe-area-inset-bottom);
         padding-left: env(safe-area-inset-left);
@@ -641,11 +641,14 @@
              500px control panel: the narrower the screen, the taller it gets.
              On landscape phones it's under the events, on the left, flush
              with the screen's left and bottom edges (into the safe-area
-             insets, like the control panel). It's before the attacks in the DOM so the attacks and control
+             insets, like the control panel). On short phones (640x360) it can
+             be taller than the HUD: its row stops at the HUD's height and it
+             scrolls, so it doesn't push the control panel off the screen.
+             It's before the attacks in the DOM so the attacks and control
              panel can share a column there; elsewhere the attacks are ordered
              first. -->
         <tutorial-panel
-          class="hidden w-full sm:max-lg:landscape:w-auto sm:max-lg:landscape:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:-mb-[env(safe-area-inset-bottom)] sm:max-lg:landscape:col-start-1 sm:max-lg:landscape:row-start-2 lg:absolute lg:bottom-0 lg:max-[1200px]:left-2 lg:max-[1200px]:w-[calc(50%-250px-1rem)] min-[1200px]:left-4 min-[1200px]:w-[calc(50%-250px-1.5rem)] order-3 sm:order-none z-20 max-sm:side-bar:pe-8"
+          class="hidden w-full sm:max-lg:landscape:w-auto sm:max-lg:landscape:max-h-full sm:max-lg:landscape:overflow-y-auto sm:max-lg:landscape:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:-mb-[env(safe-area-inset-bottom)] sm:max-lg:landscape:col-start-1 sm:max-lg:landscape:row-start-2 lg:absolute lg:bottom-0 lg:max-[1200px]:left-2 lg:max-[1200px]:w-[calc(50%-250px-1rem)] min-[1200px]:left-4 min-[1200px]:w-[calc(50%-250px-1.5rem)] order-3 sm:order-none z-20 max-sm:side-bar:pe-8"
         ></tutorial-panel>
         <!-- Only a box of its own on landscape phones: there it's the right
              column of the grid, at the bottom. -->

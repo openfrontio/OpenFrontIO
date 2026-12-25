@@ -559,7 +559,8 @@ export class TutorialPanel extends LitElement implements Controller {
    * the close, so the phone card stays a row shorter and doesn't push the
    * events column above it under the leaderboard; when that line is too
    * narrow they move to a line of their own together with the close. From sm
-   * up they are a footer row under the step, Skip on the start side.
+   * up they are a footer row under the step, Skip on the start side, that
+   * wraps in the narrow left column of landscape phones.
    */
   private renderActions() {
     const step = this.progress.current();
@@ -571,7 +572,9 @@ export class TutorialPanel extends LitElement implements Controller {
       return nothing;
     const goTo = this.goToTarget();
     return html`
-      <div class="flex items-center gap-2 sm:order-last sm:basis-full">
+      <div
+        class="flex flex-wrap items-center gap-2 sm:order-last sm:basis-full"
+      >
         <button
           class="h-8 rounded-lg sm:me-auto px-2 text-xs font-bold uppercase tracking-widest text-white/70 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius"
           @click=${() => this.progress.skip()}
