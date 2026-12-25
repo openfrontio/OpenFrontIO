@@ -104,6 +104,49 @@ describe("graphics preview panel", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("scrolls inline Advanced settings into view when expanded", async () => {
+    const { settings } = await mount(true);
+    const original = Element.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      settings.open({ tab: "graphics" });
+      await settings.updateComplete;
+      settings.openGraphicsPanel();
+      await settings.updateComplete;
+      await Promise.resolve();
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start",
+      });
+      scrollIntoView.mockClear();
+      settings.openGraphicsPanel();
+      await settings.updateComplete;
+      await Promise.resolve();
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = vi.fn().mockReturnValue({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      });
+      try {
+        settings.openGraphicsPanel();
+        await settings.updateComplete;
+        await Promise.resolve();
+        expect(scrollIntoView).toHaveBeenCalledWith({
+          behavior: "auto",
+          block: "start",
+        });
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("lets navigation close expanded inline settings without leaving a scroll lock", async () => {
     const originalShowPage = window.showPage;
     const { settings } = await mount(true);
