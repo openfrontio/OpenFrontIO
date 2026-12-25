@@ -86,7 +86,7 @@ function parseArgs(argv: string[]): Options {
     }
   }
   if (opts.source === "") {
-    throw new Error("usage: replay:game -- <gameID | record.json> [options]");
+    throw new Error("usage: pnpm replay:game <gameID | record.json> [options]");
   }
   return opts;
 }

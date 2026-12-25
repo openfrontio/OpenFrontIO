@@ -7,6 +7,7 @@ set -euo pipefail
 
 CACHE="${OPENFRONT_RUN_CACHE:-$HOME/.cache/openfront-run}"
 mkdir -p "$CACHE/debs" "$CACHE/fonts" "$CACHE/fc-cache"
+CACHE="$(cd "$CACHE" && pwd)"
 
 # 1. Playwright (not a project dependency: installed in the cache and linked in)
 [ -d "$CACHE/pw/node_modules/playwright" ] || {

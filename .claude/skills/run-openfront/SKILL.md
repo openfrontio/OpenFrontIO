@@ -176,7 +176,7 @@ pnpm vitest tests/MapConsistency.test.ts --run # single file
 ## Gotchas
 
 - **Vite serves on port 9000**, not 5173 (configured in vite.config.ts).
-- **Playwright on Ubuntu 26.04**: `pnpm playwright install chromium` fails
+- **Playwright on Ubuntu 26.04**: `playwright install chromium` fails
   with "does not support chromium on ubuntu26.04-x64". Fix:
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64` (setup.sh does this).
 - **Browser dies at launch / mid-load**: missing host libs

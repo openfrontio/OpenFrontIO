@@ -26,7 +26,7 @@ pnpm vitest tests/YourTest.test.ts --run
 pnpm vitest NationAllianceBehavior --run # match by name pattern
 ```
 
-While working, run `pnpm test:changed` or the files you touched rather than the full suite: a few long simulation tests take most of its time and only matter when the engine changes. CI runs everything. `test:changed` follows imports, so a change to a file that tests read with `fs` (maps in `tests/testdata/`, `resources/`) can be missed; run those tests by name. A change to `package.json` or the Vitest config runs the whole suite.
+While working, run `pnpm test:changed` or the files you touched rather than the full suite: a few long simulation tests take most of its time and only matter when the engine changes. CI runs everything. `test:changed` follows imports, so a change to a file that tests read with `fs` (maps in `tests/testdata/`, `resources/`) can be missed; run those tests by name. A change to `package.json`, `pnpm-workspace.yaml` or the Vitest config runs the whole suite.
 
 ## Architecture
 
