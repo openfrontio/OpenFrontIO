@@ -35,7 +35,10 @@ vi.mock("../../../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn(),
 }));
 
-import { PlayerPanel } from "../../../../src/client/hud/layers/PlayerPanel";
+import {
+  emptyPlayerActions,
+  PlayerPanel,
+} from "../../../../src/client/hud/layers/PlayerPanel";
 import { PlayerView } from "../../../../src/client/view";
 
 describe("PlayerPanel - alliance countdown keeps updating after local player death", () => {
@@ -104,6 +107,22 @@ describe("PlayerPanel - alliance countdown keeps updating after local player dea
     expect((panel as any).allianceExpirySeconds).toBe(60);
 
     expiresAt = 100;
+    await (panel as any).tick();
+    expect((panel as any).allianceExpirySeconds).toBeNull();
+    expect((panel as any).allianceExpiryText).toBeNull();
+  });
+
+  test("tick() drops my countdown once I am dead, whoever the panel shows", async () => {
+    let alive = true;
+    const game = makeGame(() => alive);
+    (game.myPlayer() as any).actions = () =>
+      Promise.resolve({ interaction: { allianceInfo: { expiresAt: 705 } } });
+    (panel as any).g = game;
+    await (panel as any).tick();
+    expect((panel as any).allianceExpirySeconds).toBe(60);
+
+    alive = false;
+    panel.show(emptyPlayerActions(), 5);
     await (panel as any).tick();
     expect((panel as any).allianceExpirySeconds).toBeNull();
     expect((panel as any).allianceExpiryText).toBeNull();
