@@ -29,6 +29,7 @@ import {
 } from "../DesktopShell";
 import { all, type Cleanup, on, whileConnected } from "../Lifecycle";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
+import { canHandOffToSteam, launchSteam } from "../SteamHandoff";
 import { analytics } from "../tracking/Analytics";
 import { lastUserMeResponse, whenUserMeKnown } from "../UserMeBroadcast";
 import { UserSettings } from "../UserSettings";
@@ -333,7 +334,11 @@ export class ScenarioBrowserModal extends BaseModal {
     super.willUpdate(changed);
     // The drawer went with its pitch (Deluxe bought, a sign-out): it isn't
     // open any more, so Escape mustn't be spent closing it.
-    if (this.editorDrawer && this.editorPitch() === null) {
+    const pitch = this.editorPitch();
+    if (pitch !== "steam") {
+      this.clearSteamLaunch();
+    }
+    if (this.editorDrawer && pitch === null) {
       this.editorDrawer = false;
     }
   }
@@ -391,9 +396,24 @@ export class ScenarioBrowserModal extends BaseModal {
     this.closeEditorDrawer();
   };
 
+  private cancelSteamLaunch: (() => void) | null = null;
+
+  private clearSteamLaunch() {
+    this.cancelSteamLaunch?.();
+    this.cancelSteamLaunch = null;
+  }
+
   private toggleEditorDrawer = () => {
     this.editorDrawer = !this.editorDrawer;
-    if (this.editorDrawer) this.trackEditorButton();
+    if (this.editorDrawer) {
+      this.trackEditorButton();
+      if (this.editorPitch() === "steam" && canHandOffToSteam()) {
+        this.clearSteamLaunch();
+        this.cancelSteamLaunch = launchSteam();
+      }
+    } else {
+      this.clearSteamLaunch();
+    }
   };
 
   // A player who went for the editor and can't open it here: counted when
@@ -421,6 +441,7 @@ export class ScenarioBrowserModal extends BaseModal {
   // Focus inside goes back to the button that opened it, not to the page:
   // the closed drawer is out of reach (inert).
   private closeEditorDrawer = () => {
+    this.clearSteamLaunch();
     const drawer = this.querySelector(`#${EDITOR_DRAWER_ID}`);
     if (drawer?.contains(document.activeElement)) {
       this.querySelector<HTMLElement>("[data-editor-drawer-toggle]")?.focus();
@@ -821,6 +842,7 @@ export class ScenarioBrowserModal extends BaseModal {
   }
 
   protected onClose(): void {
+    this.clearSteamLaunch();
     this.editorDrawer = false;
     this.clearDlcRetryTimer();
     this.clearSearchTimer();
