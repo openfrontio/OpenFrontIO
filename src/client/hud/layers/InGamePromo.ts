@@ -4,6 +4,7 @@ import { adGatekeeper } from "../../AdGatekeeper";
 import { Controller } from "../../Controller";
 import type { HomepagePromos } from "../../HomepagePromos";
 import { GameView } from "../../view";
+import type { TutorialPanel } from "./TutorialPanel";
 
 const AD_TYPES = [
   { type: "standard_iab_left1", selectorId: "in-game-bottom-left-ad" },
@@ -14,6 +15,7 @@ const AD_TYPES = [
 @customElement("in-game-promo")
 export class InGamePromo extends LitElement implements Controller {
   public game: GameView;
+  public tutorialPanel: TutorialPanel | null = null;
 
   private shouldShow: boolean = false;
   private adsVisible: boolean = false;
@@ -35,6 +37,19 @@ export class InGamePromo extends LitElement implements Controller {
       (
         document.querySelector("homepage-promos") as HomepagePromos | null
       )?.spawnPhaseEnded?.();
+      // No ads while a tutorial is up: the guide panel sits in the ad's
+      // corner, and a new player has enough to read. Once it's closed or
+      // finished, the ad comes back.
+      if (
+        this.tutorialPanel?.isActive() === true ||
+        this.game.config().gameConfig().tutorial === true
+      ) {
+        if (this.cornerAdShown) {
+          this.cornerAdShown = false;
+          this.hideAd();
+        }
+        return;
+      }
       if (!this.cornerAdShown) {
         this.cornerAdShown = true;
         console.log("[InGamePromo] Spawn phase ended, triggering showAd");

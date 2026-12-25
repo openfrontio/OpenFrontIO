@@ -318,6 +318,7 @@ export function createRenderer(
   tutorialPanel.eventBus = eventBus;
   tutorialPanel.userSettings = userSettings;
   tutorialPanel.uiState = uiState;
+  inGamePromo.tutorialPanel = tutorialPanel;
 
   const onboardingOverlay = document.querySelector(
     "onboarding-overlay",
@@ -377,8 +378,10 @@ export function createRenderer(
     playerPanel,
     headsUpMessage,
     multiTabModal,
-    inGamePromo,
+    // Before inGamePromo: the panel decides on its first tick whether it's
+    // up, and the promo keeps its ad away while it is.
     tutorialPanel,
+    inGamePromo,
     onboardingOverlay,
     alertFrame,
     performanceOverlay,
