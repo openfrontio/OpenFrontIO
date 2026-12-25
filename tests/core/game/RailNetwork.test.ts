@@ -990,4 +990,44 @@ describe("ghost rail preview cost controls", () => {
     expect(cityRail).not.toBeNull();
     expectSameRailGeometry(preview[0], cityRail!.tiles);
   });
+
+  test("does not connect a station whose unit was deleted before its first tick", async () => {
+    const game = await setup("plains", {}, [
+      playerInfo("player", PlayerType.Human),
+    ]);
+    const player = game.player("player")!;
+    const factory = player.buildUnit(UnitType.Factory, game.ref(10, 10), {});
+    const city = player.buildUnit(UnitType.City, game.ref(10, 40), {});
+    const manager = game.railNetwork().stationManager();
+    game.addExecution(new FactoryExecution(factory));
+    game.executeNextTick(); // Initializes FactoryExecution
+    game.executeNextTick(); // FactoryExecution.tick() queues TrainStationExecution for city
+    expect(city.hasTrainStation()).toBe(true);
+    expect(manager.findStation(city)).toBeNull();
+    city.delete(false); // City deleted before TrainStationExecution.tick() connects it
+    for (let i = 0; i < 5; i++) game.executeNextTick();
+
+    expect(manager.findStation(city)).toBeNull();
+    expect(city.hasTrainStation()).toBe(false);
+    expect(manager.findStation(factory)?.getRailroads().size ?? 0).toBe(0);
+  });
+
+  test("suppresses unit updates when clearing train station flag on an inactive unit", async () => {
+    const game = await setup("plains", {}, [
+      playerInfo("player", PlayerType.Human),
+    ]);
+    const player = game.player("player")!;
+    const city = player.buildUnit(UnitType.City, game.ref(10, 40), {});
+    const addUpdateSpy = vi.spyOn(game, "addUpdate");
+
+    city.setTrainStation(true);
+    expect(addUpdateSpy).toHaveBeenCalledTimes(1);
+
+    city.delete(false);
+    addUpdateSpy.mockClear();
+
+    city.setTrainStation(false);
+    expect(city.hasTrainStation()).toBe(false);
+    expect(addUpdateSpy).not.toHaveBeenCalled();
+  });
 });
