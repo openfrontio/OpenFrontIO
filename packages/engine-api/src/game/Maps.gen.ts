@@ -80,6 +80,7 @@ export enum GameMapType {
   Italia = "Italia", // map-generator/assets/maps/italia/info.json
   Japan = "Japan", // map-generator/assets/maps/japan/info.json
   JuanDeFucaStrait = "Juan De Fuca Strait", // map-generator/assets/maps/juandefucastrait/info.json
+  Kamelot = "Kamelot", // map-generator/assets/maps/kamelot/info.json
   Korea = "Korea", // map-generator/assets/maps/korea/info.json
   Labyrinth = "Labyrinth", // map-generator/assets/maps/labyrinth/info.json
   LasVegasStrip = "Las Vegas Strip", // map-generator/assets/maps/lasvegasstrip/info.json
@@ -1841,6 +1842,15 @@ export const maps: readonly MapInfo[] = [
     author: "Tristar",
     descriptionKey: "map_description.juandefucastrait",
     location: { lat: 48.3, lon: -124 },
+  },
+  {
+    id: "Kamelot",
+    type: GameMapType.Kamelot,
+    translationKey: "map.kamelot",
+    categories: ["fictional", "europe"],
+    defaultNationCount: 23,
+    themes: ["fantasy"],
+    descriptionKey: "map_description.kamelot",
   },
   {
     id: "Korea",
