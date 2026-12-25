@@ -51,6 +51,14 @@ export class WarshipSelectionController implements Controller {
   ) {}
 
   tick() {
+    // Once every selected warship is gone, a click should select again.
+    const selected = this.selectedUnit
+      ? [this.selectedUnit]
+      : this.multiSelectedWarships;
+    if (selected.length > 0 && !selected.some((u) => u.isActive())) {
+      this.eventBus.emit(new UnitSelectionEvent(null, false));
+    }
+
     // Prune any destroyed warships from the multi-selection so callers
     // (move-warship intent) don't try to act on dead units. The WebGL
     // SelectionBoxPass also drops them automatically.
