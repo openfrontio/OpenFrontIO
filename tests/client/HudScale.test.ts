@@ -304,12 +304,12 @@ describe("applyHudScale", () => {
     expect([...select.options].map((option) => option.value)).toContain("2.5");
 
     select.value = "2";
-    select.dispatchEvent(new Event("change"));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
     expect(new UserSettings().notificationScale()).toBe(2);
     expect(style.getPropertyValue("--hud-feed-scale")).toBe("2");
 
     select.value = "auto";
-    select.dispatchEvent(new Event("change"));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
     expect(new UserSettings().notificationScale()).toBeNull();
     expect(style.getPropertyValue("--hud-feed-scale")).toBe("1.15");
     host.remove();
