@@ -9,7 +9,11 @@ import { LitElement, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
 import { Controller } from "../../Controller";
-import { AttackRatioEvent, isForwardedClick } from "../../InputHandler";
+import {
+  AttackRatioEvent,
+  MouseMoveEvent,
+  isForwardedClick,
+} from "../../InputHandler";
 import { all, on, type Cleanup, whileConnected } from "../../Lifecycle";
 import { UIState } from "../../UIState";
 import { USER_SETTINGS_CHANGED_EVENT, UserSettings } from "../../UserSettings";
@@ -21,6 +25,7 @@ import { BarGlide } from "../BarGlide";
 import { TICKS_PER_SECOND, ticksToSeconds } from "../GameTicks";
 import { OnboardingLowTroopsEvent } from "../Onboarding";
 import { TutorialHighlight, TutorialHighlightEvent } from "../Tutorial";
+import "./TroopTooltip";
 // Safari before 17 has no popovers; the gold gain pop falls back to sitting
 // inside the gold box there.
 const supportsPopover = "showPopover" in HTMLElement.prototype;
@@ -180,6 +185,16 @@ export class ControlPanel extends LitElement implements Controller {
 
   private _lastTroopIncreaseRate: number | undefined;
 
+  @state()
+  private _tipVisible = false;
+  @state()
+  private _tipX = 0;
+  @state()
+  private _tipY = 0;
+  private _tipTimer?: number;
+
+  private _mouse: { x: number; y: number } | null = null;
+
   // Border detection cache
   private _nearbyPlayerIDs: Set<number> = new Set();
   private _borderRefreshCounter: number = 0;
@@ -209,6 +224,18 @@ export class ControlPanel extends LitElement implements Controller {
           `${USER_SETTINGS_CHANGED_EVENT}:settings.attackRatio`,
           this.onAttackRatioSettingChanged,
         ),
+        on(document, "wheel", (e) => {
+          if (e.shiftKey) {
+            this._mouse = { x: e.x, y: e.y };
+
+            if (this._tipVisible) {
+              this._tipX = e.x;
+              this._tipY = e.y;
+            }
+
+            e.preventDefault();
+          }
+        }),
         on(document, "pointerdown", this.closeRatioPopupOutside, {
           capture: true,
         }),
@@ -228,6 +255,13 @@ export class ControlPanel extends LitElement implements Controller {
       }),
       bus?.on(OnboardingLowTroopsEvent, (e) => {
         this._lowTroopsAlert = e.low;
+      }),
+      bus?.on(MouseMoveEvent, (e) => {
+        this._mouse = { x: e.x, y: e.y };
+        if (this._tipVisible) {
+          this._tipX = e.x;
+          this._tipY = e.y;
+        }
       }),
       bus?.on(AttackRatioEvent, (event) => this.nudgeAttackRatio(event)),
     );
@@ -256,6 +290,7 @@ export class ControlPanel extends LitElement implements Controller {
 
     this.attackRatio = newAttackRatio;
     this.onAttackRatioChange(this.attackRatio);
+    this.showTroopTooltip();
   }
 
   tick() {
@@ -610,6 +645,9 @@ export class ControlPanel extends LitElement implements Controller {
     this._borderRefreshCounter = 0;
     this._borderGeneration++;
     this._borderTilesPromise = null;
+    this._mouse = null;
+    this._tipVisible = false;
+    window.clearTimeout(this._tipTimer);
     this.setVisible(false);
   }
 
@@ -944,6 +982,29 @@ export class ControlPanel extends LitElement implements Controller {
     `;
   }
 
+  private showTroopTooltip() {
+    if (!this.isConnected) return;
+
+    this._tipX = this._mouse?.x ?? window.innerWidth / 2;
+    this._tipY = this._mouse?.y ?? window.innerHeight / 2;
+    this._tipVisible = true;
+
+    window.clearTimeout(this._tipTimer);
+    this._tipTimer = window.setTimeout(() => (this._tipVisible = false), 800);
+  }
+
+  private renderTroopTooltip() {
+    return html`
+      <troop-tooltip
+        .troops=${(this.game?.myPlayer()?.troops() ?? 0) * this.attackRatio}
+        .percentage=${Math.round(this.attackRatio * 100)}
+        .x=${this._tipX}
+        .y=${this._tipY}
+        .visible=${this._isVisible && this._tipVisible}
+      ></troop-tooltip>
+    `;
+  }
+
   render() {
     return html`
       <div
@@ -957,7 +1018,7 @@ export class ControlPanel extends LitElement implements Controller {
           ${this.renderRatioLabel()} ${this.renderRatioButton()}
           ${this.renderRatioSlider()}
         </div>
-        ${this.renderRatioPopup()}
+        ${this.renderRatioPopup()} ${this.renderTroopTooltip()}
       </div>
     `;
   }
