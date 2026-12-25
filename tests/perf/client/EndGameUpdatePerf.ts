@@ -19,7 +19,7 @@
  *   and WebGLFrameBuilder.update over the 150-tick peak burst flight window.
  *
  * Usage:
- *   npx tsx tests/perf/client/EndGameUpdatePerf.ts [--ticks 390] [--preroll 240] [--map world]
+ *   pnpm tsx tests/perf/client/EndGameUpdatePerf.ts [--ticks 390] [--preroll 240] [--map world]
  */
 
 import "./Shims"; // must be first: browser-global shims for client code

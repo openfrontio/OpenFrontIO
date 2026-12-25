@@ -2,7 +2,7 @@
  * Plays a game locally and writes its archived record, so the replay
  * pipeline can be tried end to end without the live API.
  *
- *   npx tsx scripts/replay/record-demo.mts [out.json] [ticks] [gameID]
+ *   pnpm tsx scripts/replay/record-demo.mts [out.json] [ticks] [gameID]
  *
  * The record is stamped with this checkout's commit ($GIT_COMMIT overrides
  * it). A dev client (commit DEV) processes any record; a built one only a

@@ -36,5 +36,5 @@ tests/perf/output/
 records/*
 !records/demoGame1.json
 
-# Built packages (npm run build:cosmetic-preview)
+# Built packages (pnpm build:cosmetic-preview)
 dist/

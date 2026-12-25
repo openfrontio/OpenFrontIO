@@ -4,7 +4,7 @@ description: Build, run, and drive OpenFront locally — including full in-game 
 ---
 
 OpenFront is a browser game (Lit + WebGL2 client, Node game server).
-Run the dev server with `npm run dev` (serves on **http://localhost:9000**,
+Run the dev server with `pnpm dev` (serves on **http://localhost:9000**,
 not Vite's default 5173), then drive it with headless Chromium via
 `.claude/skills/run-openfront/driver.mjs`. All paths are relative to the
 repo root.
@@ -13,7 +13,7 @@ repo root.
 
 On a headless Ubuntu 26.04 host there is no browser, and Playwright doesn't
 support 26.04. `setup.sh` works around both: it installs Playwright
-(`--no-save`), downloads the ubuntu24.04 chromium-headless-shell via
+(outside `package.json`), downloads the ubuntu24.04 chromium-headless-shell via
 `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE`, extracts the missing system libraries
 from `.deb` packages into `~/.cache/openfront-run/` (no root needed), and
 builds a local fontconfig (the host has no `/etc/fonts`; Skia FATALs
@@ -24,16 +24,15 @@ bash .claude/skills/run-openfront/setup.sh
 ```
 
 On other hosts (Windows, macOS) skip `setup.sh`: install Playwright as its
-step 1 does (`--no-save`), then run `npx playwright install chromium`.
+step 1 does, then run `pnpm playwright install chromium` in that directory.
 `launch()` only injects the extracted libraries when they exist.
 
-Deps were installed with `npm run inst` (`npm ci --ignore-scripts`) — do
-not use `npm install`.
+Deps were installed with `pnpm install` — do not use `npm install`.
 
 ## Run the dev server
 
 ```bash
-(npm run dev > /tmp/dev.log 2>&1 &)
+(pnpm dev > /tmp/dev.log 2>&1 &)
 timeout 60 bash -c 'until curl -sf http://localhost:9000 >/dev/null 2>&1; do sleep 1; done'
 ```
 
@@ -165,19 +164,19 @@ await browser.close();
 
 ## Run (human path)
 
-`npm run dev`, open http://localhost:9000 in a browser. Useless headless.
+`pnpm dev`, open http://localhost:9000 in a browser. Useless headless.
 
 ## Test
 
 ```bash
-npm test                                      # full suite (Vitest)
-npx vitest tests/MapConsistency.test.ts --run # single file
+pnpm test                                      # full suite (Vitest)
+pnpm vitest tests/MapConsistency.test.ts --run # single file
 ```
 
 ## Gotchas
 
 - **Vite serves on port 9000**, not 5173 (configured in vite.config.ts).
-- **Playwright on Ubuntu 26.04**: `npx playwright install chromium` fails
+- **Playwright on Ubuntu 26.04**: `playwright install chromium` fails
   with "does not support chromium on ubuntu26.04-x64". Fix:
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64` (setup.sh does this).
 - **Browser dies at launch / mid-load**: missing host libs

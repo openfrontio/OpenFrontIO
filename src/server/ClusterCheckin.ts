@@ -83,7 +83,7 @@ export function registeredSite(): string | undefined {
 }
 
 /**
- * What this server reports, or null under local development (`npm run dev`:
+ * What this server reports, or null under local development (`pnpm dev`:
  * no SUBDOMAIN, so no public host), where there is nothing to register.
  * Every deployed host has one and registers under its own site.
  */

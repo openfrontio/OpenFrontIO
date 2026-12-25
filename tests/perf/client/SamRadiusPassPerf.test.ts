@@ -9,7 +9,7 @@
  *   - 10-float GPU instance buffer packing ([x, y, radius, r, g, b, alpha, arcStart, arcEnd, spin])
  *
  * Usage:
- *   npx vitest run tests/perf/client/SamRadiusPassPerf.test.ts
+ *   pnpm vitest run tests/perf/client/SamRadiusPassPerf.test.ts
  */
 import "./Shims"; // Browser-global shims for client code
 

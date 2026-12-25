@@ -10,7 +10,7 @@
  * from the record's gitCommit.
  *
  * Usage:
- *   npm run replay:game -- <gameID | path/to/record.json>
+ *   pnpm replay:game <gameID | path/to/record.json>
  *                          [--api-base https://api.openfront.io]
  *                          [--teams 0,1,0,1]
  *
@@ -86,7 +86,7 @@ function parseArgs(argv: string[]): Options {
     }
   }
   if (opts.source === "") {
-    throw new Error("usage: replay:game -- <gameID | record.json> [options]");
+    throw new Error("usage: pnpm replay:game <gameID | record.json> [options]");
   }
   return opts;
 }

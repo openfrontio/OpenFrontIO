@@ -413,6 +413,11 @@ export default defineConfig(({ mode }) => {
         "**/.worktrees/**",
         "**/.claude/worktrees/**",
       ],
+      // Catalog versions live there instead of in package.json.
+      forceRerunTriggers: [
+        ...configDefaults.forceRerunTriggers,
+        "**/pnpm-workspace.yaml",
+      ],
       // Starting jsdom costs every file ~0.5s, more than many of them spend
       // running tests, so only the client tests get it. A test elsewhere that
       // needs a DOM opts in with a `// @vitest-environment jsdom` first line.

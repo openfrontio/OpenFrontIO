@@ -10,7 +10,7 @@
  * flat by-type summary of bigger files.
  *
  * Usage:
- *   npx tsx tests/perf/fullgame/HeapSnapshotRetainers.ts <file.heapsnapshot> [top]
+ *   pnpm tsx tests/perf/fullgame/HeapSnapshotRetainers.ts <file.heapsnapshot> [top]
  */
 import fs from "fs";
 

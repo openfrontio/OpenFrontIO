@@ -5,7 +5,7 @@
  * the stroke's end (end_terrain_edit), and the water graph rebuild that
  * waits for test play and export (rebuildWaterGraph).
  *
- * Run with: npx tsx tests/perf/TerrainEditFullPassPerf.ts [map folder]
+ * Run with: pnpm tsx tests/perf/TerrainEditFullPassPerf.ts [map folder]
  */
 import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
 import { TileRef } from "@openfront/engine-api/game/GameMap";

@@ -1,7 +1,7 @@
 // The map generator's command-line tool: every map in map-generator/assets
 // to resources/maps (the terrain itself is engine-lib/mapgen), then
 // Maps.gen.ts and en.json from their info.json. See map-generator/README.md.
-//   npm run gen-maps -- [--maps=a,b] [--workers=N] [-v] ...
+//   pnpm gen-maps [--maps=a,b] [--workers=N] [-v] ...
 import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -69,7 +69,7 @@ function parseFlags(argv: string[]): Flags {
   return f;
 }
 
-const HELP = `Usage: npm run gen-maps -- [flags]
+const HELP = `Usage: pnpm gen-maps [flags]
   --maps=a,b         only generate these maps (default: all)
   --workers=n        maps to process at once (default 4); lower uses less memory
   --timings          print how long each map took, slowest first
@@ -162,8 +162,8 @@ async function loadTerrainMaps(
 
 function runOxfmt(files: string[]): void {
   if (files.length === 0) return;
-  // Run oxfmt's bin script with this node, not through npx: on Windows npx
-  // is npx.cmd, which spawnSync can't start without a shell.
+  // Run oxfmt's bin script with this node, not through its .bin shim: on
+  // Windows that is a .cmd, which spawnSync can't start without a shell.
   const args = [
     join(repoRoot, "node_modules/oxfmt/bin/oxfmt"),
     "--write",
@@ -175,7 +175,7 @@ function runOxfmt(files: string[]): void {
   });
   if (r.error || r.status !== 0) {
     throw new Error(
-      `oxfmt --write failed (is \`npm ci\` up to date?): ${r.error?.message ?? `exit status ${r.status}`}`,
+      `oxfmt --write failed (is \`pnpm install\` up to date?): ${r.error?.message ?? `exit status ${r.status}`}`,
     );
   }
 }
@@ -225,7 +225,7 @@ async function main(): Promise<void> {
     runOxfmt([...manifestPaths, mapsTSPath, enJSONPath]);
   } catch (e) {
     log.warn(
-      `Failed to auto-format generated files with Oxfmt; run \`npm run format\` manually: ${(e as Error).message}`,
+      `Failed to auto-format generated files with Oxfmt; run \`pnpm format\` manually: ${(e as Error).message}`,
     );
   }
   process.stdout.write("Terrain maps generated successfully\n");

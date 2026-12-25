@@ -127,7 +127,7 @@ export interface RankedCheckinDeps {
  *
  * Sent only when GIT_COMMIT is actually commit-shaped. A malformed value is
  * a 400 from the API, and the two non-sha labels a build can carry — "DEV"
- * from `npm run start:server-dev`, "unknown" from the Dockerfile's default —
+ * from `pnpm start:server-dev`, "unknown" from the Dockerfile's default —
  * name no build, so there is nothing to match against. Lowercased because
  * the field is specified lowercase; real shas already are.
  *

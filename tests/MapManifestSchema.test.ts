@@ -52,7 +52,7 @@ describe("Map schemas", () => {
     }
   });
 
-  test("the committed JSON Schema is current (npm run gen-map-schema)", () => {
+  test("the committed JSON Schema is current (pnpm gen-map-schema)", () => {
     expect(JSON.parse(fs.readFileSync(MAP_INFO_SCHEMA_PATH, "utf8"))).toEqual(
       JSON.parse(mapInfoJsonSchema()),
     );

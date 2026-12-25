@@ -20,17 +20,15 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: false
-      - name: Setup node
-        uses: actions/setup-node@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: 24
-      - name: Setup npm
-        run: npm install --global --ignore-scripts npm@12.1.0
-      - run: npm ci
+          runtime: node@24
+          cache: true
+          require-lockfile: true
       # Root project plus each package's own tsconfig (engine, engine-api and
       # engine-lib get no DOM and no Node types).
-      - run: npm run typecheck
-      - run: npm run build-prod
+      - run: pnpm typecheck
+      - run: pnpm build-prod
       - uses: actions/upload-artifact@v7
         with:
           path: out/index.html
@@ -48,14 +46,12 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: false
-      - name: Setup node
-        uses: actions/setup-node@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: 24
-      - name: Setup npm
-        run: npm install --global --ignore-scripts npm@12.1.0
-      - run: npm ci
-      - run: npm test -- --shard=${{ matrix.shard }}/3
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+      - run: pnpm test --shard=${{ matrix.shard }}/3
 
   # The main ruleset requires a check named "🔬 Test"; this rolls the shards
   # up into it. always() so a failed shard fails it instead of skipping it
@@ -84,14 +80,19 @@ jobs:
             !*.mp3
             !*.webp
             !*.jpg
-      - uses: actions/setup-node@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: "24"
-          cache: "npm"
-      - name: Setup npm
-        run: npm install --global --ignore-scripts npm@12.1.0
-      - run: npm ci
-      - run: npm run lint:github
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+      - run: pnpm lint:github
+      # pnpm only blocks these for transitive dependencies.
+      - name: Check for non-registry dependencies
+        run: |
+          if grep -nE "specifier: .*(/|file:|link:)" pnpm-lock.yaml scripts/*/pnpm-lock.yaml | grep -vE "specifier: '?npm:"; then
+            echo "::error::Dependencies must come from the npm registry, not from Git, a URL or a local path."
+            exit 1
+          fi
 
   format:
     # Still named "🎨 Prettier" because the main ruleset requires a check by
@@ -110,14 +111,12 @@ jobs:
             !*.mp3
             !*.webp
             !*.jpg
-      - uses: actions/setup-node@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: "24"
-          cache: "npm"
-      - name: Setup npm
-        run: npm install --global --ignore-scripts npm@12.1.0
-      - run: npm ci
-      - run: npm run format:check
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+      - run: pnpm format:check
 
   gen-maps:
     name: 🗺️ Generated maps up to date
@@ -125,18 +124,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: "24"
-          cache: "npm"
-      - name: Setup npm
-        run: npm install --global --ignore-scripts npm@12.1.0
-      - run: npm ci
-      - run: npm run gen-maps
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+      - run: pnpm gen-maps
       - name: Check for diff
         run: |
           if [ -n "$(git status --porcelain)" ]; then
-            echo "::error::Generated maps are out of date — run 'npm run gen-maps' and commit the result."
+            echo "::error::Generated maps are out of date — run 'pnpm gen-maps' and commit the result."
             git status --short
             git --no-pager diff
             exit 1

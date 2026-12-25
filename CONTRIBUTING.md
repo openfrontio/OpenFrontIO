@@ -54,7 +54,7 @@ Using AI tools is fine — but you **MUST** understand the code you are submitti
 ### Prerequisites
 
 - **Node.js**: Version 24.15.0 or newer in the Node 24 release line.
-- **npm**: Version 12.1.0 or newer in the npm 12 release line. If Node.js bundled an older version, run `npm install --global --ignore-scripts npm@12.1.0` before installing project dependencies.
+- **pnpm**: Version 12. If you don't have it, run `npx get-pnpm`; it switches to the exact version pinned in `package.json` on its own.
 - **Git**: For version control.
 - **Editor**: The project type-checks with TypeScript 7, which has no JavaScript API for editor extensions to drive. In VS Code, install the [TypeScript 7 native preview extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview) to get language support for the workspace.
 
@@ -68,10 +68,10 @@ Using AI tools is fine — but you **MUST** understand the code you are submitti
    ```
 3. **Install dependencies**:
 
-   > **Important**: Use `npm run inst` instead of `npm install`. This runs `npm ci --ignore-scripts` to ensure a consistent and secure environment.
+   > **Important**: Use pnpm, not npm. If your checkout still has a `node_modules` from npm, delete it first.
 
    ```bash
-   npm run inst
+   pnpm install
    ```
 
    Dependency releases must be at least seven days old. Git, remote URL, local tarball, and directory dependencies are rejected; any security exception requires explicit maintainer review.
@@ -80,16 +80,16 @@ Using AI tools is fine — but you **MUST** understand the code you are submitti
 
 - **Full Development Mode** (Client + Server):
   ```bash
-  npm run dev
+  pnpm dev
   ```
   This starts the dev server and the game server, and opens your browser.
 - **Client Only**:
   ```bash
-  npm run start:client
+  pnpm start:client
   ```
 - **Server Only**:
   ```bash
-  npm run start:server-dev
+  pnpm start:server-dev
   ```
 
 ## Development Workflow
@@ -108,16 +108,16 @@ git checkout -b fix/issue-number-bug-name
 
 We enforce code quality using Oxlint and Oxfmt. All code must follow existing style patterns, and new features should not break existing functionality.
 
-- **Format Code**: `npm run format`
-- **Lint Code**: `npm run lint`
-- **Lint & Fix**: `npm run lint:fix`
+- **Format Code**: `pnpm format`
+- **Lint Code**: `pnpm lint`
+- **Lint & Fix**: `pnpm lint:fix`
 
 ### Testing
 
 All new features and bug fixes should include relevant tests. We use **Vitest**.
 
-- **Run Tests**: `npm test`
-- **Run Coverage**: `npm run test:coverage`
+- **Run Tests**: `pnpm test`
+- **Run Coverage**: `pnpm test:coverage`
 
 **Note**: All code changes in `packages/engine`, `packages/engine-api` and `packages/engine-lib` **MUST** be tested to ensure game logic stability.
 
@@ -156,7 +156,7 @@ Before submitting, ensure you have:
 - [ ] Added screenshots for any UI changes.
 - [ ] Processed text through `translateText()` and added strings to `en.json`.
 - [ ] Added/Updated tests in the `tests/` directory.
-- [ ] Verified that `npm test` passes.
+- [ ] Verified that `pnpm test` passes.
 - [ ] Provided your Discord username in the PR description for communication.
 - [ ] Commented `/ready` once the PR is ready for review.
 

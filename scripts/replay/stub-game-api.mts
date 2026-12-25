@@ -1,7 +1,7 @@
 /**
  * A stand-in for the game API, for trying the replay viewer locally.
  *
- *   npx tsx scripts/replay/stub-game-api.mts <dir> [port] [host]
+ *   pnpm tsx scripts/replay/stub-game-api.mts <dir> [port] [host]
  *
  * Serves `<dir>/<gameID>.json` at `GET /game/<gameID>`, the endpoint the
  * viewer fetches a record from (ReplayRecord.ts). On 8787 it stands in for

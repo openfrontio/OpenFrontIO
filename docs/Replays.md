@@ -108,20 +108,20 @@ You need a game record. Either:
 
 ```bash
 # Generate a demo record:
-npm run replay:demo
+pnpm replay:demo
 
 # Or restore a saved production record:
 # Place the saved record at records/<gameID>.json
 
 # Run client, server, and replay stub API concurrently:
-npm run dev:all
+pnpm dev:all
 ```
 
 Then open `http://localhost:9000/#replay-viewer=<gameID>` (or `#replay-viewer=demoGame1` for the sample record).
 You can also test directly with live records from production using:
 
 ```bash
-npm run dev:prod
+pnpm dev:prod
 ```
 
 Then open `http://localhost:9000/#replay-viewer=<gameID>`.

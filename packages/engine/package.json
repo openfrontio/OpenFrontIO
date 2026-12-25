@@ -7,9 +7,9 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
-    "@openfront/engine-api": "0.0.0",
-    "@openfront/engine-lib": "0.0.0",
-    "@openfront/zbin": "0.0.0",
-    "zod": "^4.6.7"
+    "@openfront/engine-api": "workspace:*",
+    "@openfront/engine-lib": "workspace:*",
+    "@openfront/zbin": "workspace:*",
+    "zod": "catalog:"
   }
 }
