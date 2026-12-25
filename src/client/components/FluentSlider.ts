@@ -43,18 +43,19 @@ export class FluentSlider extends LitElement {
   }
 
   private handleNumberInput(e: Event) {
-    const target = e.target as HTMLInputElement;
-    let val = target.valueAsNumber;
-    if (isNaN(val)) {
-      val = this.min;
-    }
-    if (val < this.min) val = this.min;
-    if (val > this.max) val = this.max;
-    this.value = val;
+    const val = (e.target as HTMLInputElement).valueAsNumber;
+    // Out of range may only mean unfinished (the 5 of a 50 when the minimum is
+    // 10), so it is clamped on completion instead of replaced mid-typing.
+    if (val >= this.min && val <= this.max) this.value = val;
     // Don't dispatch value change on every input - only on blur/enter
   }
 
   private handleNumberComplete() {
+    const typed = this.numberInput?.valueAsNumber ?? this.value;
+    this.value = Math.max(
+      this.min,
+      Math.min(this.max, isNaN(typed) ? this.min : typed),
+    );
     // Dispatch the value change when editing is complete
     this.dispatchValueChange();
   }
