@@ -336,6 +336,7 @@ export class ScenarioBrowserModal extends BaseModal {
     // open any more, so Escape mustn't be spent closing it.
     if (this.editorDrawer && this.editorPitch() === null) {
       this.editorDrawer = false;
+      this.clearSteamLaunch();
     }
   }
 
