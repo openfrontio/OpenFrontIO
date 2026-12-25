@@ -1134,6 +1134,8 @@ export class EventsDisplay extends LitElement implements Controller {
     const other = this.game.playerBySmallID(event.playerID) as PlayerView;
     const myPlayer = this.game.myPlayer() as PlayerView;
     if (!myPlayer || !myPlayer.isFriendly(other)) return;
+    // I am on my own team, but my own request is not for me.
+    if (event.playerID === myPlayer.smallID()) return;
 
     const target = this.game.playerBySmallID(event.targetID) as PlayerView;
 
