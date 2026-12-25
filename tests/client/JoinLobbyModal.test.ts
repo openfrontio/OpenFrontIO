@@ -50,6 +50,7 @@ vi.mock("../../src/client/Experiments", async (importOriginal) => ({
 
 import {
   Difficulty,
+  GameMapSize,
   GameMapType,
   GameMode,
   GameType,
@@ -1004,6 +1005,25 @@ describe("JoinLobbyModal opened from a lobby card", () => {
     expect(renderBody(m).textContent).toContain(
       translateText("game_settings.nations"),
     );
+  });
+
+  it("counts the quarter of the nations a public compact map plays with", () => {
+    const m = openedModal();
+    const info = cardInfo(1);
+    m.updateFromLobby({
+      ...info,
+      gameConfig: {
+        ...info.gameConfig,
+        gameMapSize: GameMapSize.Compact,
+        nations: "default",
+      },
+      clients: [{ clientID: "c1", username: "Alice" }],
+    });
+    m.isConnecting = false;
+    m.nationCount = 40;
+
+    const view: any = renderBody(m).querySelector("lobby-player-view");
+    expect(view.nationCount).toBe(10);
   });
 
   it("does not carry a card's count into the next lobby", () => {
