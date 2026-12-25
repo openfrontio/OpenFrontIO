@@ -116,6 +116,7 @@ interface PendingConfirmation {
   ghostGeneration: number;
   endsPlacement: boolean;
   allowBetrayal?: boolean;
+  upgradeMultiplier: number;
 }
 
 const EMPTY_ID_SET: ReadonlySet<number> = new Set();
@@ -1274,6 +1275,7 @@ export class BuildPreviewController implements Controller {
     this.syncGhostState();
     if (!this.ghostUnit) return;
     const ghostType = this.ghostUnit.buildableUnit.type;
+    const upgradeMultiplier = this.uiState.upgradeMultiplier || 1;
     this.mousePos.x = e.x;
     this.mousePos.y = e.y;
     let tile: TileRef;
@@ -1312,6 +1314,7 @@ export class BuildPreviewController implements Controller {
           unit,
           endsPlacement,
           allowBetrayal,
+          upgradeMultiplier,
         );
       } else if (endsPlacement) {
         this.removeGhostStructure();
@@ -1324,6 +1327,7 @@ export class BuildPreviewController implements Controller {
       preventStacking,
       ghostGeneration: this.ghostGeneration,
       endsPlacement,
+      upgradeMultiplier,
       ...(allowBetrayal !== undefined ? { allowBetrayal } : {}),
     });
     this.processPendingConfirmations();
@@ -1402,6 +1406,7 @@ export class BuildPreviewController implements Controller {
             unit,
             confirmation.endsPlacement,
             confirmation.allowBetrayal,
+            confirmation.upgradeMultiplier,
           );
         }
       })
@@ -1434,7 +1439,8 @@ export class BuildPreviewController implements Controller {
         pending.preventStacking !== confirmation.preventStacking ||
         pending.ghostGeneration !== confirmation.ghostGeneration ||
         pending.endsPlacement !== confirmation.endsPlacement ||
-        pending.allowBetrayal !== confirmation.allowBetrayal
+        pending.allowBetrayal !== confirmation.allowBetrayal ||
+        pending.upgradeMultiplier !== confirmation.upgradeMultiplier
       ) {
         break;
       }
@@ -1507,6 +1513,7 @@ export class BuildPreviewController implements Controller {
     validatedUnit?: BuildableUnit,
     endsPlacement = false,
     allowBetrayal?: boolean,
+    upgradeMultiplier = this.uiState.upgradeMultiplier || 1,
   ) {
     const unit = this.effectiveBuildableUnit(preventStacking, validatedUnit);
     if (!unit || (unit.canBuild === false && unit.canUpgrade === false)) return;
@@ -1515,10 +1522,14 @@ export class BuildPreviewController implements Controller {
         new SendUpgradeStructureIntentEvent(
           unit.canUpgrade,
           unit.type,
-          this.uiState.upgradeMultiplier || 1,
+          upgradeMultiplier,
         ),
       );
-      this.removeGhostStructure();
+      // Keep the ghost (and its multiplier) after a bulk upgrade so the
+      // player can keep upgrading without cycling the hotkey again.
+      if (endsPlacement || upgradeMultiplier === 1) {
+        this.removeGhostStructure();
+      }
     } else if (unit.canBuild !== false) {
       const unitType = unit.type;
       const resolvedAllowBetrayal =
@@ -1551,7 +1562,7 @@ export class BuildPreviewController implements Controller {
           unitType,
           targetTile,
           rocketDirectionUp,
-          isNuke ? this.uiState.upgradeMultiplier || 1 : undefined,
+          isNuke ? upgradeMultiplier : undefined,
           resolvedAllowBetrayal,
         ),
       );
