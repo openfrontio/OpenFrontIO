@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AnalyticsEvent } from "../../src/client/Analytics";
+import type { AnalyticsEvent } from "../../../src/client/tracking/Analytics";
 
 const auth = vi.hoisted(() => ({ publicId: null as string | null }));
 const portal = vi.hoisted(() => ({ on: false }));
 
-vi.mock("../../src/client/Auth", () => ({
+vi.mock("../../../src/client/Auth", () => ({
   currentPublicId: () => auth.publicId,
 }));
-vi.mock("../../src/client/GamePortal", () => ({
+vi.mock("../../../src/client/GamePortal", () => ({
   gamePortal: { isOnGamePortal: () => portal.on },
 }));
 
@@ -27,7 +27,7 @@ import {
   trackLoginFail,
   trackLoginPrompt,
   trackLoginStart,
-} from "../../src/client/LoginTracking";
+} from "../../../src/client/tracking/LoginTracking";
 
 function fakeEvents() {
   const track = vi.fn<(e: AnalyticsEvent) => void>();

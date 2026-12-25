@@ -16,7 +16,7 @@ import { serverNow } from "./ServerClock";
 import { availableAt } from "./StoreAvailability";
 import { seasonalOf } from "./StoreSeasonal";
 import { storePurchasables } from "./StoreSellable";
-import { storeItemKey } from "./StoreTracking";
+import { storeItemKey } from "./tracking/StoreTracking";
 import { lastUserMeResponse } from "./UserMeBroadcast";
 
 // The red "NEW" over the Store nav link. Unlike Scenarios' (once ever), it

@@ -162,6 +162,11 @@ const KICK_REASON_ADMIN = "kick_reason.admin";
 const KICK_REASON_HOST_LEFT = "kick_reason.host_left";
 const KICK_REASON_MATCH_CANCELLED = "kick_reason.match_cancelled";
 
+// How long an unstarted private lobby waits for a host whose connection
+// dropped. A phone suspends the app as soon as its player switches away (to
+// paste the invite link, say), and the connection goes with it.
+export const HOST_RECONNECT_GRACE_MS = 60 * 1000;
+
 export interface GameServerOptions {
   id: string;
   log: Logger;
@@ -349,6 +354,9 @@ export class GameServer {
   public readonly createdAt: number;
   public gameConfig: GameConfig;
   private creatorPersistentID?: string;
+  // When the host's connection dropped, while the lobby waits for them to
+  // come back (see handleClientDisconnect). Cleared when they rejoin.
+  private hostDroppedAt?: number;
   private startsAt?: number;
   private publicGameType?: PublicGameType;
   // Scheduled public lobbies only: when a player paid to boost the lobby to
@@ -407,7 +415,7 @@ export class GameServer {
         zbinCtx: () => this.zbinCtx,
         serverTick: () => this.turns.length,
         onMessage: (client, msg) => this.handleClientMessage(client, msg),
-        onClose: (client) => this.handleClientDisconnect(client),
+        onClose: (client, code) => this.handleClientDisconnect(client, code),
         kick: (clientID, reasonKey) => this.kickClient(clientID, reasonKey),
       },
       undefined,
@@ -989,6 +997,9 @@ export class GameServer {
       now,
     });
     this.clients.add(client);
+    if (client.persistentID === this.creatorPersistentID) {
+      this.hostDroppedAt = undefined;
+    }
     client.lastPing = now;
     const overflowChanged = !this.hasStarted()
       ? this.reconcileClanOverflow({
@@ -1187,7 +1198,7 @@ export class GameServer {
     }
   }
 
-  private handleClientDisconnect(client: Client) {
+  private handleClientDisconnect(client: Client, code?: number) {
     this.clients.markLeft(client);
     this.checkWinnerAfterElectorateShrink();
     this.startBoostGrace(client);
@@ -1201,28 +1212,65 @@ export class GameServer {
     this.seatOrderGrace.recordDisconnect(client, Date.now());
     // Remove persistentId if the game has not started to prevent going over max players
     this.clients.forgetReconnect(client);
-    // Close lobby when host leaves before game starts: without a host it can
-    // never start. phase() reports Finished once ended, so GameManager's next
-    // tick prunes it. A listed lobby carries on without its host: it starts
-    // on its listing deadline (or the queue's countdown), and the players who
-    // joined it from the lobby browser keep their game.
+    // Without a host the lobby can never start. A host who chose to leave
+    // (or was kicked) closes it now. Any other close may be a phone that
+    // suspended the app while its player switched away, so the lobby waits
+    // HOST_RECONNECT_GRACE_MS for them to rejoin (closeIfHostGone). A listed
+    // lobby carries on without its host: it starts on its listing deadline
+    // (or the queue's countdown), and the players who joined it from the
+    // lobby browser keep their game.
     if (
       !this.isPublic() &&
       !this.isListed() &&
       client.persistentID === this.creatorPersistentID
     ) {
-      this.log.info("Host left, closing lobby", {
+      if (
+        code === CloseCode.Left ||
+        this.clients.isKicked(client.persistentID)
+      ) {
+        this.closeForHostLeft();
+        return;
+      }
+      this.log.info("Host disconnected, holding lobby for them", {
         gameID: this.id,
       });
-      this.ended = true;
-      for (const c of [...this.clients.active()]) {
-        this.kickClient(c.clientID, KICK_REASON_HOST_LEFT);
-      }
-      return;
+      this.hostDroppedAt = Date.now();
+      // Stop a countdown the host armed: the game must not start without
+      // them, and their seat went with forgetReconnect above.
+      this.startsAt = undefined;
     }
     if (!this.ended) {
       this.reconcileClanOverflow();
       this.markFullIfAutoStarting();
+    }
+  }
+
+  // Closes the lobby once a dropped host has been gone for
+  // HOST_RECONNECT_GRACE_MS. GameManager calls this once per tick. A lobby
+  // listed in the meantime carries on without its host, as in
+  // handleClientDisconnect.
+  public closeIfHostGone(): void {
+    if (
+      this.hostDroppedAt === undefined ||
+      this.isListed() ||
+      this.ended ||
+      this.hasStarted() ||
+      Date.now() - this.hostDroppedAt < HOST_RECONNECT_GRACE_MS
+    ) {
+      return;
+    }
+    this.closeForHostLeft();
+  }
+
+  // phase() reports Finished once ended, so GameManager's next tick prunes
+  // the lobby.
+  private closeForHostLeft(): void {
+    this.log.info("Host left, closing lobby", {
+      gameID: this.id,
+    });
+    this.ended = true;
+    for (const c of [...this.clients.active()]) {
+      this.kickClient(c.clientID, KICK_REASON_HOST_LEFT);
     }
   }
 
@@ -2212,9 +2260,10 @@ export class GameServer {
   }
 
   // Drops the clients that have not pinged for 60s. GameManager calls this
-  // once per tick, just before phase(); it is the one lifecycle step with a
-  // side effect, and keeping it out of phase() lets the lobby browser read
-  // the phase as often as it likes without closing anyone's socket.
+  // once per tick, just before phase(); it and closeIfHostGone are the
+  // lifecycle steps with side effects, and keeping them out of phase() lets the
+  // lobby browser read the phase as often as it likes without closing anyone's
+  // socket.
   public pruneStaleClients(): void {
     if (this.ended) {
       return;
@@ -2669,6 +2718,17 @@ export class GameServer {
     // duplicate session admitted alongside this record must still go.
     const alreadyKicked = this.isKicked(clientID);
     const dropped = this.clients.kick(client);
+    // A host kicked while their lobby waits for them can't come back, so
+    // close it now rather than when the grace runs out.
+    if (
+      this.hostDroppedAt !== undefined &&
+      client.persistentID === this.creatorPersistentID &&
+      !this.isListed() &&
+      !this.ended &&
+      !this.hasStarted()
+    ) {
+      this.closeForHostLeft();
+    }
     if (dropped.length === 0) {
       this.log.warn(
         alreadyKicked

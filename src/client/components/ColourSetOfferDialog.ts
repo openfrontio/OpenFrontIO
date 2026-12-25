@@ -22,7 +22,7 @@ import {
   serverNow,
 } from "../ServerClock";
 import { shownPrice } from "../ShownPrice";
-import { storePlatform } from "../StoreTracking";
+import { storePlatform } from "../tracking/StoreTracking";
 import { translateText } from "../Utils";
 import "./CapIcon";
 import { renderPatternPreview } from "./PatternPreview";

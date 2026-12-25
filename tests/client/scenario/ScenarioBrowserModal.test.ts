@@ -60,7 +60,7 @@ vi.mock("../../../src/client/ApiBase", () => ({
 
 // The offer counts its clicks: not a call or a timer of the purchase check's.
 const track = vi.hoisted(() => vi.fn());
-vi.mock("../../../src/client/Analytics", () => ({
+vi.mock("../../../src/client/tracking/Analytics", () => ({
   analytics: () => ({ track }),
   analyticsPlatform: () => "web",
 }));

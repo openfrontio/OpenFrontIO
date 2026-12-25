@@ -1,8 +1,8 @@
 import { GameMode, GameType } from "@openfront/engine-api/game/GameTypes";
 import type { GameConfig } from "@openfront/engine-api/Schemas";
 import { CloseReason } from "@openfront/shared/CloseCodes";
+import { type Cleanup, on } from "../Lifecycle";
 import { analytics, type EventTracker } from "./Analytics";
-import { type Cleanup, on } from "./Lifecycle";
 
 // Lobby and game analytics (OPE-1078): one lobby_join when the server lets
 // the player into a lobby, one lobby_exit when they leave it, and one

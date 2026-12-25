@@ -1,7 +1,7 @@
-import type { AdblockState } from "./AdGatekeeper";
+import type { AdblockState } from "../AdGatekeeper";
+import { gamePortal, type GamePortalName } from "../GamePortal";
+import { all, type Cleanup, on } from "../Lifecycle";
 import { analytics, type EventTracker } from "./Analytics";
-import { gamePortal, type GamePortalName } from "./GamePortal";
-import { all, type Cleanup, on } from "./Lifecycle";
 
 // Session events (OPE-927): one session_start per page load, once the first
 // /users/@me answer says who the player is, and a session_end each time the

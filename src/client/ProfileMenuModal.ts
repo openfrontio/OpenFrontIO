@@ -5,7 +5,7 @@ import { getUserMe } from "./Api";
 import { BaseModal } from "./components/BaseModal";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { signedOutNotice } from "./components/ui/SignedOutNotice";
-import { openSignIn } from "./LoginTracking";
+import { openSignIn } from "./tracking/LoginTracking";
 import { translateText } from "./Utils";
 
 /**
