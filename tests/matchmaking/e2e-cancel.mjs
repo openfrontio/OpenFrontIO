@@ -23,9 +23,7 @@ const PLAYER_COUNT = 4;
 const NO_SHOW = 3; // index of the player that never reaches the game
 
 if (!(await isUp("http://localhost:9000"))) {
-  console.error(
-    "Dev app is not running on :9000 — start it with `npm run dev`.",
-  );
+  console.error("Dev app is not running on :9000 — start it with `pnpm dev`.");
   process.exit(1);
 }
 if (!(await isUp("http://localhost:8787"))) {

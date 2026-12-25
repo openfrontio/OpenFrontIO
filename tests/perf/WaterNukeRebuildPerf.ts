@@ -6,7 +6,7 @@
  * call NukeExecution makes on impact — so the test exercises the exact
  * WaterManager code path without silo/gold/travel bookkeeping.
  *
- * Run with: npx tsx tests/perf/WaterNukeRebuildPerf.ts
+ * Run with: pnpm tsx tests/perf/WaterNukeRebuildPerf.ts
  */
 import { Game } from "@openfront/engine/game/Game";
 import { DebugSpan } from "@openfront/engine/utilities/DebugSpan";

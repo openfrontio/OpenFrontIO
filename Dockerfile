@@ -1,21 +1,24 @@
 # Use an official Node runtime as the base image
 FROM node:24-slim AS base
 WORKDIR /usr/src/app
-RUN npm install --global --ignore-scripts npm@12.1.0
 
-# Build stage - install ALL dependencies and build
-FROM base AS build
-ENV HUSKY=0
-# Copy package files first for better caching. The workspace manifests come
-# along so npm ci can link node_modules/@openfront/* to packages/*.
-COPY package*.json .npmrc ./
+# pnpm and the package files, copied first for better caching. The workspace
+# manifests come along so pnpm can link node_modules/@openfront/* to packages/*.
+# Keep the version in step with packageManager in package.json.
+FROM base AS deps
+COPY --from=ghcr.io/pnpm/pnpm:12.30.1 /opt/pnpm /opt/pnpm
+RUN ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/engine/package.json ./packages/engine/
 COPY packages/engine-api/package.json ./packages/engine-api/
 COPY packages/engine-lib/package.json ./packages/engine-lib/
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/zbin/package.json ./packages/zbin/
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts
+
+# Build stage - install ALL dependencies and build
+FROM deps AS build
+RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm \
+    pnpm install --frozen-lockfile --store-dir /var/cache/pnpm
 
 # Copy only what's needed for build
 COPY tsconfig.json tsconfig.base.json ./
@@ -35,20 +38,12 @@ COPY scripts ./scripts
 
 ARG GIT_COMMIT=unknown
 ENV GIT_COMMIT="$GIT_COMMIT"
-RUN npm run build-prod
+RUN pnpm build-prod
 
 # Production dependencies stage - separate from build
-FROM base AS prod-deps
-ENV HUSKY=0
-ENV NPM_CONFIG_IGNORE_SCRIPTS=1
-COPY package*.json .npmrc ./
-COPY packages/engine/package.json ./packages/engine/
-COPY packages/engine-api/package.json ./packages/engine-api/
-COPY packages/engine-lib/package.json ./packages/engine-lib/
-COPY packages/shared/package.json ./packages/shared/
-COPY packages/zbin/package.json ./packages/zbin/
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --omit=dev --ignore-scripts
+FROM deps AS prod-deps
+RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm \
+    pnpm install --prod --frozen-lockfile --store-dir /var/cache/pnpm
 
 # Final production image
 FROM base
@@ -79,7 +74,9 @@ RUN chmod +x /usr/local/bin/generate-nginx-upstream.sh
 
 # Copy production node_modules from prod-deps stage (cached separately from build)
 COPY --from=prod-deps /usr/src/app/node_modules ./node_modules
-COPY package*.json ./
+# Each package has its own node_modules, linking into the root one.
+COPY --from=prod-deps /usr/src/app/packages ./packages
+COPY package.json ./
 
 # Copy built artifacts from build stage
 COPY --from=build /usr/src/app/static ./static

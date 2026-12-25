@@ -291,7 +291,7 @@ export async function startMaster() {
   // Register with the API and keep checking in (docs/MultiServer.md,
   // "Server list v2"): the API's list is what clients read to find a
   // server, so a server that isn't checking in isn't offered to anyone.
-  // Local development (`npm run dev`, no SUBDOMAIN) has no public host and
+  // Local development (`pnpm dev`, no SUBDOMAIN) has no public host and
   // registers nowhere; every deployed host registers under its own site.
   if (registers) {
     log.info(

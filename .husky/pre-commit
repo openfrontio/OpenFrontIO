@@ -2,8 +2,8 @@
 # Deprecated with husky v9
 #. "$(dirname -- "$0")/_/husky.sh"
 
-# Add PATH setup to ensure npx is found
+# Add PATH setup to ensure node is found
 export PATH="/usr/local/bin:$HOME/.npm-global/bin:$HOME/.nvm/versions/node/$(node -v)/bin:$PATH"
 
 # Then run lint-staged if tests pass
-npx lint-staged --concurrent false
+node_modules/.bin/lint-staged --concurrent false

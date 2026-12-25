@@ -10,7 +10,7 @@
  * from the record's gitCommit.
  *
  * Usage:
- *   npm run replay:game -- <gameID | path/to/record.json>
+ *   pnpm replay:game <gameID | path/to/record.json>
  *                          [--api-base https://api.openfront.io]
  *                          [--teams 0,1,0,1]
  *

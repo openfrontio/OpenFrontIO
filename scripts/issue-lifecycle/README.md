@@ -19,17 +19,17 @@ See the parent spec for the full contribution model rationale.
 
 ```bash
 cd scripts/issue-lifecycle
-npm ci --ignore-scripts
+pnpm install --frozen-lockfile
 export GITHUB_TOKEN=ghp_... # PAT with repo scope
 
 # Full cron sweep against the real repo, dry-run (default for CLI):
-npx tsx index.ts --mode cron
+pnpm exec tsx index.ts --mode cron
 
 # Single-issue event-mode dry-run (simulates the assigned event):
-EVENT_NAME=assigned npx tsx index.ts --mode event --issue 1234
+EVENT_NAME=assigned pnpm exec tsx index.ts --mode event --issue 1234
 
 # Force live mode locally (BE CAREFUL — this will mutate the repo):
-npx tsx index.ts --mode cron --no-dry-run
+pnpm exec tsx index.ts --mode cron --no-dry-run
 ```
 
 CLI invocations are dry-run by default. Pass `--no-dry-run` to apply.

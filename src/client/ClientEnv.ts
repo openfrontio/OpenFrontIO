@@ -102,7 +102,7 @@ export class ClientEnv {
    * Deliberately the same set numWorkers() answers from, plus serverHost
    * (which pins the host outright and never reaches the fallback), so every
    * page where numWorkers() answers keeps the exact origin bases it has
-   * always had — `npm run dev`, a standalone deployment and the desktop
+   * always had — `pnpm dev`, a standalone deployment and the desktop
    * shell all behave as before.
    *
    * False only for the static per-version page with no list applied. There

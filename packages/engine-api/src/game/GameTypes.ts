@@ -108,7 +108,7 @@ export const ColoredTeams: Record<string, Team> = {
 
 // GameMapType and the maps list are generated from
 // map-generator/assets/maps/<map>/info.json by the map-generator
-// (`npm run gen-maps`).
+// (`pnpm gen-maps`).
 export {
   GameMapType,
   mapCategoryOrder,

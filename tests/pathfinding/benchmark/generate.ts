@@ -4,13 +4,13 @@
  * Generate synthetic benchmark scenarios for pathfinding tests
  *
  * Usage:
- *   npx tsx tests/pathfinding/benchmark/generate.ts <map-name> [--force]
- *   npx tsx tests/pathfinding/benchmark/generate.ts --all [--force]
+ *   pnpm tsx tests/pathfinding/benchmark/generate.ts <map-name> [--force]
+ *   pnpm tsx tests/pathfinding/benchmark/generate.ts --all [--force]
  *
  * Examples:
- *   npx tsx tests/pathfinding/benchmark/generate.ts iceland
- *   npx tsx tests/pathfinding/benchmark/generate.ts giantworldmap --force
- *   npx tsx tests/pathfinding/benchmark/generate.ts --all
+ *   pnpm tsx tests/pathfinding/benchmark/generate.ts iceland
+ *   pnpm tsx tests/pathfinding/benchmark/generate.ts giantworldmap --force
+ *   pnpm tsx tests/pathfinding/benchmark/generate.ts --all
  */
 
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "fs";
@@ -156,8 +156,8 @@ async function generateScenarioForMap(
 function printUsage() {
   console.log(`
 Usage:
-  npx tsx tests/pathfinding/benchmark/generate.ts <map-name> [--force]
-  npx tsx tests/pathfinding/benchmark/generate.ts --all [--force]
+  pnpm tsx tests/pathfinding/benchmark/generate.ts <map-name> [--force]
+  pnpm tsx tests/pathfinding/benchmark/generate.ts --all [--force]
 
 Arguments:
   <map-name>    Name of the map to generate scenario for (e.g., iceland, giantworldmap)
@@ -165,9 +165,9 @@ Arguments:
   --force       Overwrite existing scenario files
 
 Examples:
-  npx tsx tests/pathfinding/benchmark/generate.ts iceland
-  npx tsx tests/pathfinding/benchmark/generate.ts giantworldmap --force
-  npx tsx tests/pathfinding/benchmark/generate.ts --all
+  pnpm tsx tests/pathfinding/benchmark/generate.ts iceland
+  pnpm tsx tests/pathfinding/benchmark/generate.ts giantworldmap --force
+  pnpm tsx tests/pathfinding/benchmark/generate.ts --all
 
 Available maps:
   Run 'ls resources/maps' to see all available maps
@@ -246,7 +246,7 @@ async function main() {
       console.log(``);
       console.log(`Scenario generated successfully!`);
       console.log(
-        `You can now run: npx tsx tests/pathfinding/benchmark/run.ts --synthetic ${mapName}`,
+        `You can now run: pnpm tsx tests/pathfinding/benchmark/run.ts --synthetic ${mapName}`,
       );
     } else {
       process.exit(1);

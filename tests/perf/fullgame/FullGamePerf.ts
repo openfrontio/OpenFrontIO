@@ -20,7 +20,7 @@
  * simulation behavior.
  *
  * Usage:
- *   npm run perf:game -- [--map world] [--ticks 1800] [--bots 400]
+ *   pnpm perf:game [--map world] [--ticks 1800] [--bots 400]
  *                        [--seed perf-default] [--top 30] [--window 1000]
  *                        [--no-cpu-profile] [--no-exec-profile]
  *                        [--no-gc-profile] [--no-alloc-profile]

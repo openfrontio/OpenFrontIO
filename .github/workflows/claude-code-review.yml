@@ -22,6 +22,7 @@ on:
       # Root-level configs: vite.config.ts
       - "*.ts"
       - "package.json"
+      - "pnpm-workspace.yaml"
 
 jobs:
   review:
