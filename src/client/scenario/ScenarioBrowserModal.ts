@@ -334,9 +334,12 @@ export class ScenarioBrowserModal extends BaseModal {
     super.willUpdate(changed);
     // The drawer went with its pitch (Deluxe bought, a sign-out): it isn't
     // open any more, so Escape mustn't be spent closing it.
-    if (this.editorDrawer && this.editorPitch() === null) {
-      this.editorDrawer = false;
+    const pitch = this.editorPitch();
+    if (pitch !== "steam") {
       this.clearSteamLaunch();
+    }
+    if (this.editorDrawer && pitch === null) {
+      this.editorDrawer = false;
     }
   }
 
