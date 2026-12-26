@@ -718,6 +718,7 @@ export class OnboardingOverlay extends LitElement implements Controller {
                 <div
                   class="absolute -translate-x-1/2 animate-bounce text-yellow-300 drop-shadow-lg"
                   style="left: ${spot.x}px; top: ${spot.y - spot.r - 56}px"
+                  ?data-hud-arrow=${!spot.marker}
                 >
                   <svg width="40" height="48" viewBox="0 0 40 48">
                     <path

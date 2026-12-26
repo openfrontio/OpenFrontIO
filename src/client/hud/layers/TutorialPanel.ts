@@ -13,7 +13,12 @@ import { Platform } from "../../Platform";
 import { GoToPlayerEvent } from "../../TransformHandler";
 import { UIState } from "../../UIState";
 import { UserSettings } from "../../UserSettings";
-import { resolveKeybindLabel, textDirection, translateText } from "../../Utils";
+import {
+  resolveKeybindLabel,
+  textDirection,
+  translateText,
+  TUTORIAL_VIDEO_WATCH_URL,
+} from "../../Utils";
 import { GameView } from "../../view";
 import { PlayerView } from "../../view/PlayerView";
 import { HUD_ICON_BUTTON } from "../HudModal";
@@ -438,6 +443,11 @@ export class TutorialPanel extends LitElement implements Controller {
     }
   }
 
+  /** Whether the panel is up (InGamePromo keeps its corner ad away meanwhile). */
+  public isActive(): boolean {
+    return this.active;
+  }
+
   private dismissForever() {
     this.userSettings.setTutorialDismissed(true);
     this.setActive(false);
@@ -452,17 +462,38 @@ export class TutorialPanel extends LitElement implements Controller {
     // it). From sm the wrapper is `contents`: the close rejoins the header
     // after the counter (sm:order-first) and the actions become the footer row
     // (sm:order-last). The step stays before the actions in the DOM, so they
-    // are read after the text they act on.
+    // are read after the text they act on. From sm the header is a slim
+    // 24px line; on phones it keeps 32px touch targets, as the actions share
+    // it anyway.
     return html`
       <div
         dir=${textDirection()}
-        class="hud-panel pointer-events-auto flex w-full flex-wrap items-center gap-2 p-2 text-sm text-white sm:mb-1 sm:rounded-xl"
+        class="hud-panel pointer-events-auto flex w-full flex-wrap items-center gap-2 p-2 text-sm text-white sm:mb-1 sm:max-lg:landscape:mb-0 sm:rounded-xl sm:max-lg:landscape:rounded-none sm:max-lg:landscape:rounded-tr-xl sm:max-lg:landscape:pl-[calc(0.5rem+env(safe-area-inset-left))] sm:max-lg:landscape:pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
         @contextmenu=${(e: MouseEvent) => e.preventDefault()}
       >
         <span
-          class="hud-caps order-first flex min-h-8 items-center ps-2 text-[11px] font-bold uppercase tracking-[0.12em] text-cyber-yellow"
+          class="hud-caps order-first flex min-h-8 sm:min-h-6 items-center ps-2 text-[13px] font-bold uppercase tracking-[0.12em] text-cyber-yellow"
           >${translateText("tutorial.title")}</span
         >
+        <a
+          class="${HUD_ICON_BUTTON} order-first sm:size-6"
+          href=${TUTORIAL_VIDEO_WATCH_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          title=${translateText("tutorial.watch_video")}
+          aria-label=${translateText("tutorial.watch_video")}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            class="size-5 -translate-y-px text-red-500"
+            aria-hidden="true"
+          >
+            <path
+              d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"
+            />
+          </svg>
+        </a>
         <span
           class="hidden text-xs tabular-nums text-white/70 sm:order-first sm:ms-auto sm:block"
         >
@@ -477,7 +508,7 @@ export class TutorialPanel extends LitElement implements Controller {
         <div class="-order-1 ms-auto flex items-center gap-2 sm:contents">
           ${this.confirmingClose ? nothing : this.renderActions()}
           <button
-            class="${HUD_ICON_BUTTON} sm:order-first"
+            class="${HUD_ICON_BUTTON} sm:order-first sm:size-6"
             title=${translateText("tutorial.close")}
             aria-label=${translateText("tutorial.close")}
             aria-expanded=${this.confirmingClose}
@@ -528,7 +559,8 @@ export class TutorialPanel extends LitElement implements Controller {
    * the close, so the phone card stays a row shorter and doesn't push the
    * events column above it under the leaderboard; when that line is too
    * narrow they move to a line of their own together with the close. From sm
-   * up they are a footer row under the step, Skip on the start side.
+   * up they are a footer row under the step, Skip on the start side, that
+   * wraps in the narrow left column of landscape phones.
    */
   private renderActions() {
     const step = this.progress.current();
@@ -540,7 +572,9 @@ export class TutorialPanel extends LitElement implements Controller {
       return nothing;
     const goTo = this.goToTarget();
     return html`
-      <div class="flex items-center gap-2 sm:order-last sm:basis-full">
+      <div
+        class="flex flex-wrap items-center gap-2 sm:order-last sm:basis-full"
+      >
         <button
           class="h-8 rounded-lg sm:me-auto px-2 text-xs font-bold uppercase tracking-widest text-white/70 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius"
           @click=${() => this.progress.skip()}
@@ -592,7 +626,7 @@ export class TutorialPanel extends LitElement implements Controller {
 
   private renderStep() {
     if (this.completeTicks !== null) {
-      return html`<p class="basis-full px-2">
+      return html`<p class="basis-full px-2 text-base">
         ${translateText("tutorial.complete")}
       </p>`;
     }
@@ -601,12 +635,12 @@ export class TutorialPanel extends LitElement implements Controller {
     const done = this.progress.stepDone();
     return html`
       <p
-        class="flex basis-full gap-1.5 px-2 ${done ? "text-emerald-400" : ""}"
+        class="flex basis-full gap-1.5 px-2 text-base ${done ? "text-emerald-400" : ""}"
         ?data-step-done=${done}
       >
         ${
           done
-            ? html`<of-icon name="check" size="16" class="mt-0.5"></of-icon>`
+            ? html`<of-icon name="check" size="16" class="mt-1"></of-icon>`
             : nothing
         }
         ${
