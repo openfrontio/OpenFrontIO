@@ -8,9 +8,11 @@ const realDescriptor = Object.getOwnPropertyDescriptor(window, "localStorage")!;
 function resetUserSettingsState() {
   const statics = UserSettings as unknown as {
     cache: Map<string, string | null>;
+    unsavedKeys: Set<string>;
     playerId: string | null;
   };
   statics.cache.clear();
+  statics.unsavedKeys.clear();
   statics.playerId = null;
 }
 
@@ -101,5 +103,51 @@ describe("UserSettings login migration when the scoped write fails", () => {
 
     expect(new UserSettings().getSelectedCrownName()).toBe("gold");
     expect(localStorage.getItem("crown")).toBe("gold");
+  });
+
+  it("migrates a logged-out selection that storage had no room for", () => {
+    resetUserSettingsState();
+    localStorage.setItem("crown", "gold");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    new UserSettings().setSelectedCrownName("silver");
+
+    UserSettings.setPlayerId("player-1");
+
+    expect(new UserSettings().getSelectedCrownName()).toBe("silver");
+  });
+
+  it("does not migrate the kept copy over a newer selection this session", () => {
+    resetUserSettingsState();
+    localStorage.setItem("crown", "gold");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+
+    UserSettings.setPlayerId("player-1");
+    new UserSettings().setSelectedCrownName("silver");
+    UserSettings.setPlayerId(null);
+    UserSettings.setPlayerId("player-1");
+
+    expect(new UserSettings().getSelectedCrownName()).toBe("silver");
+  });
+});
+
+describe("UserSettings login migration when storage stops being readable", () => {
+  afterEach(() => {
+    Object.defineProperty(window, "localStorage", realDescriptor);
+    localStorage.clear();
+    resetUserSettingsState();
+  });
+
+  it("keeps a logged-out selection that was saved before", () => {
+    resetUserSettingsState();
+    new UserSettings().setSelectedCrownName("gold");
+    stubLocalStorage(() => null);
+
+    UserSettings.setPlayerId("player-1");
+
+    expect(new UserSettings().getSelectedCrownName()).toBe("gold");
   });
 });
