@@ -37,6 +37,37 @@ type CachedInterception = {
   lastSeenTick: number;
 };
 
+// Blast checks by nuke, valid for one tick. The answer is the same for every
+// SAM of the nuke owner's team, and a hydrogen bomb's blast is ~31k tiles, so
+// all of them share one scan. Land changes hands mid-flight, hence the tick.
+const ownTeamBlasts = new WeakMap<Unit, { tick: number; hit: boolean }>();
+
+/** Whether the nuke's blast area overlaps land of its owner or their teammates. */
+function blastTouchesOwnTeam(mg: Game, nuke: Unit): boolean {
+  const target = nuke.targetTile();
+  if (target === undefined) return true;
+
+  const tick = mg.ticks();
+  const cached = ownTeamBlasts.get(nuke);
+  if (cached !== undefined && cached.tick === tick) return cached.hit;
+
+  const owner = nuke.owner();
+  const team = new Set<number>([owner.smallID()]);
+  for (const p of mg.players()) {
+    if (owner.isOnSameTeam(p)) team.add(p.smallID());
+  }
+
+  let hit = false;
+  const radius = mg.config().nukeMagnitudes(nuke.type()).outer;
+  mg.forEachTileInCircle(target, radius, (tile) => {
+    if (!team.has(mg.ownerID(tile))) return;
+    hit = true;
+    return false; // Found one, stop searching.
+  });
+  ownTeamBlasts.set(nuke, { tick, hit });
+  return hit;
+}
+
 /**
  * Smart SAM targeting system preshoting nukes so its range is strictly enforced
  */
@@ -217,7 +248,12 @@ class SAMTargetingSystem {
       const gameOver =
         this.mg.getWinner() !== null &&
         this.mg.config().gameConfig().gameType !== GameType.Singleplayer;
-      return gameOver && samOwner.isOnSameTeam(nukeOwner);
+      // Nukes that only hit other teams' land are let through.
+      return (
+        gameOver &&
+        samOwner.isOnSameTeam(nukeOwner) &&
+        blastTouchesOwnTeam(this.mg, unit)
+      );
     }
     return true;
   }
