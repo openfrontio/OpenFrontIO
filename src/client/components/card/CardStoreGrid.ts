@@ -20,12 +20,10 @@ import "../CosmeticCard";
 import type { PurchaseButton } from "../PurchaseButton";
 import "../PurchaseButton";
 import {
-  CARD_ITEM_GROUP,
-  CARD_ITEM_TYPES,
   type CardItem,
   type CardItemType,
   cardItemName,
-  isOfferedCardItem,
+  cardStoreItems,
 } from "./CardItems";
 import "./CardItemPreview";
 import "./PlayerCard";
@@ -45,11 +43,6 @@ const PLACEMENT: StorePlacement = {
   subTab: "card",
 };
 
-// In CARD_ITEM_TYPES order: card, trackers, backgrounds, titles.
-const SECTIONS: [keyof Cosmetics, CardItemType][] = CARD_ITEM_TYPES.map(
-  (type) => [CARD_ITEM_GROUP[type], type],
-);
-
 // The value a tracker shows in its large preview.
 const SAMPLE_TRACKER_VALUE = 1904;
 
@@ -57,27 +50,6 @@ interface CardStoreTracker {
   observe(el: Element, key: string, placement: StorePlacement): void;
   click(key: string, placement: StorePlacement): void;
   releaseDetached(): void;
-}
-
-function isSold(item: CardItem): boolean {
-  if ("unlockSource" in item && item.unlockSource) return false;
-  return (item.priceHard ?? 0) > 0 || (item.priceSoft ?? 0) > 0;
-}
-
-// The sold card items, in the tab's order.
-export function cardStoreItems(
-  cosmetics: Cosmetics | null,
-): { type: CardItemType; item: CardItem }[] {
-  const out: { type: CardItemType; item: CardItem }[] = [];
-  for (const [key, type] of SECTIONS) {
-    const section = (cosmetics?.[key] ?? {}) as Record<string, CardItem>;
-    for (const item of Object.values(section)) {
-      if (isSold(item) && isOfferedCardItem(type, item)) {
-        out.push({ type, item });
-      }
-    }
-  }
-  return out;
 }
 
 @customElement("card-store-grid")

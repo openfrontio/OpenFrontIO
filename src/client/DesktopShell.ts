@@ -35,6 +35,17 @@ export function isSteamShell(): boolean {
   return desktop?.steam !== undefined;
 }
 
+// The iOS app is a Capacitor WebView served at capacitor://<host>. Whether or not it
+// also defines the desktop-shell global, the scheme (or Capacitor's own global) gives
+// it away.
+export function isIosAppShell(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.location.protocol === "capacitor:" ||
+    (window as { Capacitor?: unknown }).Capacitor !== undefined
+  );
+}
+
 // The shell's own version, distinct from the game version this client was
 // built from. Narrowed locally rather than re-declaring the global -- see
 // SteamSDK.ts for why (TS2717).
@@ -858,6 +869,11 @@ export interface DesktopWorkshopBridge {
   subscribedScenarios: () => Promise<{ itemId: string; scenarioId: string }[]>;
   /** Opens the item's page, or the Workshop home, in the Steam overlay. */
   open: (itemId?: string) => Promise<boolean>;
+  /**
+   * Sets the player's vote on an item (shell api 9, OPE-1035); absent from
+   * older shells. Steam can't clear a vote. Resolves whether Steam took it.
+   */
+  vote?: (itemId: string, up: boolean) => Promise<boolean>;
 }
 
 export function desktopWorkshop(): DesktopWorkshopBridge | null {
@@ -867,5 +883,31 @@ export function desktopWorkshop(): DesktopWorkshopBridge | null {
     | undefined;
   return typeof desktop?.workshop?.publish === "function"
     ? (desktop.workshop as DesktopWorkshopBridge)
+    : null;
+}
+
+/**
+ * The Steam shell's local ownership check (`shell.api` 10): whether the Steam
+ * client says this account owns an app id. The shell answers only for this
+ * product's own ids (the app and its DLC); any other id is false.
+ *
+ * A HINT ONLY. It is the local Steam client's word, which also says yes for a
+ * free weekend or a trial that the server ignores. Nothing may be unlocked or
+ * granted from it: it only says when it is worth asking the server.
+ *
+ * Null on the web, in the Android shell and in a Steam shell older than api 10.
+ * FEATURE DETECTION ON THE METHOD, not on `shell.api`, like the rest.
+ */
+export interface DesktopSteamOwnershipBridge {
+  isSubscribedApp: (appId: number) => Promise<boolean>;
+}
+
+export function desktopSteamOwnership(): DesktopSteamOwnershipBridge | null {
+  if (typeof window === "undefined") return null;
+  const desktop = window.openfrontDesktop as
+    | { steam?: { isSubscribedApp?: unknown } }
+    | undefined;
+  return typeof desktop?.steam?.isSubscribedApp === "function"
+    ? (desktop.steam as DesktopSteamOwnershipBridge)
     : null;
 }

@@ -218,7 +218,7 @@ export class RailroadPass {
     gl.uniform1f(this.uGhostOwnerID, 0);
 
     // R8UI terrain texture (static, uploaded once for bridge detection; reuses shared texture if provided)
-    if (terrainBytesOrTex instanceof WebGLTexture) {
+    if (!(terrainBytesOrTex instanceof Uint8Array)) {
       this.terrainTex = terrainBytesOrTex;
       this.ownsTerrainTex = false;
     } else {

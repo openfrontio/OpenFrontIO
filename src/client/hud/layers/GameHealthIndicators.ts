@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing, svg, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { GameHealthState } from "../../GameHealth";
+import { on, whileConnected } from "../../Lifecycle";
 import { translateText } from "../../Utils";
 
 type Warning = keyof GameHealthState;
@@ -30,11 +31,16 @@ export class GameHealthIndicators extends LitElement {
   private hudObserver: MutationObserver | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "resize", this.positionBelowTopHud));
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     this.topHudPanels = Array.from(
       document.querySelectorAll<HTMLElement>(
-        "player-info-overlay, #game-right-hud",
+        "player-info-overlay, game-left-sidebar, #game-right-hud",
       ),
     );
     this.bottomHud = document.getElementById("game-bottom-hud");
@@ -55,13 +61,11 @@ export class GameHealthIndicators extends LitElement {
       attributes: true,
       attributeFilter: ["style"],
     });
-    window.addEventListener("resize", this.positionBelowTopHud);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.spaceDownOnControl = false;
-    window.removeEventListener("resize", this.positionBelowTopHud);
     this.hudObserver?.disconnect();
     this.hudObserver = null;
     this.resizeObserver?.disconnect();
@@ -77,9 +81,9 @@ export class GameHealthIndicators extends LitElement {
   }
 
   // Position warning icons below any visible overlapping top HUD menus so
-  // warnings never push the player card or right HUD down when they appear.
-  // Reserve room below the warnings only on #game-bottom-hud so the
-  // leaderboard stays in its normal position (overlapping like main).
+  // warnings never push the player card, leaderboard, or right HUD down when
+  // they appear. Reserve room below the warnings on #game-bottom-hud, using
+  // the non-sidebar top so an open leaderboard does not shrink the bottom HUD.
   private positionBelowTopHud = (): void => {
     if (!Object.values(this.status).some(Boolean)) {
       this.style.removeProperty("--game-health-top");
@@ -89,10 +93,12 @@ export class GameHealthIndicators extends LitElement {
     const centerX = window.innerWidth / 2;
     const halfWidth = Math.max(72, this.getBoundingClientRect().width / 2);
     let top = 0;
+    let nonSidebarTop = 0;
     for (const panel of this.topHudPanels) {
-      // The player card renders its visible box as a child; its host can be zero-size.
+      const isSidebar = panel.tagName === "GAME-LEFT-SIDEBAR";
+      // The player card and sidebar render their visible boxes as children; their hosts can be zero-size.
       const target =
-        panel.tagName === "PLAYER-INFO-OVERLAY"
+        panel.tagName === "PLAYER-INFO-OVERLAY" || isSidebar
           ? panel.firstElementChild
           : panel;
       if (!target || target.querySelector(".hud-panel.invisible") !== null) {
@@ -106,6 +112,9 @@ export class GameHealthIndicators extends LitElement {
         r.right >= centerX - halfWidth
       ) {
         top = Math.max(top, r.bottom);
+        if (!isSidebar) {
+          nonSidebarTop = Math.max(nonSidebarTop, r.bottom);
+        }
       }
     }
     if (top > 0) {
@@ -113,11 +122,17 @@ export class GameHealthIndicators extends LitElement {
     } else {
       this.style.removeProperty("--game-health-top");
     }
+    const hostRect = this.getBoundingClientRect();
     const tooltip = this.renderRoot.querySelector('[role="tooltip"]');
-    const bottom = Math.max(
-      this.getBoundingClientRect().bottom,
+    const realBottom = Math.max(
+      hostRect.bottom,
       tooltip?.getBoundingClientRect().bottom ?? 0,
     );
+    const bottom =
+      top > nonSidebarTop
+        ? (nonSidebarTop > 0 ? Math.ceil(nonSidebarTop) + 8 : 8) +
+          (realBottom - hostRect.top)
+        : realBottom;
     // Measured on screen; #game-bottom-hud's `zoom` scales its own pixels.
     const offset = `calc(${Math.ceil(bottom) + 8}px / var(--hud-zoom, 1))`;
     this.bottomHud?.style.setProperty("--game-health-offset", offset);

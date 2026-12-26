@@ -55,6 +55,14 @@ export function applyEditorCommand(
       return;
     case "set_nation": {
       const n = nation(game, command.id);
+      if (command.team !== undefined && command.team !== null) {
+        const ally = n.allies().find((a) => a.team() === command.team);
+        if (ally !== undefined) {
+          throw new Error(
+            `${n.id()} is allied with ${ally.id()}, on team ${command.team}`,
+          );
+        }
+      }
       if (command.name !== undefined || command.flag !== undefined) {
         const info = n.info();
         game.setNationInfo(
@@ -75,6 +83,7 @@ export function applyEditorCommand(
       if (command.troops !== undefined) n.setTroops(command.troops);
       if (command.gold !== undefined) n.setGold(BigInt(command.gold));
       if (command.playable !== undefined) n.setPlayable(command.playable);
+      if (command.team !== undefined) n.setTeam(command.team);
       return;
     }
     case "set_owner": {
@@ -171,6 +180,9 @@ export function applyEditorCommand(
       }
       if (a.isAlliedWith(b)) {
         throw new Error(`${a.id()} and ${b.id()} are already allies`);
+      }
+      if (a.isOnSameTeam(b)) {
+        throw new Error(`${a.id()} and ${b.id()} are teammates`);
       }
       game.createAlliance(a, b);
       return;

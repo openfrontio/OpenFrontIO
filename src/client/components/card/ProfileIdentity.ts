@@ -1,6 +1,8 @@
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import { html, nothing, TemplateResult } from "lit";
 import { clampPrestige } from "../../Progression";
 import { translateText } from "../../Translate";
+import { staffTagTemplate } from "../StaffTag";
 import { splitAccountUsername, usernameText } from "../ui/UsernameText";
 
 // Who a player is, as the profile card shows it: the clan tag, the name and
@@ -80,10 +82,14 @@ export function xpBarTemplate(fill: number, compact: boolean): TemplateResult {
   </div>`;
 }
 
+// The tag before the name: the staff tag when the player has one (it takes
+// the clan tag's place; display only), otherwise the clan tag.
 export function clanTemplate(
   clanTag: string | null,
   compact: boolean,
+  staff?: StaffRole | null,
 ): TemplateResult | typeof nothing {
+  if (staff) return staffTagTemplate(staff, compact);
   if (clanTag === null) return nothing;
   return html`<span
     data-profile-clan

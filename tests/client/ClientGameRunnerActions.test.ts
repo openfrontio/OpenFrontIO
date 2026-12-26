@@ -102,6 +102,7 @@ function makeRunner(overrides: {
   boatDistSquared?: number;
 }) {
   const eventBus = new EventBus();
+  const gameBus = eventBus.scope();
   const myPlayer = {
     actions: vi.fn(async () => overrides.actions ?? {}),
     troops: () => 100,
@@ -123,7 +124,7 @@ function makeRunner(overrides: {
   const runner = new ClientGameRunner(
     { gameID: "game1234" } as LobbyConfig,
     "c0000001",
-    eventBus,
+    gameBus,
     {
       initialize: vi.fn(),
       tick: vi.fn(),
@@ -146,7 +147,7 @@ function makeRunner(overrides: {
   );
   runner.start();
   startedRunners.push(runner);
-  return { runner, eventBus, gameView, myPlayer, input };
+  return { runner, eventBus, gameBus, gameView, myPlayer, input };
 }
 
 const flushPromises = () => new Promise((r) => setTimeout(r, 0));
@@ -159,6 +160,24 @@ afterEach(() => {
   startedRunners.splice(0).forEach((runner) => runner.stop());
   document.body.innerHTML = "";
   vi.restoreAllMocks();
+});
+
+describe("stop", () => {
+  // Without it, HUD handlers stacked per game and the pause key toggled twice.
+  it("ends every subscription made through the game's bus", () => {
+    const { runner, eventBus, gameBus } = makeRunner({ inSpawnPhase: true });
+    const hudHandler = vi.fn();
+    gameBus.on(SendSpawnIntentEvent, hudHandler);
+    const spawns: SendSpawnIntentEvent[] = [];
+    eventBus.on(SendSpawnIntentEvent, (e) => spawns.push(e));
+
+    runner.stop();
+    eventBus.emit(new MouseUpEvent(CLICK.x, CLICK.y));
+    eventBus.emit(new SendSpawnIntentEvent(TILE));
+
+    expect(hudHandler).not.toHaveBeenCalled();
+    expect(spawns).toHaveLength(1);
+  });
 });
 
 describe("left click", () => {
@@ -265,7 +284,7 @@ describe("stop() (OPE-411)", () => {
     runner.stop();
     runner.stop();
 
-    expect(input.destroy).toHaveBeenCalledTimes(2);
+    expect(input.destroy).toHaveBeenCalledTimes(1);
   });
 });
 

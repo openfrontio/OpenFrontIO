@@ -50,10 +50,12 @@ import { ClientEnv, NoServerError } from "src/client/ClientEnv";
 import { getPlayToken } from "./Auth";
 import { LobbyConfig } from "./ClientGameRunner";
 import { clientDevice, clientPlatform } from "./ClientPlatform";
+import { broadcastFreshUserMe } from "./Cosmetics";
 import { isDesktopShell } from "./DesktopShell";
 import { showInGameConfirm } from "./InGameModal";
 import {
   SendKickPlayerIntentEvent,
+  SendSetLobbyMapEvent,
   SendSetLobbyScenarioEvent,
   SendSpectateEvent,
   SendToggleGameStartTimer,
@@ -61,6 +63,7 @@ import {
 } from "./LobbyEvents";
 import { LocalServer } from "./LocalServer";
 import { describeSocketClose } from "./SocketClose";
+import { withClientPlatform } from "./tracking/Analytics";
 import { TURNSTILE_CANCELLED_CODE, TurnstileError } from "./TurnstileToken";
 import { exitGame, translateText } from "./Utils";
 import { PlayerView } from "./view";
@@ -145,6 +148,7 @@ export class BuildUnitIntentEvent implements GameEvent {
     public readonly tile: TileRef,
     public readonly rocketDirectionUp?: boolean,
     public readonly amount?: number,
+    public readonly allowBetrayal?: boolean,
   ) {}
 }
 
@@ -407,6 +411,9 @@ export class Transport {
     this.subscribe(SendSetLobbyScenarioEvent, (e) =>
       this.sendIntent({ type: "set_lobby_scenario", scenario: e.scenario }),
     );
+    this.subscribe(SendSetLobbyMapEvent, (e) =>
+      this.sendIntent({ type: "set_lobby_map", customMap: e.customMap }),
+    );
     this.subscribe(SendSpectateEvent, (e) => {
       this.lobbyConfig.spectator = e.spectator;
       this.sendMsg({
@@ -487,7 +494,6 @@ export class Transport {
       return;
     }
     this.isSessionReady = false;
-    this.startPing();
     this.killExistingSocket();
     // WS origin comes from ClientEnv, resolved per game: the id's letter
     // names the hosting deployment, so a shared lobby link or rejoin works
@@ -507,10 +513,15 @@ export class Transport {
       this.handleConnectionRefused(CloseReason.Unknown);
       return;
     }
+    // The platform rides on the URL (not the join message) and goes into the
+    // game record, for analytics.
     const socket = new WebSocket(
-      `${ClientEnv.gameWsBase(this.lobbyConfig.gameID)}/${workerPath}`,
+      withClientPlatform(
+        `${ClientEnv.gameWsBase(this.lobbyConfig.gameID)}/${workerPath}`,
+      ),
     );
     this.socket = socket;
+    this.startPing();
     let openedAt: number | null = null;
     // Every frame is a zbin payload; without this they would arrive as Blobs.
     this.socket.binaryType = "arraybuffer";
@@ -744,6 +755,9 @@ export class Transport {
         return;
       }
     }
+    // Warned since this page loaded its profile: read it again, so the warning
+    // opens for the player to acknowledge.
+    if (reason === CloseReason.WarningPending) void broadcastFreshUserMe();
     // The reason is a close_reason.* key the server chose. Anything else (a
     // proxy closing on its own, an empty reason) gets the generic text
     // rather than a bare key.
@@ -914,7 +928,9 @@ export class Transport {
         this.socket.readyState,
       );
     }
-    this.killExistingSocket();
+    // Tells the server this is a leave, not a dropped connection: a host
+    // leaving closes their lobby now instead of after the reconnect grace.
+    this.killExistingSocket(CloseCode.Left);
   }
 
   private onSendAllianceRequest(event: SendAllianceRequestIntentEvent) {
@@ -1044,6 +1060,7 @@ export class Transport {
       tile: event.tile,
       rocketDirectionUp: event.rocketDirectionUp,
       amount: event.amount,
+      allowBetrayal: event.allowBetrayal,
     });
   }
 
@@ -1228,7 +1245,7 @@ export class Transport {
     }
   }
 
-  private killExistingSocket(): void {
+  private killExistingSocket(code?: CloseCode): void {
     this.isSessionReady = false;
     if (this.socket === null) {
       return;
@@ -1245,7 +1262,7 @@ export class Transport {
         this.socket.readyState === WebSocket.OPEN ||
         this.socket.readyState === WebSocket.CONNECTING
       ) {
-        this.socket.close();
+        this.socket.close(code);
       }
     } catch (e) {
       console.warn("Error while closing WebSocket:", e);

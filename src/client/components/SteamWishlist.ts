@@ -2,9 +2,12 @@ import { html, LitElement, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { isDesktopShell } from "../DesktopShell";
 import { gamePortal } from "../GamePortal";
+import { analytics, analyticsPlatform } from "../tracking/Analytics";
 import { translateText } from "../Utils";
 
 const STEAM_APP_ID = "3560670";
+/** The Deluxe edition, which carries the scenario editor. */
+export const STEAM_DELUXE_APP_ID = 5037540;
 
 /** Nominal size of Steam's store widget, as published in its embed snippet. */
 const WIDGET_WIDTH = 646;
@@ -27,6 +30,9 @@ const WIDGET_MIN_WIDTH = 501;
  * the Steamworks UTM analytics dashboard. Steam requires at least one of
  * utm_source / utm_campaign for a click to be attributed.
  *
+ * utm_content is the platform the player is on (web, crazygames, ...), so the
+ * same dashboard splits each placement by platform.
+ *
  * See https://partner.steamgames.com/doc/marketing/utm_analytics
  */
 function steamWidgetUrl(campaign: string): string {
@@ -38,13 +44,60 @@ export function steamStoreUrl(campaign: string): string {
   return steamUrl(`app/${STEAM_APP_ID}/OpenFront/`, "link", campaign);
 }
 
+/** Store page for the Deluxe edition, tagged for the same UTM dashboard. */
+export function steamDeluxeUrl(campaign: string): string {
+  return steamUrl(`app/${STEAM_DELUXE_APP_ID}/`, "link", campaign);
+}
+
 function steamUrl(path: string, medium: string, campaign: string): string {
   const params = new URLSearchParams({
     utm_source: "openfront",
     utm_medium: medium,
     utm_campaign: campaign,
+    utm_content: analyticsPlatform(),
   });
   return `https://store.steampowered.com/${path}?${params}`;
+}
+
+/** How much of a Steam call-to-action must be on screen to count as seen. */
+const SEEN_RATIO = 0.5;
+
+// The placements counted seen this page load.
+const seenPlacements = new Set<string>();
+
+/**
+ * Counts `target` seen (steam_cta_view) the first time half of it is on
+ * screen, once per placement per page load. A box with no size (a hidden
+ * placement) never counts. Returns the function that stops watching.
+ */
+export function watchSteamCtaView(
+  target: Element,
+  placement: string,
+  kind: "widget" | "button",
+): () => void {
+  if (
+    seenPlacements.has(placement) ||
+    typeof IntersectionObserver === "undefined"
+  ) {
+    return () => {};
+  }
+  const observer = new IntersectionObserver(
+    (entries) => {
+      const inView = entries.some(
+        (e) =>
+          e.intersectionRatio >= SEEN_RATIO &&
+          e.boundingClientRect.width > 0 &&
+          e.boundingClientRect.height > 0,
+      );
+      if (!inView || seenPlacements.has(placement)) return;
+      seenPlacements.add(placement);
+      observer.disconnect();
+      analytics().track({ event: "steam_cta_view", placement, kind });
+    },
+    { threshold: SEEN_RATIO },
+  );
+  observer.observe(target);
+  return () => observer.disconnect();
 }
 
 /**
@@ -75,6 +128,7 @@ export class SteamWishlist extends LitElement {
   @query(".steam-wishlist-frame") private frame!: HTMLElement | null;
 
   private resizeObserver?: ResizeObserver;
+  private stopSeen?: () => void;
 
   createRenderRoot() {
     return this;
@@ -84,6 +138,8 @@ export class SteamWishlist extends LitElement {
     super.disconnectedCallback();
     this.resizeObserver?.disconnect();
     this.resizeObserver = undefined;
+    this.stopSeen?.();
+    this.stopSeen = undefined;
   }
 
   protected updated() {
@@ -91,7 +147,18 @@ export class SteamWishlist extends LitElement {
       // Hidden on Steam and Poki — nothing rendered to measure.
       this.resizeObserver?.disconnect();
       this.resizeObserver = undefined;
+      this.stopSeen?.();
+      this.stopSeen = undefined;
       return;
+    }
+    // Seen only with the iframe in: an inactive placement shows no widget.
+    // Clicks inside Steam's iframe can't be seen from here; Steam's UTM
+    // report counts them.
+    if (!this.active) {
+      this.stopSeen?.();
+      this.stopSeen = undefined;
+    } else {
+      this.stopSeen ??= watchSteamCtaView(this.frame, this.campaign, "widget");
     }
     if (this.resizeObserver === undefined) {
       this.resizeObserver = new ResizeObserver((entries) => {

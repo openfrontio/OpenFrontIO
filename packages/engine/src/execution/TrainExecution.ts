@@ -237,7 +237,8 @@ export class TrainExecution implements Execution {
     if (this.cars.length > 0) {
       for (let i = this.cars.length - 1; i >= 0; --i) {
         const carTileIndex = (i + 1) * this.spacing + 2;
-        if (this.usedTiles.length > carTileIndex) {
+        // A car can be destroyed on its own (a nuke) while the engine runs on.
+        if (this.usedTiles.length > carTileIndex && this.cars[i].isActive()) {
           this.cars[i].move(this.usedTiles[carTileIndex]);
         }
       }

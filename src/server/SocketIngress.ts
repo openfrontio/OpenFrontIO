@@ -33,6 +33,7 @@ const SPECTATOR_ALLOWED_INTENTS = new Set<Intent["type"]>([
   "toggle_game_start_timer",
   "kick_player",
   "set_lobby_scenario",
+  "set_lobby_map",
 ]);
 
 // What the ingress needs from the game it feeds.
@@ -43,7 +44,9 @@ export interface SocketIngressView {
   // A message that passed decoding, validation, rate limiting and the
   // spectator block.
   onMessage: (client: Client, msg: ClientMessage) => void;
-  onClose: (client: Client) => void;
+  // code is the close frame's code, absent when the socket was already
+  // closed on attach.
+  onClose: (client: Client, code?: number) => void;
   kick: (clientID: ClientID, reasonKey: string) => void;
 }
 
@@ -77,12 +80,13 @@ export class SocketIngress {
         );
       }
     });
-    client.ws.on("close", () => {
+    client.ws.on("close", (code: number) => {
       this.log.info("client disconnected", {
         clientID: client.clientID,
         persistentID: client.persistentID,
+        code,
       });
-      this.view.onClose(client);
+      this.view.onClose(client, code);
     });
     client.ws.on("error", (error: Error) => {
       if ((error as any).code === "WS_ERR_UNEXPECTED_RSV_1") {

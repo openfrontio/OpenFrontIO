@@ -10,7 +10,6 @@ import { getUserMe } from "../../src/client/Api";
 import { userAuth } from "../../src/client/Auth";
 import type { InventoryItemTile } from "../../src/client/components/inventory/InventoryItemTile";
 import "../../src/client/InventoryModal";
-import type { InventoryLoadoutBar } from "../../src/client/components/InventoryLoadoutBar";
 import { fetchCosmetics } from "../../src/client/Cosmetics";
 import type { InventoryModal } from "../../src/client/InventoryModal";
 import {
@@ -204,10 +203,6 @@ function card(
   );
 }
 
-function loadout(modal: InventoryModal): InventoryLoadoutBar {
-  return modal.querySelector("inventory-loadout-bar") as InventoryLoadoutBar;
-}
-
 async function activateCard(modal: InventoryModal, key: string) {
   const cosmeticCard = card(modal, key)!;
   cosmeticCard.onActivate!(
@@ -224,23 +219,16 @@ async function activateVariant(modal: InventoryModal, key: string) {
   await modal.updateComplete;
 }
 
-/** Opens an effect slot's grid in the Effects list (its Change button). */
+/** Opens an effect slot's grid, from its chip under the map. */
 async function showEffectSlot(
   modal: InventoryModal,
   effectType: EffectType,
   nukeType?: NukeExplosionType,
 ) {
   const slot = nukeType ?? effectType;
-  const row = () =>
-    modal.querySelector<HTMLElement>(`[data-effect-row="${slot}"]`)!;
-  const change = row().querySelector<HTMLButtonElement>(
-    "[data-effect-row-change]",
-  )!;
-  if (change.getAttribute("aria-expanded") !== "true") change.click();
+  modal.querySelector<HTMLButtonElement>(`[data-map-slot="${slot}"]`)!.click();
   await modal.updateComplete;
-  const list = modal.querySelector("inventory-effect-list") as LitElement;
-  await list.updateComplete;
-  return row();
+  return modal.querySelector<HTMLElement>("[data-map-items]")!;
 }
 
 async function showTab(
@@ -249,8 +237,6 @@ async function showTab(
 ) {
   modal.setActiveTab(tab);
   await modal.updateComplete;
-  const effects = modal.querySelector("inventory-effect-list");
-  if (effects) await (effects as LitElement).updateComplete;
 }
 
 function loadoutMenu(modal: InventoryModal): LitElement {
@@ -296,6 +282,8 @@ describe("InventoryModal", () => {
   let languageFixture: HTMLElement;
 
   Element.prototype.animate ??= () => ({ cancel: () => {} }) as Animation;
+  // jsdom has none; picking a part scrolls its items into view.
+  Element.prototype.scrollIntoView ??= () => {};
 
   beforeEach(async () => {
     localStorage.clear();
@@ -308,9 +296,7 @@ describe("InventoryModal", () => {
     languageFixture = document.createElement("lang-selector");
     const translations = {
       "inventory.equipped": "Equipped",
-      "inventory.loadout_category_label": "{category}: {summary}",
       "inventory.retry": "Retry",
-      "inventory.showing_effects": "Effects equipped: {count}",
       "inventory.item_equipped": "{name} equipped",
       "inventory.selected_cosmetic": "Selected {name}",
       "inventory.selected_cosmetic_variant": "{name} ({variant})",
@@ -502,7 +488,7 @@ describe("InventoryModal", () => {
     new UserSettings().setSelectedPatternName("pattern:stripes:red");
     await showTab(modal, "skins");
 
-    expect(modal.querySelector('[data-loadout-category="skins"]')).toBeTruthy();
+    expect(modal.querySelector('[data-map-slot="skin"]')).toBeTruthy();
     expect(card(modal, "pattern:stripes:red")?.state).toBe("equipped");
 
     await activateVariant(modal, "pattern:stripes:blue");
@@ -589,19 +575,21 @@ describe("InventoryModal", () => {
     expect(new UserSettings().getSelectedCrownName()).toBeNull();
   }, 30_000);
 
-  it("navigates all four loadout categories", async () => {
-    for (const category of ["skins", "flags", "crowns", "effects"] as const) {
-      loadout(modal)
-        .querySelector<HTMLButtonElement>(
-          `[data-loadout-category="${category}"]`,
-        )!
-        .click();
+  it("opens each part of the look from its chip", async () => {
+    for (const [chip, grid] of [
+      ["skin", "skins"],
+      ["flag", "flags"],
+      ["crown", "crowns"],
+      ["warship", "warship"],
+    ]) {
+      const button = () =>
+        modal.querySelector<HTMLButtonElement>(`[data-map-slot="${chip}"]`)!;
+      button().click();
       await modal.updateComplete;
+      expect(button().getAttribute("aria-pressed")).toBe("true");
       expect(
-        loadout(modal)
-          .querySelector(`[data-loadout-category="${category}"]`)
-          ?.getAttribute("aria-pressed"),
-      ).toBe("true");
+        modal.querySelector(`[data-inventory-grid="${grid}"]`),
+      ).toBeTruthy();
     }
   });
 
@@ -685,24 +673,6 @@ describe("InventoryModal", () => {
     );
   });
 
-  it("summarizes all equipped effect slots in one loadout category", async () => {
-    const settings = new UserSettings();
-    settings.setSelectedEffectName("transportShipTrail", "owned_wake");
-    settings.setSelectedEffectName("nukeTrail", "owned_nuke_trail");
-    settings.setSelectedEffectName("atom", "owned_atom");
-    settings.setSelectedEffectName("hydro", "owned_hydro");
-    settings.setSelectedEffectName("mirvWarhead", "owned_mirv");
-    settings.setSelectedEffectName("structures", "owned_structures");
-    settings.setSelectedEffectName("warship", "owned_warship");
-    await modal.updateComplete;
-
-    const entry = loadout(modal).entries.find(
-      (candidate) => candidate.category === "effects",
-    )!;
-    expect(entry.items).toHaveLength(7);
-    expect(entry.summary).toBe("Effects equipped: 7");
-  });
-
   it("reacts to all settings keys changed outside Inventory", async () => {
     const settings = new UserSettings();
 
@@ -742,7 +712,7 @@ describe("InventoryModal", () => {
     modal.requestUpdate();
     await modal.updateComplete;
 
-    for (const region of ["loadout", "grid"]) {
+    for (const region of ["map", "grid"]) {
       expect(
         modal.querySelector(`[data-inventory-skeleton="${region}"]`),
       ).toBeTruthy();
@@ -754,7 +724,6 @@ describe("InventoryModal", () => {
     });
     modal.requestUpdate();
     await modal.updateComplete;
-    expect(loadout(modal).querySelector(".overflow-x-auto")).toBeTruthy();
     expect(modal.querySelector("[data-inventory-grid]")?.classList).toContain(
       "grid-cols-2",
     );
@@ -791,7 +760,7 @@ describe("InventoryModal", () => {
     retry.click();
 
     await vi.waitFor(() =>
-      expect(modal.querySelector("inventory-loadout-bar")).toBeTruthy(),
+      expect(modal.querySelector("inventory-loadout-select")).toBeTruthy(),
     );
     expect(modal.querySelector("[data-inventory-state]")).toBeNull();
     expect(
@@ -949,6 +918,9 @@ describe("InventoryModal", () => {
     });
     vi.mocked(fetchCosmetics).mockResolvedValue(catalog);
     vi.mocked(userAuth).mockResolvedValue(false);
+    // Only what the guest flow reads: the signed-in setup's colour-set
+    // badges read the profile before this test starts.
+    vi.mocked(getUserMe).mockClear();
 
     modal.open();
 

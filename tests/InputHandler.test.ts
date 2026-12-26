@@ -55,6 +55,8 @@ class MockPointerEvent {
   pointerType: string;
   ctrlKey: boolean;
   shiftKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
   preventDefault: () => void;
 
   constructor(type: string, init: any) {
@@ -68,6 +70,8 @@ class MockPointerEvent {
     this.pointerType = init.pointerType ?? "mouse";
     this.ctrlKey = init.ctrlKey ?? false;
     this.shiftKey = init.shiftKey ?? false;
+    this.metaKey = init.metaKey ?? false;
+    this.altKey = init.altKey ?? false;
     this.preventDefault = vi.fn();
   }
 }
@@ -80,6 +84,7 @@ function dispatchDomPointer(
   x: number,
   y: number,
   pointerId = 1,
+  pointerType = "mouse",
 ): void {
   const event = new Event(type, { bubbles: true, composed: true });
   Object.assign(event, {
@@ -89,7 +94,7 @@ function dispatchDomPointer(
     x,
     y,
     pointerId,
-    pointerType: "mouse",
+    pointerType,
   });
   target.dispatchEvent(event);
 }
@@ -368,11 +373,12 @@ describe("InputHandler AutoUpgrade", () => {
       });
     }
 
-    function fireLeftPointerUp(ctrlKey: boolean) {
+    function fireLeftPointerUp(ctrlKey: boolean, metaKey = false) {
       const shared = {
         button: 0 as const,
         pointerId: 1,
         ctrlKey,
+        metaKey,
       };
       // Matching pointerdown required: onPointerUp returns early unless
       // pointerDown is set and pointers has this pointerId.
@@ -479,13 +485,25 @@ describe("InputHandler AutoUpgrade", () => {
       inputHandler["activeKeys"].add("MetaLeft");
 
       const mockEmit = vi.spyOn(eventBus, "emit");
-      fireLeftPointerUp(false);
+      fireLeftPointerUp(false, true);
 
       const emittedTypes = mockEmit.mock.calls.map(
         (call) => call[0].constructor.name,
       );
       expect(emittedTypes).toContain("ShowBuildMenuEvent");
       expect(emittedTypes).not.toContain("MouseUpEvent");
+    });
+
+    test("a Ctrl whose keyup was missed does not open the build menu (#6122)", () => {
+      inputHandler["keybinds"].buildMenuModifier = "ControlLeft";
+      inputHandler["activeKeys"].add("ControlLeft");
+      const mockEmit = vi.spyOn(eventBus, "emit");
+      fireLeftPointerUp(false);
+      const emittedTypes = mockEmit.mock.calls.map(
+        (call) => call[0].constructor.name,
+      );
+      expect(emittedTypes).not.toContain("ShowBuildMenuEvent");
+      expect(emittedTypes).toContain("MouseUpEvent");
     });
 
     test("Mac: ctrl+left during spawn still emits MouseUpEvent", () => {
@@ -589,6 +607,30 @@ describe("InputHandler AutoUpgrade", () => {
   });
 
   describe("Pointer Event Handling", () => {
+    test("cancels the browser action for map touches while dispatching both game taps", () => {
+      const taps: TouchEvent[] = [];
+      eventBus.on(TouchEvent, (tap) => taps.push(tap));
+      inputHandler.initialize();
+      document.body.appendChild(mockCanvas);
+
+      for (const x of [640, 650]) {
+        dispatchDomPointer(mockCanvas, "pointerdown", x, 450, 1, "touch");
+        dispatchDomPointer(mockCanvas, "pointerup", x, 450, 1, "touch");
+        const touchEnd = new Event("touchend", {
+          bubbles: true,
+          cancelable: true,
+        });
+        mockCanvas.dispatchEvent(touchEnd);
+        expect(touchEnd.defaultPrevented).toBe(true);
+      }
+
+      expect(taps.map(({ x, y }) => [x, y])).toEqual([
+        [640, 450],
+        [650, 450],
+      ]);
+      mockCanvas.remove();
+    });
+
     test("passes a toast tap through to the game input", () => {
       const mouseDown = vi.fn();
       const mouseUp = vi.fn();
@@ -1861,6 +1903,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerMove"](
       new PointerEvent("pointermove", {
         button: 0,
+        shiftKey: true,
         clientX: 200,
         clientY: 200,
         pointerId: 1,
@@ -1893,6 +1936,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerMove"](
       new PointerEvent("pointermove", {
         button: 0,
+        shiftKey: true,
         clientX: 200,
         clientY: 200,
         pointerId: 1,
@@ -1903,6 +1947,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerUp"](
       new PointerEvent("pointerup", {
         button: 0,
+        shiftKey: true,
         clientX: 200,
         clientY: 200,
         pointerId: 1,
@@ -1944,6 +1989,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerMove"](
       new PointerEvent("pointermove", {
         button: 0,
+        shiftKey: true,
         clientX: 104,
         clientY: 104,
         pointerId: 1,
@@ -1952,6 +1998,7 @@ describe("Warship box selection (Shift+drag)", () => {
     inputHandler["onPointerUp"](
       new PointerEvent("pointerup", {
         button: 0,
+        shiftKey: true,
         clientX: 104,
         clientY: 104,
         pointerId: 1,

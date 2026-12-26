@@ -136,7 +136,6 @@ describe("Cosmetic locker integration", () => {
     const translations = {
       "common.back": "Back",
       "inventory.equipped": "Equipped",
-      "inventory.loadout": "Loadout",
       "inventory.showing_effects": "{count} effects equipped",
       "store.cosmetics": "Cosmetics",
       "store.crowns": "Crowns",
@@ -289,11 +288,6 @@ describe("Cosmetic locker integration", () => {
       expect(swatch.type).toBe("button");
     }
 
-    expect(
-      inventory
-        .querySelector("inventory-loadout-bar")
-        ?.querySelector(".overflow-x-auto"),
-    ).toBeTruthy();
     expect(
       inventory.querySelector("[data-inventory-grid]")?.classList,
     ).toContain("grid-cols-2");

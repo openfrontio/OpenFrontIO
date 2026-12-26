@@ -64,6 +64,9 @@ const SHOCKWAVE_STRIDE = SHOCKWAVE_FLOATS * 4; // bytes
  * Calculates shockwave/sparkle explosion duration in milliseconds,
  * clamped between 100ms and 15,000ms.
  */
+/** The longest a blast plays, whatever its size and speed. */
+export const MAX_EXPLOSION_DURATION_MS = 15_000;
+
 export function calculateExplosionDurationMs(
   params: NukeExplosionRenderParams | undefined,
   defaultDurationMs: number,
@@ -72,7 +75,7 @@ export function calculateExplosionDurationMs(
   const widthPx = params.maxRadius * 2;
   return Math.min(
     Math.max((widthPx / Math.max(params.speed, 0.001)) * 1000, 100),
-    15_000,
+    MAX_EXPLOSION_DURATION_MS,
   );
 }
 

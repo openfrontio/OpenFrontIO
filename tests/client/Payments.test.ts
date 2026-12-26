@@ -6,17 +6,25 @@ vi.mock("../../src/client/Api", () => ({
   invalidateUserMe: vi.fn(),
 }));
 
+const sessionSub = vi.hoisted(() => vi.fn((): string | null => null));
+vi.mock("../../src/client/Auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Auth")>()),
+  currentSessionSub: sessionSub,
+}));
+
 vi.mock("../../src/client/Utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/client/Utils")>()),
   translateText: vi.fn((key: string) => key),
 }));
 
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import type { PaymentsCheckoutResult } from "../../src/client/Api";
 import {
   createPaymentsCheckout,
   finalizeSteamOrder,
   invalidateUserMe,
 } from "../../src/client/Api";
+import { rememberPublicId } from "../../src/client/Auth";
 import {
   classifyPurchaseReturn,
   drainPendingSteamAuthorizations,
@@ -25,6 +33,8 @@ import {
   reportPendingSteamAuthorizations,
   sellsOnlyThroughPlay,
   setPurchaseAccountRefresh,
+  createInlinePaymentIntent,
+  starterPackRefusedAsUsed,
   startPurchase,
   STEAM_OVERLAY_TIMEOUT_MS,
   steamMicroTxn,
@@ -856,6 +866,72 @@ describe("startPurchase — error mapping", () => {
       outcome: "error",
       message: "You already subscribe through Stripe.",
       refetchCatalog: false,
+    });
+  });
+
+  it("explains a starter pack the player already bought", async () => {
+    expect(
+      await failWith({ ok: false, code: "starter_pack_used", sentAs: "me" }),
+    ).toEqual({
+      outcome: "error",
+      message: "store.starter_pack_used",
+      refetchCatalog: false,
+      // Our copy of the account is out of date.
+      refreshAccount: true,
+    });
+  });
+
+  it("remembers a used starter pack for the account that was refused", async () => {
+    for (const [refused, buy] of [
+      ["a1", () => startPurchase(PACK, { navigate })],
+      ["a2", () => createInlinePaymentIntent(PACK)],
+    ] as const) {
+      sessionSub.mockReturnValue(refused);
+      checkoutMock.mockResolvedValueOnce({
+        ok: false,
+        code: "starter_pack_item_owned",
+      });
+      await buy();
+      expect(starterPackRefusedAsUsed("starter_pack", false)).toBe(false);
+
+      // Someone else is signed in by the time the answer lands.
+      sessionSub.mockReturnValue("someone");
+      checkoutMock.mockResolvedValueOnce({
+        ok: false,
+        code: "starter_pack_used",
+        sentAs: refused,
+      });
+      await buy();
+      expect(starterPackRefusedAsUsed("starter_pack", false)).toBe(false);
+
+      sessionSub.mockReturnValue(refused);
+      expect(starterPackRefusedAsUsed("starter_pack", false)).toBe(true);
+      expect(starterPackRefusedAsUsed("another_pack", false)).toBe(false);
+    }
+  });
+
+  it("still knows the refused account while its token is missing", async () => {
+    const me = (publicId: string) =>
+      ({ player: { publicId } }) as unknown as UserMeResponse;
+    rememberPublicId("sub-a", "player-a");
+    rememberPublicId("sub-b", "player-b");
+    await failWith({ ok: false, code: "starter_pack_used", sentAs: "sub-a" });
+    sessionSub.mockReturnValue(null);
+    expect(starterPackRefusedAsUsed("starter_pack", me("player-a"))).toBe(true);
+    expect(starterPackRefusedAsUsed("starter_pack", me("player-b"))).toBe(
+      false,
+    );
+    expect(starterPackRefusedAsUsed("starter_pack", false)).toBe(false);
+  });
+
+  it("explains a starter pack with an item the player already owns", async () => {
+    expect(
+      await failWith({ ok: false, code: "starter_pack_item_owned" }),
+    ).toEqual({
+      outcome: "error",
+      message: "store.starter_pack_item_owned",
+      refetchCatalog: false,
+      refreshAccount: true,
     });
   });
 

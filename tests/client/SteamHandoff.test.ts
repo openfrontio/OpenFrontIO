@@ -52,6 +52,20 @@ describe("steamHandoffMode", () => {
     expect(steamHandoffMode(settings("steam", true), "?spectate")).toBe("none");
   });
 
+  it("keeps a link that names a player to follow in the browser", () => {
+    // The Steam launch carries only the game id, so the player would be lost.
+    expect(
+      steamHandoffMode(settings("steam", true), "?player=SYNTHPUBLIC1"),
+    ).toBe("none");
+    expect(
+      steamHandoffMode(settings("ask", true), "?player=SYNTHPUBLIC1"),
+    ).toBe("none");
+    // An invalid one follows nobody, so the link is an ordinary lobby link.
+    expect(steamHandoffMode(settings("steam", true), "?player=%3Cx%3E")).toBe(
+      "steam",
+    );
+  });
+
   it("never hands off from inside the desktop shell", () => {
     (window as { openfrontDesktop?: unknown }).openfrontDesktop = { steam: {} };
     expect(steamHandoffMode(settings("steam", true), "")).toBe("none");
@@ -75,7 +89,7 @@ describe("launchSteamJoin", () => {
     const listener = add.mock.calls.find(([type]) => type === "load")?.[1];
     expect(listener).toBeDefined();
     cancel();
-    expect(remove).toHaveBeenCalledWith("load", listener);
+    expect(remove).toHaveBeenCalledWith("load", listener, { once: true });
 
     readyState.mockRestore();
     add.mockRestore();

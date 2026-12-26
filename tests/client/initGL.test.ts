@@ -29,16 +29,32 @@ function fakeContext(
 
 // initGL distinguishes the accelerated request from the probe by the presence
 // of failIfMajorPerformanceCaveat in the attrs, so the stub branches on it.
+// A failed getContext fires webglcontextcreationerror on the canvas before
+// returning; `creationError` is the message it carries.
 function stubGetContext(opts: {
   accelerated: WebGL2RenderingContext | null;
   probe: WebGL2RenderingContext | null;
+  creationError?: string;
 }) {
   return vi
     .spyOn(HTMLCanvasElement.prototype, "getContext")
-    .mockImplementation(((_type: string, attrs?: WebGLContextAttributes) =>
-      attrs?.failIfMajorPerformanceCaveat
+    .mockImplementation(function (
+      this: HTMLCanvasElement,
+      _type: string,
+      attrs?: WebGLContextAttributes,
+    ) {
+      const gl = attrs?.failIfMajorPerformanceCaveat
         ? opts.accelerated
-        : opts.probe) as any);
+        : opts.probe;
+      if (gl === null && opts.creationError !== undefined) {
+        this.dispatchEvent(
+          Object.assign(new Event("webglcontextcreationerror"), {
+            statusMessage: opts.creationError,
+          }),
+        );
+      }
+      return gl;
+    } as any);
 }
 
 describe("initGL", () => {
@@ -71,6 +87,35 @@ describe("initGL", () => {
     if (res.status === "software") {
       expect(res.renderer).toBe("Google SwiftShader");
     }
+  });
+
+  it.each([
+    // Firefox ignores failIfMajorPerformanceCaveat by default and passes the
+    // WARP name through its renderer sanitizer.
+    "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0), or similar",
+    // Chrome's unsanitized ANGLE string for WARP.
+    "ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    // Firefox's sanitized llvmpipe.
+    "llvmpipe, or similar",
+  ])("reports software for the software renderer %s", (renderer) => {
+    stubGetContext({ accelerated: fakeContext(renderer), probe: null });
+
+    const res = initGL(document.createElement("canvas"));
+
+    expect(res.status).toBe("software");
+    expect(res.gl).toBeNull();
+  });
+
+  it("does not gate a renderer masked by resistFingerprinting", () => {
+    // RFP reports "Mozilla" for every GPU, so it can't be classified; its
+    // MAX_TEXTURE_SIZE cap is what surfaces it (as "limited").
+    const accel = fakeContext("Mozilla", 2048);
+    stubGetContext({ accelerated: accel, probe: null });
+
+    const res = initGL(document.createElement("canvas"));
+
+    expect(res.status).toBe("limited");
+    expect(res.gl).toBe(accel);
   });
 
   it("requests the accelerated context with the caller's attrs plus the caveat flag", () => {
@@ -158,6 +203,46 @@ describe("initGL", () => {
     expect(res.status).toBe("unsupported");
     expect(res.gl).toBeNull();
   });
+
+  it("reports blocked when Chromium has blocked the site after a GPU reset", () => {
+    stubGetContext({
+      accelerated: null,
+      probe: null,
+      creationError: "Web page caused context loss and was blocked",
+    });
+
+    const res = initGL(document.createElement("canvas"));
+
+    expect(res.status).toBe("blocked");
+    if (res.status === "blocked") {
+      expect(res.statusMessage).toBe(
+        "Web page caused context loss and was blocked",
+      );
+    }
+  });
+
+  it("keeps the browser's message on an unsupported result", () => {
+    stubGetContext({
+      accelerated: null,
+      probe: null,
+      creationError: "Could not create a WebGL2 context",
+    });
+
+    const res = initGL(document.createElement("canvas"));
+
+    expect(res.status).toBe("unsupported");
+    if (res.status === "unsupported") {
+      expect(res.statusMessage).toBe("Could not create a WebGL2 context");
+    }
+  });
+
+  it("returns the GPU renderer string on an ok context", () => {
+    stubGetContext({ accelerated: fakeContext("Apple M1"), probe: null });
+
+    const res = initGL(document.createElement("canvas"));
+
+    expect(res.status === "ok" && res.renderer).toBe("Apple M1");
+  });
 });
 
 describe("GLUnavailableError", () => {
@@ -168,5 +253,12 @@ describe("GLUnavailableError", () => {
     expect(err.name).toBe("GLUnavailableError");
     expect(err.glStatus).toBe("software");
     expect(err.renderer).toBe("SwiftShader");
+  });
+
+  it("carries the browser's creation-error message", () => {
+    const err = new GLUnavailableError("blocked", "", "was blocked");
+
+    expect(err.glStatus).toBe("blocked");
+    expect(err.statusMessage).toBe("was blocked");
   });
 });

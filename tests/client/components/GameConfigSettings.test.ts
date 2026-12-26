@@ -76,4 +76,24 @@ describe("GameConfigSettings advanced settings", () => {
     expect(option.closest("[inert]")).not.toBeNull();
     expect(el.querySelector("map-picker")!.closest("[inert]")).not.toBeNull();
   });
+
+  it("showCustomMap leaves map search for the Custom tab", async () => {
+    const input = el.querySelector<HTMLInputElement>(
+      'input[placeholder="map_component.search_maps"]',
+    )!;
+    input.value = "world";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    const picker = el.querySelector("map-picker") as HTMLElement & {
+      searchQuery: string;
+      showCustomTab: () => void;
+    };
+    expect(picker.searchQuery).toBe("world");
+    picker.showCustomTab = vi.fn();
+
+    el.showCustomMap();
+    await el.updateComplete;
+    expect(picker.searchQuery).toBe("");
+    expect(picker.showCustomTab).toHaveBeenCalled();
+  });
 });

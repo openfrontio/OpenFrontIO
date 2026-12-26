@@ -26,15 +26,19 @@ export interface LobbyTeamClient {
   readonly teamIndex?: number | null;
 }
 
-/** Resolves the nation count for `gameConfig` using the map's manifest default. */
+/**
+ * Resolves the nation count for `gameConfig` using the map's manifest default.
+ * A custom map isn't in the stock map list: `customMapNations` is its count.
+ */
 export function nationCountForConfig(
   gameConfig: GameConfig,
   numHumans: number,
+  customMapNations = 0,
 ): number {
   const mapInfo = maps.find((m) => m.type === gameConfig.gameMap);
   return nationCountForGame(
     gameConfig,
-    mapInfo?.defaultNationCount ?? 0,
+    mapInfo?.defaultNationCount ?? customMapNations,
     numHumans,
   );
 }
@@ -94,7 +98,7 @@ export function resolveTeamIndices<T extends LobbyTeamClient>(
   clients: readonly T[],
   gameConfig: GameConfig,
   friendsFor: (client: T) => ClientID[] | undefined,
-  opts?: { omitKickedClans?: boolean },
+  opts?: { omitKickedClans?: boolean; customMapNations?: number },
 ): Map<ClientID, number> | undefined {
   const playerTeams = gameConfig.playerTeams;
   if (
@@ -107,7 +111,8 @@ export function resolveTeamIndices<T extends LobbyTeamClient>(
   }
 
   const totalPlayers =
-    clients.length + nationCountForConfig(gameConfig, clients.length);
+    clients.length +
+    nationCountForConfig(gameConfig, clients.length, opts?.customMapNations);
   if (resolveTeamBounds(playerTeams, totalPlayers) === null) {
     return undefined;
   }

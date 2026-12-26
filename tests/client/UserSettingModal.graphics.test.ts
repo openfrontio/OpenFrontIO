@@ -212,6 +212,13 @@ describe("Graphics tab: advanced options in the graphics panel", () => {
     expect(new UserSettings().hudOpacity()).toBe(0.5);
     const style = document.documentElement.style;
     expect(style.getPropertyValue("--hud-opacity")).toBe("0.5");
+    // Glass below 100%: the panels keep their blur.
+    const root = document.documentElement;
+    expect(root.classList.contains("hud-opaque")).toBe(false);
+    slide(el, "hud-opacity-slider", 100);
+    expect(root.classList.contains("hud-opaque")).toBe(true);
+    slide(el, "hud-opacity-slider", 50);
+    expect(root.classList.contains("hud-opaque")).toBe(false);
 
     // Lighting: both sliders are presented inverted/remapped, so the stored
     // value is not the slider value.

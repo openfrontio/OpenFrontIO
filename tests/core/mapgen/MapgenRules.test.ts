@@ -211,6 +211,14 @@ test("thumbnailPixels colours land by elevation and water by depth", () => {
   expect([...half.rgba]).toEqual([190, 211, 138, 255]);
 });
 
+test("thumbnailPixels with opaqueWater keeps impassable terrain transparent", () => {
+  const map4x = Uint8Array.from([X, 0, 0x20 | 3, 0]);
+  expect([...thumbnailPixels(map4x, 4, 1, undefined, true).rgba]).toEqual([
+    ...[0, 0, 0, 0],
+    ...[68, 130, 178, 255],
+  ]);
+});
+
 test("generateMap crops to a multiple of 4 and refuses a map with no land", () => {
   const image = (blue: number) => ({
     kind: "nrgba8" as const,

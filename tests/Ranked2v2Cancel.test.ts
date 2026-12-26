@@ -60,6 +60,16 @@ describe("Ranked 2v2 cancellation", () => {
     expect(game.getWinner()).toBeNull();
   });
 
+  it("cancels a casual (matchmade, unrated) 2v2 when a player didn't spawn", async () => {
+    const game = await setupTeamGame({ matchmade: true });
+    spawnPlayers(game, 3);
+
+    const wins = collectWinUpdates(game);
+
+    expect(wins).toHaveLength(1);
+    expect(wins[0].winner).toBeUndefined();
+  });
+
   it("ends the game with no winner when a player never joined", async () => {
     // Only 3 players are in the game at all (the 4th never connected, so it
     // isn't in the start info), even though all present players spawned.

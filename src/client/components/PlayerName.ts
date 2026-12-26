@@ -1,8 +1,10 @@
 import { isVerifiedUsername } from "@openfront/shared/ApiSchemas";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import { html, LitElement, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { translateText } from "../Utils";
 import "./CopyButton";
+import { staffTagTemplate } from "./StaffTag";
 import { usernameText } from "./ui/UsernameText";
 import { verifiedBadge } from "./ui/VerifiedBadge";
 
@@ -27,6 +29,9 @@ export class PlayerName extends LitElement {
   // Styling override for the clickable name (e.g. leaderboard rows keep
   // their original bold look instead of the publicId-chip look).
   @property({ type: String }) nameClass = "";
+  // The staff tag, drawn before the name in place of a clan tag (null for
+  // none). Display only.
+  @property({ attribute: false }) staffRole: StaffRole | null = null;
 
   createRenderRoot() {
     return this;
@@ -51,6 +56,11 @@ export class PlayerName extends LitElement {
     // (dates, role chips) while keeping the badge glued to the name.
     return html`
       <span class="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+        ${
+          this.staffRole
+            ? staffTagTemplate(this.staffRole, true, "text-base")
+            : nothing
+        }
         ${
           this.onNameClick
             ? html`<button

@@ -65,10 +65,17 @@ export class GameManager {
     gameID: GameID,
     lastTurn: number = 0,
     identityUpdate?: { username: string; clanTag: string | null },
+    hideStaff: boolean = false,
   ): boolean {
     const game = this.games.get(gameID);
     if (!game) return false;
-    return game.rejoinClient(ws, persistentID, lastTurn, identityUpdate);
+    return game.rejoinClient(
+      ws,
+      persistentID,
+      lastTurn,
+      identityUpdate,
+      hideStaff,
+    );
   }
 
   createGame(
@@ -79,6 +86,8 @@ export class GameManager {
     publicGameType?: PublicGameType,
     matchmakingTeams?: string[][],
     matchmakingClanTags?: string[],
+    matchmade = false,
+    adminBotCreated = false,
   ): GameServer | null {
     if (this.games.has(id)) {
       this.log.warn("cannot create game, id already exists", { gameID: id });
@@ -113,6 +122,8 @@ export class GameManager {
         publicGameType,
         matchmakingTeams,
         matchmakingClanTags,
+        matchmade,
+        adminBotCreated,
       },
       {
         gatekeeper: this.gatekeeper,
@@ -176,6 +187,7 @@ export class GameManager {
     const active = new Map<GameID, GameServer>();
     for (const [id, game] of this.games) {
       game.pruneStaleClients();
+      game.closeIfHostGone();
       const phase = game.phase();
       if (phase === GamePhase.Lobby) {
         game.maybeAutoStartListed();
@@ -202,6 +214,9 @@ export class GameManager {
             // Start game on delay to allow time for clients to connect.
             setTimeout(() => {
               try {
+                if (game.hasEnded()) {
+                  return;
+                }
                 // The roster can empty inside the delay, and start() does not
                 // check: it would emit a playerless match_started and run
                 // turns for nobody. Held rather than cancelled, because a

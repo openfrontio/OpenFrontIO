@@ -6,7 +6,9 @@ import type {
   Winner,
 } from "@openfront/engine-api/Schemas";
 import type {
+  CapsBoosterBonus,
   GameXpEligible,
+  GameXpResponse,
   Progress,
   UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
@@ -27,7 +29,13 @@ import {
   TUTORIAL_VIDEO_URL,
 } from "../../../client/Utils";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
-import { knownSignedOut, sessionUncertain, userAuth } from "../../Auth";
+import {
+  currentPublicId,
+  currentSessionSub,
+  knownSignedOut,
+  sessionUncertain,
+  userAuth,
+} from "../../Auth";
 import "../../components/CosmeticCard";
 import {
   CARD_ITEM_GROUP,
@@ -56,8 +64,11 @@ import {
 import type { GameXpPanelState } from "../../components/GameXpPanel";
 import type { LegendCeremony } from "../../components/LegendCeremony";
 import type { OfIconName } from "../../components/OfIcon";
+import "../../components/deluxe/DeluxeOffer";
+import "../../components/SteamWishlist";
 import { Controller } from "../../Controller";
 import {
+  broadcastFreshUserMe,
   currentPrice,
   fetchCosmetics,
   getCachedCosmetics,
@@ -67,10 +78,12 @@ import {
 } from "../../Cosmetics";
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
-import { gamePortal } from "../../GamePortal";
+import { promptPlace } from "../../FeedbackPlacement";
+import { type FeedbackPrompt, feedbackPrompt } from "../../FeedbackPollApi";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
-import "../../components/SteamWishlist";
+import { gamePortal } from "../../GamePortal";
+import { all, on, whileConnected } from "../../Lifecycle";
 import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import type { MatchmakingMode } from "../../Matchmaking";
@@ -82,9 +95,16 @@ import {
 } from "../../MomentShare";
 import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
+import "../../components/PrestigeReasonCard";
+import { prestigeReasonPrompt } from "../../PrestigeReasonApi";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
+import "../../components/FeedbackPollCard";
 import { resolveXpAccount } from "../../ProgressionAccount";
-import { fetchProgressionConfig, pollGameXp } from "../../ProgressionApi";
+import {
+  fetchProgressionConfig,
+  pollCapsBooster,
+  pollGameXp,
+} from "../../ProgressionApi";
 import { promotionsHidden } from "../../Promotions";
 import {
   applyGameXp,
@@ -93,19 +113,36 @@ import {
   recordPendingXp,
   withPendingXp,
 } from "../../ProvisionalProgress";
+import "../../scenario/MakeYourOwnCta";
 import {
   loadProvisionalXp,
   type ProvisionalXp,
   provisionalXpRules,
   reconcileXp,
 } from "../../ProvisionalXpAtDeath";
-import { requeueModeForRankedType } from "../../RequeueUrl";
+import { requeueModeForGame } from "../../RequeueUrl";
+import { currentCtaVariant } from "../../scenario/MakeYourOwnEnv";
+import {
+  rateableScenario,
+  type RateableScenario,
+} from "../../scenario/RateableScenario";
+import { canUseScenarioEditor } from "../../scenario/ScenarioEditorRoute";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
-import { StoreTracker } from "../../StoreTracking";
+import { WIN_OFFER_DELAY_MS } from "../../StarterPackOffer";
+import {
+  maybeOfferStarterPack,
+  prepareOffer,
+  starterOfferDeps,
+} from "../../StarterPackOfferTrigger";
+import { trackLoginPrompt } from "../../tracking/LoginTracking";
+import { XpPanelViews } from "../../tracking/ProgressionTracking";
+import { StoreTracker } from "../../tracking/StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
+import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { UserSettings } from "../../UserSettings";
 import { shareGame } from "../../utilities/ShareGame";
 import { GameView } from "../../view";
+import { activeBooster } from "../../XpBoostersApi";
 import { endScreenStats, type EndScreenStats } from "../EndScreenStats";
 import { HUD_BUTTON_MAIN, HUD_BUTTON_QUIET } from "../HudModal";
 import type { EndCardClan, EndCardMode } from "./EndCardSection";
@@ -158,6 +195,12 @@ function loadGameXpPanel(): void {
 // when the win screen finds the viewer has a rating to show.
 function loadFfaRatingPanel(): Promise<unknown> {
   return import("../../components/ffaRating/FfaRatingPanel");
+}
+
+// The vote panel is fetched only after a game on a published scenario or
+// map.
+function loadScenarioVotePanel(): Promise<unknown> {
+  return import("../../scenario/ScenarioVotePanel");
 }
 
 // The glyphs proprietary/fonts/OpenFront.ttf has. A title with any other
@@ -286,11 +329,25 @@ export class WinModal extends LitElement implements Controller {
   // no progression, a spectator or a replay never see the section at all.
   @state()
   private xpView: GameXpPanelState = { kind: "hidden" };
+  // What a Caps booster added to the win, when it came after the XP.
+  @state()
+  private lateCapsBooster: CapsBoosterBonus | null = null;
+  // The player won this game. Unlike isWin (the screen's gold title), it
+  // stays set if they play on and die.
+  private wonGame = false;
   // The FFA rating this game may have changed; null shows no panel.
   @state()
   private ffaRating: FfaRatingGame | null = null;
   // Decided once per game.
   private ffaRatingChecked = false;
+  // The published scenario or map to rate; null shows no vote panel.
+  @state()
+  private scenarioVote: RateableScenario | null = null;
+  private scenarioVoteChecked = false;
+  // The published scenario or map just played, for its credit and the
+  // "make your own" promo; set for anyone who played it, signed in or not.
+  @state()
+  private makeYourOwn: RateableScenario | null = null;
   // Polling starts once, at the end of the game.
   private xpPolling = false;
   private xpAbort: AbortController | null = null;
@@ -302,6 +359,16 @@ export class WinModal extends LitElement implements Controller {
   // out (or unknown): no share button.
   @state()
   private sharePublicId = "";
+  // The feedback round to ask about, once this game's XP has been shown, and
+  // the account it was read for. Kept until the player closes it: their own
+  // answer must not take the thanks away.
+  @state()
+  private feedback: FeedbackPrompt | null = null;
+  // The account to ask why it hasn't prestiged. Never beside the poll.
+  @state()
+  private prestigeReasonFor: string | null = null;
+  // Asked at most once per game.
+  private feedbackChecked = false;
   // The provisional figure shown at death (or, for a player still in the
   // game, at its end), if any: the server's figure is compared with it.
   private provisionalXp: ProvisionalXp | null = null;
@@ -347,6 +414,12 @@ export class WinModal extends LitElement implements Controller {
 
   constructor() {
     super();
+    whileConnected(this, () =>
+      all(
+        on(document, COSMETICS_CHANGED, this.onCosmeticsChanged),
+        on(document, "userMeResponse", this.onUserMe),
+      ),
+    );
   }
 
   render() {
@@ -389,9 +462,12 @@ export class WinModal extends LitElement implements Controller {
             ></end-card-section>
             <game-xp-panel
               .view=${this.xpView}
+              .lateCapsBooster=${this.lateCapsBooster}
               .onScreen=${this.isVisible}
-              @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) =>
-                (this.xpSettled = e.detail)}
+              @xp-reveal-settled=${(e: CustomEvent<GameXpPanelState>) => {
+                this.xpSettled = e.detail;
+                void this.offerFeedbackPoll();
+              }}
               .gameType=${this.game?.config().gameConfig().gameType ?? null}
               @xp-legend=${this.onXpLegend}
             ></game-xp-panel>
@@ -403,6 +479,32 @@ export class WinModal extends LitElement implements Controller {
                     .gameId=${this.ffaRating.gameId}
                     .lobbyHumans=${this.ffaRating.lobbyHumans}
                   ></ffa-rating-panel>`
+            }
+            ${
+              this.scenarioVote === null
+                ? nothing
+                : html`<scenario-vote-panel
+                    class="mt-3 block"
+                    .scenario=${this.scenarioVote}
+                  ></scenario-vote-panel>`
+            }
+            ${
+              this.feedback === null
+                ? nothing
+                : html`<feedback-poll-card
+                    .round=${this.feedback.round}
+                    .account=${this.feedback.account}
+                    @feedback-closed=${() => (this.feedback = null)}
+                  ></feedback-poll-card>`
+            }
+            ${
+              this.prestigeReasonFor === null
+                ? nothing
+                : html`<prestige-reason-card
+                    .account=${this.prestigeReasonFor}
+                    @prestige-reason-closed=${() =>
+                      (this.prestigeReasonFor = null)}
+                  ></prestige-reason-card>`
             }
             ${this.innerHtml()}
           </div>
@@ -773,21 +875,71 @@ export class WinModal extends LitElement implements Controller {
       // The Steam desktop build has nothing to wishlist, and the Android app
       // must not send the player to another store — fall through to the
       // other promos so the box is never empty.
-      canWishlist: !isDesktopShell(),
+      // A player with the editor owns Deluxe, so the game too.
+      canWishlist: !isDesktopShell() && !this.hasEditor(),
+      deluxe: this.sellsDeluxe(),
       rand: this.rand,
       hasLooks: looks.length > 0,
       canSell: !promotionsHidden(this.userSettings),
     });
   }
 
+  // Who owns the game but not Deluxe gets Deluxe in the Steam slot: the base
+  // game is no use to them. The same rule as the "make your own" button. A
+  // decoration like the looks: on any failure, the promo is as before.
+  private sellsDeluxe(): boolean {
+    try {
+      return (
+        currentCtaVariant(
+          lastUserMeResponse()?.response ?? false,
+          this.userSettings,
+        ) === "deluxe_store"
+      );
+    } catch (error) {
+      console.warn("Deluxe promo left off the end screen:", error);
+      return false;
+    }
+  }
+
+  private hasEditor(): boolean {
+    try {
+      return canUseScenarioEditor(lastUserMeResponse()?.response ?? false);
+    } catch {
+      return false;
+    }
+  }
+
+  // The "make your own" promo is on this end screen: a custom map or
+  // scenario game, and a player it is for (not a portal, a mobile app, or a
+  // Steam player with promotions off). Where it isn't, the usual promotion
+  // stays.
+  private ctaShown(): boolean {
+    return (
+      this.makeYourOwn !== null &&
+      currentCtaVariant(
+        lastUserMeResponse()?.response ?? false,
+        this.userSettings,
+      ) !== "hidden"
+    );
+  }
+
   innerHtml() {
     // Poki doesn't allow promoting other platforms (see SteamWishlist), and
     // an outbound Discord link is the same kind of thing.
     if (gamePortal.name() === "poki") return nothing;
+    // A game on a map or scenario a player made: its credit, over the Deluxe
+    // offer or, for a player who has the editor, today's promo.
+    if (this.ctaShown()) return this.makeYourOwnPromo();
+    return this.turnPromo();
+  }
 
+  // Today's promo: the looks, or the random turn.
+  private turnPromo() {
     switch (this.promo()) {
       case "steam":
         return this.steamWishlist();
+      case "deluxe":
+        return this.deluxePromo();
       case "discord":
         return this.discordDisplay();
       case "tutorial":
@@ -796,6 +948,15 @@ export class WinModal extends LitElement implements Controller {
         return nothing;
       case "loadout": {
         const looks = this.lookRows();
+        // Its buy buttons say "Sign in to buy" while signed out. On a phone
+        // they show once the row is opened, which the row reports itself.
+        if (
+          this.isVisible &&
+          !this.signedIn &&
+          window.matchMedia?.("(min-width: 640px)").matches
+        ) {
+          trackLoginPrompt("end_game");
+        }
         return html`<loadout-row
           .looks=${looks === "pending" ? [] : looks}
           .owned=${
@@ -977,6 +1138,49 @@ export class WinModal extends LitElement implements Controller {
     `;
   }
 
+  // Who made the map, and the Deluxe offer to make one, every time: the
+  // moment the offer makes the most sense. A player who already has the
+  // editor gets the credit's own link to it, and today's promo under it. The
+  // credit shows once the map's author is known, and not at all for a map
+  // the API no longer has: the slot is never left empty for it.
+  makeYourOwnPromo(): TemplateResult {
+    const variant = currentCtaVariant(
+      lastUserMeResponse()?.response ?? false,
+      this.userSettings,
+    );
+    const store = variant === "deluxe_store" || variant === "game_store";
+    return html`<div data-win-make-your-own class="flex flex-col gap-2">
+      <make-your-own-cta
+        class="block text-center empty:hidden"
+        .placement=${"end_screen"}
+        .kind=${this.makeYourOwn?.kind ?? "map"}
+        .scenarioId=${this.makeYourOwn?.id ?? ""}
+        .link=${!store}
+      ></make-your-own-cta>
+      ${
+        store
+          ? html`<deluxe-offer
+              data-win-promo="make_your_own"
+              variant="compact"
+              campaign="make_your_own_end_screen"
+              placement="end_screen"
+            ></deluxe-offer>`
+          : this.turnPromo()
+      }
+    </div>`;
+  }
+
+  // The Deluxe offer, in the slot the base game's widget would take. It
+  // counts itself seen once it is on screen (DeluxeOffer).
+  deluxePromo(): TemplateResult {
+    return html`<deluxe-offer
+      data-win-promo="deluxe"
+      variant="compact"
+      campaign="win_modal_deluxe"
+      placement="end_promo"
+    ></deluxe-offer>`;
+  }
+
   steamWishlist(): TemplateResult {
     return html`
       <div data-win-promo="steam" class="rounded-lg bg-white/6 p-3">
@@ -1050,6 +1254,7 @@ export class WinModal extends LitElement implements Controller {
       {
         username: player.name(),
         clanTag: player.clanTag(),
+        staff: player.staffRole() ?? undefined,
         badge: lobbyLevelBadge(this.game.gameID(), clientID) ?? null,
         card,
       },
@@ -1222,6 +1427,9 @@ export class WinModal extends LitElement implements Controller {
     if (me === undefined) return;
     const call = ++this.userMeCall;
     if (me !== false) {
+      const { publicId } = me.player;
+      if (publicId !== this.feedback?.account) this.feedback = null;
+      if (publicId !== this.prestigeReasonFor) this.prestigeReasonFor = null;
       this.signedIn = true;
       this.viewerAccount = me.player.publicId ?? null;
       this.viewerFlares = me.player.flares ?? [];
@@ -1231,6 +1439,8 @@ export class WinModal extends LitElement implements Controller {
     // logout, to say so again.
     if (knownSignedOut()) {
       this.signedIn = false;
+      this.feedback = null;
+      this.prestigeReasonFor = null;
       this.viewerAccount = null;
       this.viewerFlares = [];
       return;
@@ -1246,10 +1456,47 @@ export class WinModal extends LitElement implements Controller {
     // cookie: that's "couldn't check", not signed out, so real Buy buttons
     // whose tap check re-reads.
     this.signedIn = session !== false || sessionUncertain();
-    if (!this.signedIn) this.viewerAccount = null;
+    if (!this.signedIn) {
+      this.viewerAccount = null;
+      this.feedback = null;
+      this.prestigeReasonFor = null;
+    }
     this.viewerFlares = [];
   }
   private userMeCall = 0;
+
+  // The server's XP result has been shown in full, so the game is over for
+  // good: ask for feedback, unless the player answered or closed this round, or
+  // is asked somewhere else. With no poll to show, the prestige question can
+  // take its place.
+  private async offerFeedbackPoll(): Promise<void> {
+    if (this.feedbackChecked) return;
+    this.feedbackChecked = true;
+    const call = this.userMeCall;
+    const account = await resolveXpAccount();
+    if (account.kind !== "signed_in") return;
+    const prompt =
+      promptPlace() === "end_screen" ? feedbackPrompt(account.me) : null;
+    // The prestige question goes by this game's XP, so only for the account
+    // that earned it: another may have signed in during the reveal.
+    const publicId =
+      prompt?.account ??
+      (this.xpView.kind === "result" &&
+      account.me.player.publicId === this.xpPublicId
+        ? prestigeReasonPrompt(account.me, this.xpView.data)
+        : null);
+    if (publicId === null) return;
+    // Signed out, or someone else signed in, while this was looked up.
+    const now = this.viewerAccount;
+    const left = !this.signedIn || (now !== null && now !== publicId);
+    if (call !== this.userMeCall && left) return;
+    // A token refresh can change the account with no profile broadcast. No
+    // token for now isn't another account; one not known yet is (as in
+    // FeedbackPollCard).
+    if (currentSessionSub() !== null && currentPublicId() !== publicId) return;
+    if (prompt !== null) this.feedback = prompt;
+    else this.prestigeReasonFor = publicId;
+  }
 
   // The finished game is left for the Inventory's Player card tab.
   private onEditCard = (): void => {
@@ -1260,13 +1507,12 @@ export class WinModal extends LitElement implements Controller {
     void gamePortal.gameplayStop();
     // The onboarding tutorial ends on its own card (OnboardingOverlay).
     if (this.game.config().gameConfig().tutorial === true) return;
-    this.requeueMode = requeueModeForRankedType(
-      this.game.config().gameConfig().rankedType,
-    );
+    this.requeueMode = requeueModeForGame(this.game.config().gameConfig());
     this.stats = stats ? this.statsNow() : null;
     this.isVisible = true;
     this.beginOfferPageView();
     this.requestUpdate();
+    this.scheduleStarterOffer();
     try {
       await this.loadPatternContent();
     } catch (error) {
@@ -1290,11 +1536,46 @@ export class WinModal extends LitElement implements Controller {
     };
   }
 
+  // The starter pack offer after a first single-player win (OPE-1091). It
+  // waits a moment so the result is seen first, and is dropped if the screen
+  // closes before then. Buying leaves the finished game for the store.
+  private starterOfferTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private scheduleStarterOffer(): void {
+    if (this.starterOfferTimer !== null) return;
+    const singleplayer =
+      this.game.config().gameConfig().gameType === GameType.Singleplayer;
+    // isWin, not wonGame: wonGame stays set after a win if the player plays
+    // on and dies, and the defeat screen must not get the win offer.
+    if (!singleplayer || !this.isWin) return;
+    this.starterOfferTimer = setTimeout(() => {
+      void maybeOfferStarterPack(
+        "win",
+        { isSingleplayerWin: true },
+        {
+          ...starterOfferDeps(),
+          stillWanted: () => this.isVisible && this.isWin,
+          prepare: () =>
+            prepareOffer((hash) => {
+              window.location.href = `/#${hash}`;
+            }),
+        },
+      );
+    }, WIN_OFFER_DELAY_MS);
+  }
+
   hide() {
     this.isVisible = false;
+    if (this.starterOfferTimer !== null) {
+      clearTimeout(this.starterOfferTimer);
+      this.starterOfferTimer = null;
+    }
     this.storeTracker?.flush();
     this.requestUpdate();
   }
+
+  // The XP panel's analytics: one xp_panel_view per state it is seen in.
+  private xpPanelViews = new XpPanelViews();
 
   // Store analytics for the offer: impressions of its cards and presses of
   // their buy buttons, placed as post_game like its purchases. Made on the
@@ -1314,6 +1595,16 @@ export class WinModal extends LitElement implements Controller {
   }
 
   protected updated(): void {
+    // What the XP panel shows while the screen is up. Not before its chunk
+    // defines the panel: until then nothing shows.
+    if (
+      this.isVisible &&
+      this.isConnected &&
+      this.game &&
+      customElements.get("game-xp-panel") !== undefined
+    ) {
+      this.xpPanelViews.shown(this.game, this.xpView);
+    }
     // Not once removed: disconnectedCallback disposed the tracker, and a late
     // offer load must not leave a new one behind.
     if (!this.isConnected || !this.isVisible || this.storeTracker === null) {
@@ -1342,9 +1633,11 @@ export class WinModal extends LitElement implements Controller {
 
   connectedCallback(): void {
     super.connectedCallback();
-    document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     this.unsubscribeLooks ??= onSavedLooksChanged(() => this.requestUpdate());
-    document.addEventListener("userMeResponse", this.onUserMe);
+    // The XP panel's view counts once its chunk lands (see updated()).
+    void customElements
+      .whenDefined("game-xp-panel")
+      .then(() => this.requestUpdate());
     if (this.xpPollAborted) {
       this.xpPollAborted = false;
       void this.updateXp(true);
@@ -1352,11 +1645,9 @@ export class WinModal extends LitElement implements Controller {
   }
 
   disconnectedCallback(): void {
-    document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
     this.xpAbort?.abort();
     this.unsubscribeLooks?.();
     this.unsubscribeLooks = null;
-    document.removeEventListener("userMeResponse", this.onUserMe);
     this.storeTracker?.dispose();
     this.storeTracker = null;
     super.disconnectedCallback();
@@ -1441,8 +1732,12 @@ export class WinModal extends LitElement implements Controller {
         // Its own signal, so a server that answers first stops the leftover
         // worker calls; a detach stops them too.
         const loadAbort = new AbortController();
-        const stopLoad = () => loadAbort.abort();
-        abort.signal.addEventListener("abort", stopLoad, { once: true });
+        const stopForwardingAbort = on(
+          abort.signal,
+          "abort",
+          () => loadAbort.abort(),
+          { once: true },
+        );
         const loaded = await Promise.race([
           this.loadProvisionalXp(progress, end, loadAbort.signal).catch(
             (err: unknown) => {
@@ -1459,7 +1754,7 @@ export class WinModal extends LitElement implements Controller {
         ]);
         clearTimeout(slow);
         loadAbort.abort();
-        abort.signal.removeEventListener("abort", stopLoad);
+        stopForwardingAbort();
         if (loaded !== null && !abort.signal.aborted) {
           provisional = loaded.provisional;
           this.provisionalXp = provisional;
@@ -1506,6 +1801,23 @@ export class WinModal extends LitElement implements Controller {
       if (result.eligible && (result.flares ?? []).length > 0) {
         invalidateUserMe();
       }
+      // A game a booster boosted (XP, or a Caps booster on a win) used one of
+      // its charges: refresh the profile and broadcast it, so the lobby
+      // badge, the card and the Inventory show what's left (or that the next
+      // queued booster has started).
+      if (
+        result.capsBooster !== undefined ||
+        (result.eligible && result.breakdown.boosterPermille !== undefined)
+      ) {
+        void broadcastFreshUserMe();
+      }
+      if (
+        result.capsBooster === undefined &&
+        this.wonPublicGame(result) &&
+        activeBooster(account.me.player.xpBoosters, "caps") !== null
+      ) {
+        void this.awaitCapsBooster(result);
+      }
       if (provisional === null) {
         this.xpView = { kind: "result", data: result };
         return;
@@ -1538,6 +1850,24 @@ export class WinModal extends LitElement implements Controller {
       console.warn("WinModal: XP section failed", err);
       this.xpView = { kind: "hidden" };
     }
+  }
+
+  // A public win, the only kind that pays Caps: by this client's result, or
+  // by the server's where they differ.
+  private wonPublicGame(result: GameXpResponse): boolean {
+    return (
+      this.game.config().gameConfig().gameType === GameType.Public &&
+      (this.wonGame || (result.eligible && result.breakdown.win > 0))
+    );
+  }
+
+  // The Caps a booster added are written after the XP: shows them once they
+  // are there, then refreshes the profile, since the charge is only used by
+  // then. Refreshed even if they never show, and carries on if the player
+  // leaves the end screen: the homepage card shows the wins left.
+  private async awaitCapsBooster(result: GameXpResponse): Promise<void> {
+    this.lateCapsBooster = await pollCapsBooster(result);
+    await broadcastFreshUserMe();
   }
 
   // Keeps an eligible provisional figure for the account, so the account
@@ -1710,6 +2040,7 @@ export class WinModal extends LitElement implements Controller {
       );
       this.eventBus.emit(new PlaySoundEffectEvent("defeat"));
       void this.updateXp(false);
+      void this.updateScenarioVote();
       void this.show();
     }
     const updates = this.game.updatesSinceLastTick();
@@ -1743,6 +2074,7 @@ export class WinModal extends LitElement implements Controller {
         if (wu.winner[1] === this.game.myPlayer()?.team()) {
           this.setTitle(translateText("win_modal.your_team"), true);
           this.isWin = true;
+          this.wonGame = true;
           void gamePortal.happytime();
         } else {
           this.setTitle(
@@ -1782,6 +2114,7 @@ export class WinModal extends LitElement implements Controller {
         ) {
           this.setTitle(translateText("win_modal.you_won"), true);
           this.isWin = true;
+          this.wonGame = true;
           void gamePortal.happytime();
         } else {
           this.setTitle(
@@ -1801,6 +2134,30 @@ export class WinModal extends LitElement implements Controller {
     if (winUpdates.length > 0) {
       void this.updateXp(true);
       void this.updateFfaRating();
+      void this.updateScenarioVote();
+    }
+  }
+
+  /**
+   * Asks the player to rate the published scenario or map they played on.
+   * The panel itself stays empty for a signed-out player or the author.
+   * Decided once per game, at its end or the player's death; spectators and
+   * replays aren't asked. Any failure shows nothing.
+   */
+  private async updateScenarioVote(): Promise<void> {
+    if (this.scenarioVoteChecked) return;
+    this.scenarioVoteChecked = true;
+    try {
+      const target = rateableScenario(
+        this.game.config().gameConfig(),
+        this.game.scenario(),
+      );
+      if (target === null || this.game.myPlayer() === null) return;
+      this.makeYourOwn = target;
+      await loadScenarioVotePanel();
+      this.scenarioVote = target;
+    } catch (err) {
+      console.warn("WinModal: no scenario vote panel", err);
     }
   }
 

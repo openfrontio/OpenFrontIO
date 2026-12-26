@@ -117,6 +117,25 @@ describe("o-modal tab row", () => {
     await modal.updateComplete;
     expect(row.scrollLeft).toBe(0);
   });
+
+  it("exposes Shadow DOM parts on tabs and the active indicator for cross-browser theming", async () => {
+    const modal = await render("stats");
+    const row = tabRow(modal);
+    const tabEls = [...row.querySelectorAll<HTMLElement>('[role="tab"]')];
+    expect(tabEls[0].getAttribute("part")).toBe("tab tab-active");
+    expect(tabEls[0].querySelector('[part="tab-indicator"]')).not.toBeNull();
+    for (const inactive of tabEls.slice(1)) {
+      expect(inactive.getAttribute("part")).toBe("tab");
+      expect(inactive.querySelector('[part="tab-indicator"]')).toBeNull();
+    }
+
+    modal.activeTab = "clans";
+    await modal.updateComplete;
+    expect(tabEls[0].getAttribute("part")).toBe("tab");
+    expect(tabEls[0].querySelector('[part="tab-indicator"]')).toBeNull();
+    expect(tabEls[2].getAttribute("part")).toBe("tab tab-active");
+    expect(tabEls[2].querySelector('[part="tab-indicator"]')).not.toBeNull();
+  });
 });
 
 describe("o-modal scroll-to-top", () => {

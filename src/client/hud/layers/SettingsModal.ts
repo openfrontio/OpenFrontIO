@@ -13,6 +13,7 @@ import {
   AlternateViewEvent,
   ToggleRenderDebugGuiEvent,
 } from "../../InputHandler";
+import { all, on, whileConnected } from "../../Lifecycle";
 import { type SavedGameError, uploadSavedGame } from "../../SavedGamesApi";
 import { lastUserMeResponse } from "../../UserMeBroadcast";
 import type { UserSettingModal } from "../../UserSettingModal";
@@ -106,6 +107,10 @@ export class SettingsModal extends LitElement implements Controller {
       this.requestUpdate();
     });
     this.eventBus.on(ShowSettingsModalEvent, (event) => {
+      const settings = document.getElementById(
+        "game-settings",
+      ) as UserSettingModal | null;
+      if (event.isVisible && settings?.isGraphicsPanelOpen?.()) return;
       this.isVisible = event.isVisible;
       this.shouldPause = event.shouldPause;
       this.wasPausedWhenOpened = event.isPaused;
@@ -149,18 +154,15 @@ export class SettingsModal extends LitElement implements Controller {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener("click", this.handleOutsideClick, true);
-    window.addEventListener("keydown", this.handleKeyDown);
-    this.isDesktopQuery?.addEventListener("change", this.handleMediaChange);
-  }
-
-  disconnectedCallback() {
-    window.removeEventListener("click", this.handleOutsideClick, true);
-    window.removeEventListener("keydown", this.handleKeyDown);
-    this.isDesktopQuery?.removeEventListener("change", this.handleMediaChange);
-    super.disconnectedCallback();
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "click", this.handleOutsideClick, true),
+        on(window, "keydown", this.handleKeyDown),
+        on(this.isDesktopQuery, "change", this.handleMediaChange),
+      ),
+    );
   }
 
   private handleOutsideClick = (event: MouseEvent) => {

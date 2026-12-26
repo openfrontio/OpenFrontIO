@@ -184,17 +184,20 @@ describe("GameHealthIndicators", () => {
     window.dispatchEvent(new Event("resize"));
     expect(element.style.getPropertyValue("--game-health-top")).toBe("");
 
-    // Tall open portrait leaderboard aside never gets --game-health-offset and never pushes the badge down.
+    // Tall open portrait leaderboard aside never gets --game-health-offset,
+    // moves the warning badge below it so z-900 never covers the badge, and
+    // does not push #game-bottom-hud down to follow the aside's height.
     const aside = document.createElement("aside");
     sidebar.appendChild(aside);
     vi.spyOn(aside, "getBoundingClientRect").mockReturnValue(
       new DOMRect(0, 0, centerX + 100, 600),
     );
     window.dispatchEvent(new Event("resize"));
-    expect(element.style.getPropertyValue("--game-health-top")).toBe("");
+    expect(element.style.getPropertyValue("--game-health-top")).toBe("608px");
     expect(sidebar.style.getPropertyValue("--game-health-offset")).toBe("");
+    // Badge height is 44px anchored at default top 8px (bottom 52px + 8px gap = 60px).
     expect(bottomHud.style.getPropertyValue("--game-health-offset")).toBe(
-      "calc(116px / var(--hud-zoom, 1))",
+      "calc(60px / var(--hud-zoom, 1))",
     );
     aside.remove();
 

@@ -233,6 +233,10 @@ describe("SocketIngress.receive", () => {
         type: "intent" as const,
         intent: { type: "set_lobby_scenario" as const, scenario: null },
       },
+      {
+        type: "intent" as const,
+        intent: { type: "set_lobby_map" as const, customMap: null },
+      },
     ];
 
     for (const msg of allowedMessages) {
@@ -297,8 +301,8 @@ describe("SocketIngress.attach", () => {
       sentAt: 0,
     });
 
-    await mockWsOf(client).trigger("close");
-    expect(view.onClose).toHaveBeenCalledWith(client);
+    await mockWsOf(client).trigger("close", 4200);
+    expect(view.onClose).toHaveBeenCalledWith(client, 4200);
   });
 
   it("reports a socket that closed before it was attached", () => {

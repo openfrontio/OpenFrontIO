@@ -12,6 +12,7 @@ import {
   type ResolvedCosmetic,
 } from "../Cosmetics";
 import { COSMETICS_CHANGED } from "../Experiments";
+import { all, on, whileConnected } from "../Lifecycle";
 import { fetchPlayPrices, sellsOnlyThroughPlay } from "../Payments";
 import {
   type PlayPrices,
@@ -125,11 +126,19 @@ export class NewsBox extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, COSMETICS_CHANGED, this.onCosmeticsChanged),
+        on(globalThis, SALE_BANNER_SETTING_EVENT, this.rerender),
+        on(document, "userMeResponse", this.onUserMe),
+      ),
+    );
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
-    globalThis.addEventListener(SALE_BANNER_SETTING_EVENT, this.rerender);
-    document.addEventListener("userMeResponse", this.onUserMe);
     this.userMe = lastUserMeResponse()?.response ?? false;
     void this.loadNews();
     void this.loadSales();
@@ -312,9 +321,6 @@ export class NewsBox extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
-    globalThis.removeEventListener(SALE_BANNER_SETTING_EVENT, this.rerender);
-    document.removeEventListener("userMeResponse", this.onUserMe);
     this.stopCycle();
     this.clearSaleTimer();
     if (this.awardsTimer !== null) clearTimeout(this.awardsTimer);

@@ -560,7 +560,15 @@ describe("format 1 documents", () => {
     ]);
     // The scenario's nations lose their spawns and keep the rest.
     expect(doc.nations.map((n) => Object.keys(n).sort())).toEqual(
-      Array(3).fill(["flag", "gold", "id", "name", "playable", "troops"]),
+      Array(3).fill([
+        "flag",
+        "gold",
+        "id",
+        "name",
+        "playable",
+        "team",
+        "troops",
+      ]),
     );
     expect(doc.nations.map((n) => n.name)).toEqual(["West", "East", "Nowhere"]);
     // It saves as this format.

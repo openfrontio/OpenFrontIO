@@ -9,6 +9,7 @@ import {
   type ColumnDef,
   columnsFor,
 } from "../hud/layers/lib/StatsColumns";
+import { all, on, whileConnected } from "../Lifecycle";
 import "./OfIcon";
 import { type ColumnId, type StatsTableKind } from "../StatsConstants";
 import { UserSettings } from "../UserSettings";
@@ -212,7 +213,7 @@ const ROW = "h-6 md:h-7 pb-px not-last:border-b not-last:border-white/5";
 // the HUD opacity like the panel: the rows passing under it are hidden, or
 // blurred like the map below full opacity, so no text shows through yours.
 const ROW_STATE: Record<RowState, string> = {
-  me: "bg-hud-panel bg-linear-to-r from-malibu-blue/25 to-malibu-blue/25 backdrop-blur-hud font-bold text-white",
+  me: "bg-hud-held bg-linear-to-r from-malibu-blue/25 to-malibu-blue/25 hud-backdrop font-bold text-white",
   mate: "font-bold text-white",
   other: "",
 };
@@ -245,7 +246,7 @@ const HOLD_BOTTOM = [
 ];
 // Held, your neighbours hide the rows passing under them as yours does. The
 // hover lies over that fill instead of replacing it.
-const NEAR_HELD = "bg-hud-panel backdrop-blur-hud";
+const NEAR_HELD = "bg-hud-held hud-backdrop";
 const NEAR_HELD_HOVER =
   "pointer-fine:hover:bg-linear-to-r pointer-fine:hover:from-white/6 pointer-fine:hover:to-white/6";
 // A dashed line on the held block's open side stands for the ranks between
@@ -453,6 +454,10 @@ export abstract class StatsTable extends LitElement {
 
   private rowHeightPx = FALLBACK_ROW_HEIGHT_PX;
   private viewportHeightPx = FALLBACK_VIEWPORT_HEIGHT_PX;
+  // What the heights above are read from, and the observer reading them.
+  private sizes: ResizeObserver | null = null;
+  private sizedScroller: HTMLElement | null = null;
+  private sizedRow: HTMLElement | null = null;
 
   // What the table keeps from one refresh to the next: whether the list
   // follows on from the last one, the rows that changed place since, for
@@ -485,6 +490,25 @@ export abstract class StatsTable extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "pointermove", this.onDocPointerMove),
+        on(window, "blur", this.onWindowBlur),
+      ),
+    );
+  }
+
+  disconnectedCallback() {
+    this.tip = null;
+    this.sizes?.disconnect();
+    this.sizes = null;
+    this.sizedScroller = null;
+    this.sizedRow = null;
+    super.disconnectedCallback();
+  }
+
   willUpdate(changed: Map<string, unknown>) {
     // A hidden table takes its headers, and so their tooltip, with it, and
     // the rows that were closing.
@@ -510,10 +534,52 @@ export abstract class StatsTable extends LitElement {
   }
 
   updated() {
+    if (this.tip && !this.tip.anchor.isConnected) {
+      this.tip = null;
+    }
     const scroller = this.querySelector(".stats-table-scroll");
     if (!(scroller instanceof HTMLElement)) return;
-    const row = scroller.querySelector(".stats-table-row:not([data-leaving])");
-    const rowHeight = row instanceof HTMLElement ? row.offsetHeight : 0;
+    this.watchSizes(scroller);
+    this.foldLeavingRows(scroller);
+    this.glideMovedRows(scroller);
+  }
+
+  /**
+   * The list's height and a row's, which place the window of drawn rows,
+   * are read by a ResizeObserver: it runs once the browser has laid the
+   * page out. Read here, after every refresh, they would make it lay the
+   * whole page out again at once, every second.
+   */
+  private watchSizes(scroller: HTMLElement) {
+    const row = scroller.querySelector<HTMLElement>(
+      ".stats-table-row:not([data-leaving])",
+    );
+    if (typeof ResizeObserver === "undefined") {
+      this.takeSizes(scroller, row);
+      return;
+    }
+    this.sizes ??= new ResizeObserver(() => {
+      if (this.sizedScroller?.isConnected !== true) return;
+      this.takeSizes(
+        this.sizedScroller,
+        this.sizedRow?.isConnected === true ? this.sizedRow : null,
+      );
+    });
+    if (scroller !== this.sizedScroller) {
+      if (this.sizedScroller !== null) this.sizes.unobserve(this.sizedScroller);
+      this.sizedScroller = scroller;
+      this.sizes.observe(scroller);
+    }
+    // Every row is as tall: one is watched until its element goes.
+    if (row !== null && this.sizedRow?.isConnected !== true) {
+      if (this.sizedRow !== null) this.sizes.unobserve(this.sizedRow);
+      this.sizedRow = row;
+      this.sizes.observe(row);
+    }
+  }
+
+  private takeSizes(scroller: HTMLElement, row: HTMLElement | null) {
+    const rowHeight = row?.offsetHeight ?? 0;
     const viewportHeight = scroller.clientHeight;
     let changed = false;
     if (rowHeight > 0 && rowHeight !== this.rowHeightPx) {
@@ -524,9 +590,7 @@ export abstract class StatsTable extends LitElement {
       this.viewportHeightPx = viewportHeight;
       changed = true;
     }
-    this.foldLeavingRows(scroller);
     if (changed) this.requestUpdate();
-    this.glideMovedRows(scroller);
   }
 
   // Rows that changed place glide from where they were. Your row and its
@@ -644,6 +708,22 @@ export abstract class StatsTable extends LitElement {
   private hideTip(column: ColumnDef) {
     if (this.tip?.column.id === column.id) this.tip = null;
   }
+
+  private readonly onDocPointerMove = (event: PointerEvent) => {
+    if (
+      event.pointerType === "mouse" &&
+      this.tip?.hint &&
+      !this.tip.anchor.contains(event.target as Node | null)
+    ) {
+      this.hideMouseTip(this.tip.column);
+    }
+  };
+
+  private readonly onWindowBlur = () => {
+    if (this.tip?.hint) {
+      this.tip = null;
+    }
+  };
 
   // The mouse is off the header, or opened the menu on it: the tooltip goes
   // back to the header the keyboard is on, if any.
@@ -1020,6 +1100,7 @@ export abstract class StatsTable extends LitElement {
           }
         }}
         @pointerleave=${() => this.hideMouseTip(column)}
+        @pointercancel=${() => this.hideMouseTip(column)}
         @contextmenu=${() => this.hideMouseTip(column)}
       >
         ${
@@ -1330,6 +1411,9 @@ export abstract class StatsTable extends LitElement {
               style="grid-template-columns: subgrid; grid-column: 1 / -1;"
               role="row"
               aria-rowindex="1"
+              @pointerleave=${() => {
+                if (this.tip?.hint) this.hideMouseTip(this.tip.column);
+              }}
             >
               ${repeat(
                 columns,

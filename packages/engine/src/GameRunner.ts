@@ -6,8 +6,10 @@ import { GameMap, TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   AllPlayers,
   BuildableUnit,
+  ColoredTeams,
   CustomGameMap,
   GameMapSize,
+  GameMode,
   GameType,
   GameUpdates,
   HumanDisconnects,
@@ -418,6 +420,18 @@ export class GameRunner {
   private finalize(): void {
     if (!this.game.inSpawnPhase()) {
       throw new Error("the game is already finalized");
+    }
+    // In a team game every nation is on one of the players' teams; in any
+    // other, on none.
+    const teamGame = this.game.config().gameConfig().gameMode === GameMode.Team;
+    const teams = this.game.teams().filter((t) => t !== ColoredTeams.Bot);
+    for (const nation of this.game.nations()) {
+      const team = this.game.player(nation.playerInfo.id).team();
+      if (teamGame ? team === null || !teams.includes(team) : team !== null) {
+        throw new Error(
+          `${nation.playerInfo.id} is on team ${team}, not one of the game's`,
+        );
+      }
     }
     // In the order a new game adds them: init()'s, then each spawn's, then
     // each structure's and warship's as it's built. Every nation gets its

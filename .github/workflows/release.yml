@@ -129,6 +129,7 @@ jobs:
           OTEL_AUTH_HEADER: ${{ secrets.OTEL_AUTH_HEADER }}
           API_KEY: ${{ secrets.API_KEY }}
           ADMIN_BOT_API_KEY: ${{ secrets.ADMIN_BOT_API_KEY }}
+          LOBBY_PREVIEW_KEY: ${{ secrets.LOBBY_PREVIEW_KEY }}
           GATEKEEPER_SECRET: ${{ secrets.GATEKEEPER_SECRET }}
           LOBBY_COORDINATOR: ${{ vars.LOBBY_COORDINATOR }}
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
@@ -203,6 +204,7 @@ jobs:
           OTEL_AUTH_HEADER: ${{ secrets.OTEL_AUTH_HEADER }}
           API_KEY: ${{ secrets.API_KEY }}
           ADMIN_BOT_API_KEY: ${{ secrets.ADMIN_BOT_API_KEY }}
+          LOBBY_PREVIEW_KEY: ${{ secrets.LOBBY_PREVIEW_KEY }}
           GATEKEEPER_SECRET: ${{ secrets.GATEKEEPER_SECRET }}
           GAME_HOST: ${{ matrix.target.gameHost || '' }}
           LOBBY_COORDINATOR: ${{ vars.LOBBY_COORDINATOR }}
@@ -223,7 +225,10 @@ jobs:
           ./deploy.sh prod "${TARGET_HOST}" "${IMAGE_ID}" "${TARGET_SUBDOMAIN}"
       - name: ⏳ Wait for deployment to start
         env:
-          FQDN: ${{ matrix.target.subdomain }}.${{ vars.DOMAIN }}
+          # The name this leg's server answers on: its gameHost when it has one
+          # (blue.falk3.openfront.io), else <subdomain>.<domain>. Polling the
+          # plain name for a machine-scoped leg reads another box's commit.
+          FQDN: ${{ matrix.target.gameHost || format('{0}.{1}', matrix.target.subdomain, vars.DOMAIN) }}
           API_KEY: ${{ secrets.API_KEY }}
         run: |
           echo "::group::Wait for deployment to start"
@@ -297,6 +302,7 @@ jobs:
           OTEL_AUTH_HEADER: ${{ secrets.OTEL_AUTH_HEADER }}
           API_KEY: ${{ secrets.API_KEY }}
           ADMIN_BOT_API_KEY: ${{ secrets.ADMIN_BOT_API_KEY }}
+          LOBBY_PREVIEW_KEY: ${{ secrets.LOBBY_PREVIEW_KEY }}
           GATEKEEPER_SECRET: ${{ secrets.GATEKEEPER_SECRET }}
           GAME_HOST: ${{ matrix.target.gameHost || '' }}
           LOBBY_COORDINATOR: ${{ vars.LOBBY_COORDINATOR }}
@@ -317,7 +323,10 @@ jobs:
           ./deploy.sh prod "${TARGET_HOST}" "${IMAGE_ID}" "${TARGET_SUBDOMAIN}"
       - name: ⏳ Wait for deployment to start
         env:
-          FQDN: ${{ matrix.target.subdomain }}.${{ vars.DOMAIN }}
+          # The name this leg's server answers on: its gameHost when it has one
+          # (blue.falk3.openfront.io), else <subdomain>.<domain>. Polling the
+          # plain name for a machine-scoped leg reads another box's commit.
+          FQDN: ${{ matrix.target.gameHost || format('{0}.{1}', matrix.target.subdomain, vars.DOMAIN) }}
           API_KEY: ${{ secrets.API_KEY }}
         run: |
           echo "::group::Wait for deployment to start"
@@ -381,6 +390,7 @@ jobs:
           OTEL_AUTH_HEADER: ${{ secrets.OTEL_AUTH_HEADER }}
           API_KEY: ${{ secrets.API_KEY }}
           ADMIN_BOT_API_KEY: ${{ secrets.ADMIN_BOT_API_KEY }}
+          LOBBY_PREVIEW_KEY: ${{ secrets.LOBBY_PREVIEW_KEY }}
           GATEKEEPER_SECRET: ${{ secrets.GATEKEEPER_SECRET }}
           GAME_HOST: ${{ matrix.target.gameHost || '' }}
           LOBBY_COORDINATOR: ${{ vars.LOBBY_COORDINATOR }}
@@ -401,7 +411,10 @@ jobs:
           ./deploy.sh prod "${TARGET_HOST}" "${IMAGE_ID}" "${TARGET_SUBDOMAIN}"
       - name: ⏳ Wait for deployment to start
         env:
-          FQDN: ${{ matrix.target.subdomain }}.${{ vars.DOMAIN }}
+          # The name this leg's server answers on: its gameHost when it has one
+          # (blue.falk3.openfront.io), else <subdomain>.<domain>. Polling the
+          # plain name for a machine-scoped leg reads another box's commit.
+          FQDN: ${{ matrix.target.gameHost || format('{0}.{1}', matrix.target.subdomain, vars.DOMAIN) }}
           API_KEY: ${{ secrets.API_KEY }}
         run: |
           echo "::group::Wait for deployment to start"

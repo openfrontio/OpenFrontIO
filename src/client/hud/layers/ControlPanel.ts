@@ -4,22 +4,20 @@ import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { renderNumber, renderTroops } from "@openfront/engine-lib/Format";
-import {
-  EventBus,
-  type EventConstructor,
-  type GameEvent,
-} from "@openfront/shared/EventBus";
+import { EventBus } from "@openfront/shared/EventBus";
 import { LitElement, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { keyed } from "lit/directives/keyed.js";
 import { Controller } from "../../Controller";
 import { AttackRatioEvent, isForwardedClick } from "../../InputHandler";
+import { all, on, type Cleanup, whileConnected } from "../../Lifecycle";
 import { UIState } from "../../UIState";
 import { USER_SETTINGS_CHANGED_EVENT, UserSettings } from "../../UserSettings";
 import { getGamesPlayed, translateText } from "../../Utils";
 import { GameView } from "../../view";
 import { PlayerView } from "../../view/PlayerView";
 import "../../components/OfIcon";
+import { BarGlide } from "../BarGlide";
 import { TICKS_PER_SECOND, ticksToSeconds } from "../GameTicks";
 import { OnboardingLowTroopsEvent } from "../Onboarding";
 import { TutorialHighlight, TutorialHighlightEvent } from "../Tutorial";
@@ -58,7 +56,7 @@ const TROOPS = `text-xs font-bold text-white lg:text-base ${BAR_TEXT_SHADOW}`;
 const MAX_TROOPS = "lg:w-14";
 // In the middle of the bar below lg; from lg a chip in the grid's empty
 // first column.
-const RATE = `text-[11px] transition-colors duration-700 ${BAR_TEXT_SHADOW} lg:absolute lg:inset-y-0 lg:end-full lg:me-2 lg:w-[6.5rem] lg:justify-center lg:text-[13px] lg:drop-shadow-none`;
+const RATE = `max-lg:relative text-[11px] transition-colors duration-700 ${BAR_TEXT_SHADOW} lg:absolute lg:inset-y-0 lg:end-full lg:me-2 lg:w-[6.5rem] lg:justify-center lg:text-[13px] lg:drop-shadow-none`;
 const RATE_TREND = {
   up: "text-green-400 lg:bg-green-400/12",
   down: "text-orange-400 lg:bg-orange-400/14",
@@ -144,6 +142,7 @@ export class ControlPanel extends LitElement implements Controller {
 
   @state()
   private _isVisible = false;
+  private readonly troopGlide = new BarGlide();
 
   @state()
   private _notification: { type: "warning" | "info"; message: string } | null =
@@ -194,76 +193,69 @@ export class ControlPanel extends LitElement implements Controller {
   // three ticks (0.3 s) tell a real turn from a wobble.
   private static readonly RATE_TREND_TICKS = 3;
 
-  private eventUnsubscribers: Array<() => void> = [];
+  private stopListening: Cleanup | null = null;
   private initGeneration = 0;
 
-  private onBus<T extends GameEvent>(
-    eventType: EventConstructor<T>,
-    handler: (event: T) => void,
-  ): void {
-    const bus = this.eventBus;
-    if (!bus) return;
-    bus.on(eventType, handler);
-    this.eventUnsubscribers.push(() => bus.off?.(eventType, handler));
-  }
-
-  private unsubscribeBus(): void {
-    for (const unsub of this.eventUnsubscribers) {
-      unsub();
-    }
-    this.eventUnsubscribers = [];
-  }
-
-  connectedCallback() {
-    super.connectedCallback();
-    // The attack ratio is cached below for the lifetime of the game, but the
-    // settings modal is now reachable mid-match, so follow the stored value
-    // when it changes there. (This panel's own slider is session-only: it
-    // never writes UserSettings, so there is no loop.)
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:settings.attackRatio`,
-      this.onAttackRatioSettingChanged,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        // The attack ratio is cached for the lifetime of the game, but the
+        // settings modal is now reachable mid-match, so follow the stored
+        // value when it changes there. (This panel's own slider is
+        // session-only: it never writes UserSettings, so there is no loop.)
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:settings.attackRatio`,
+          this.onAttackRatioSettingChanged,
+        ),
+        on(document, "pointerdown", this.closeRatioPopupOutside, {
+          capture: true,
+        }),
+      ),
     );
-    document.addEventListener("pointerdown", this.closeRatioPopupOutside, {
-      capture: true,
-    });
   }
 
   init(): () => void {
-    this.unsubscribeBus();
+    this.stopListening?.();
     const gen = ++this.initGeneration;
     this.attackRatio = new UserSettings().attackRatio();
     this.uiState.attackRatio = this.attackRatio;
-    this.onBus(TutorialHighlightEvent, (e) => {
-      this._tutorialHighlight = e.target;
-    });
-    this.onBus(OnboardingLowTroopsEvent, (e) => {
-      this._lowTroopsAlert = e.low;
-    });
-    this.onBus(AttackRatioEvent, (event) => {
-      let newAttackRatio = this.attackRatio + event.attackRatio / 100;
-
-      if (newAttackRatio < 0.01) {
-        newAttackRatio = 0.01;
-      }
-
-      if (newAttackRatio > 1) {
-        newAttackRatio = 1;
-      }
-
-      if (newAttackRatio === 0.11 && this.attackRatio === 0.01) {
-        // If we're changing the ratio from 1%, then set it to 10% instead of 11% to keep a consistency
-        newAttackRatio = 0.1;
-      }
-
-      this.attackRatio = newAttackRatio;
-      this.onAttackRatioChange(this.attackRatio);
-    });
+    const bus = this.eventBus;
+    this.stopListening = all(
+      bus?.on(TutorialHighlightEvent, (e) => {
+        this._tutorialHighlight = e.target;
+      }),
+      bus?.on(OnboardingLowTroopsEvent, (e) => {
+        this._lowTroopsAlert = e.low;
+      }),
+      bus?.on(AttackRatioEvent, (event) => this.nudgeAttackRatio(event)),
+    );
     return () => {
       if (gen === this.initGeneration) {
         this.dispose();
       }
     };
+  }
+
+  private nudgeAttackRatio(event: AttackRatioEvent) {
+    let newAttackRatio = this.attackRatio + event.attackRatio / 100;
+
+    if (newAttackRatio < 0.01) {
+      newAttackRatio = 0.01;
+    }
+
+    if (newAttackRatio > 1) {
+      newAttackRatio = 1;
+    }
+
+    if (newAttackRatio === 0.11 && this.attackRatio === 0.01) {
+      // If we're changing the ratio from 1%, then set it to 10% instead of 11% to keep a consistency
+      newAttackRatio = 0.1;
+    }
+
+    this.attackRatio = newAttackRatio;
+    this.onAttackRatioChange(this.attackRatio);
   }
 
   tick() {
@@ -409,6 +401,7 @@ export class ControlPanel extends LitElement implements Controller {
   }
 
   updated() {
+    if (this.troopGlide.check(this.troopFills())) this.requestUpdate();
     const layer = this.querySelector<HTMLElement>("[data-gold-pop-layer]");
     if (layer === null) return;
     const chip = layer.parentElement!;
@@ -542,13 +535,6 @@ export class ControlPanel extends LitElement implements Controller {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:settings.attackRatio`,
-      this.onAttackRatioSettingChanged,
-    );
-    document.removeEventListener("pointerdown", this.closeRatioPopupOutside, {
-      capture: true,
-    });
     this.clearGoldGain();
   }
 
@@ -599,6 +585,7 @@ export class ControlPanel extends LitElement implements Controller {
 
   setVisibile(visible: boolean) {
     this._isVisible = visible;
+    if (!visible) this.troopGlide.forget();
     // A dead player's panel hides while a pop may still be up, and a hidden
     // pop's animation stops without ending.
     if (!visible) this.clearGoldGain();
@@ -611,7 +598,8 @@ export class ControlPanel extends LitElement implements Controller {
 
   dispose(): void {
     this.initGeneration++;
-    this.unsubscribeBus();
+    this.stopListening?.();
+    this.stopListening = null;
     this.clearGoldGain();
     this._nearbyPlayerIDs.clear();
     this._lastAttackTickByTarget.clear();
@@ -677,11 +665,34 @@ export class ControlPanel extends LitElement implements Controller {
     return { greenPercent, orangePercent };
   }
 
+  // A troop fill ended its glide: once both have, the bar takes what changed
+  // meanwhile.
+  private onTroopGlideEnd = (event: TransitionEvent) => {
+    if (!(event.target as Element).hasAttribute("data-troop-fill")) return;
+    if (this.troopGlide.check(this.troopFills(), { ended: true })) {
+      this.requestUpdate();
+    }
+  };
+
+  private troopFills() {
+    return this.querySelectorAll("[data-troop-fill]");
+  }
+
   private renderTroopBar() {
     // Troops above a shrunken cap drain away: the rate is then below zero.
     const sign = this.troopRate < 0 ? "−" : "+";
     const rate = `${sign}${renderTroops(Math.abs(this.troopRate))}/s`;
     const { greenPercent, orangePercent } = this.calculateTroopBar();
+    // Drawn hidden too, where no glide could end.
+    const {
+      lengths: [green, out],
+      glide,
+    } = this._isVisible
+      ? this.troopGlide.next([greenPercent, orangePercent])
+      : { lengths: [greenPercent, orangePercent], glide: false };
+    const fill = `absolute inset-y-0 left-0 w-full origin-left ${
+      glide ? "transition-transform duration-200 ease-out" : ""
+    }`;
     const trend = this._rateTrendUp ? "up" : "down";
     return html`
       <div
@@ -696,16 +707,19 @@ export class ControlPanel extends LitElement implements Controller {
           class="absolute inset-0 overflow-hidden ${TRACK} ${
             this._lowTroopsAlert ? TRACK_BORDER.alert : TRACK_BORDER.calm
           }"
+          ?data-gliding=${glide}
+          @transitionend=${this.onTroopGlideEnd}
+          @transitioncancel=${this.onTroopGlideEnd}
         >
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left transition-transform duration-200 ease-out ${TROOP_FILL}"
-            style="transform: scaleX(${greenPercent / 100});"
+            data-troop-fill
+            class="${fill} ${TROOP_FILL}"
+            style="transform: scaleX(${green / 100});"
           ></div>
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left transition-transform duration-200 ease-out ${TROOPS_OUT}"
-            style="transform: translateX(${greenPercent}%) scaleX(${
-              orangePercent / 100
-            });"
+            data-troop-fill
+            class="${fill} ${TROOPS_OUT}"
+            style="transform: translateX(${green}%) scaleX(${out / 100});"
           ></div>
           ${
             this._lowTroopsAlert
@@ -889,7 +903,7 @@ export class ControlPanel extends LitElement implements Controller {
         aria-label=${translateText("control_panel.attack_ratio_button", {
           percent: (this.attackRatio * 100).toFixed(0),
         })}
-        class="hidden items-center side-bar:flex ${RATIO_BUTTON} ${
+        class="relative hidden items-center side-bar:flex ${RATIO_BUTTON} ${
           RATIO_BUTTON_STATE[this._ratioPopupOpen ? "open" : "closed"]
         } ${this.tutorialHighlightClass("attack_ratio")}"
         translate="no"

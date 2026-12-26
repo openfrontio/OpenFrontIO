@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { Structures } from "./game/GameTypes";
-import { ID } from "./Schemas";
+import { ID, SCENARIO_TEAMS } from "./Schemas";
+
+export { SCENARIO_TEAMS, type ScenarioTeam } from "./Schemas";
 
 /**
  * Scenario editor commands (docs/ScenarioEditor.md, "Editor mode in the
@@ -18,6 +20,7 @@ const NationFlag = z
   .regex(/^[^/\\]+$/)
   .nullable();
 const Amount = z.int().nonnegative();
+
 const Tile = z.int().nonnegative();
 
 export const AddNationCommandSchema = z.object({
@@ -42,6 +45,11 @@ export const SetNationCommandSchema = z.object({
   gold: Amount.optional(),
   /** A human may be assigned this nation when the scenario is played. */
   playable: z.boolean().optional(),
+  /**
+   * Its team in a team scenario, null in a free-for-all one. A nation can't
+   * join a team it has an ally on.
+   */
+  team: z.enum(SCENARIO_TEAMS).nullable().optional(),
 });
 
 /** Gives the tiles to a nation, or to nobody when `owner` is null. */
@@ -83,6 +91,7 @@ export const RemoveWarshipCommandSchema = z.object({
  * Makes two nations allies from the start, as an accepted request would at
  * tick 0: the alliance runs for the config's alliance duration and can be
  * renewed or broken like any other. The first nation is the requestor.
+ * Teammates can't be allies, as in play.
  */
 export const AddAllianceCommandSchema = z.object({
   type: z.literal("add_alliance"),
@@ -150,7 +159,9 @@ export const ExportTerrainCommandSchema = z.object({
 
 /**
  * Makes the game ready to play: AI for every nation, executions for the
- * structures, warships and the running game, spawn phase over. Sent to a
+ * structures, warships and the running game, spawn phase over. In a team
+ * game every nation must be on one of the game's teams, and in any other
+ * on none. Sent to a
  * second engine started on the exported map files, which is then
  * snapshotted and discarded; it can't be undone.
  */

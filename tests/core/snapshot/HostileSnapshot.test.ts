@@ -11,6 +11,7 @@ import { MirvExecution } from "@openfront/engine/execution/MIRVExecution";
 import { SpawnExecution } from "@openfront/engine/execution/SpawnExecution";
 import { TrainStationExecution } from "@openfront/engine/execution/TrainStationExecution";
 import { TransportShipExecution } from "@openfront/engine/execution/TransportShipExecution";
+import { UpgradeStructureExecution } from "@openfront/engine/execution/UpgradeStructureExecution";
 import { WinCheckExecution } from "@openfront/engine/execution/WinCheckExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
 import { GameImpl } from "@openfront/engine/game/GameImpl";
@@ -452,6 +453,7 @@ describe("hostile snapshots: executions", () => {
     // Queued, not yet initialized.
     game.addExecution(
       new ConstructionExecution(a, UnitType.AtomBomb, game.ref(150, 150)),
+      new UpgradeStructureExecution(a, city.id(), 2, true),
     );
     f = fixture(game, MAP);
   }, 60_000);
@@ -563,6 +565,14 @@ describe("hostile snapshots: executions", () => {
     await expectRejected(
       f,
       (r) => (exec(r, "Construction").amount = 1e9),
+      /invalid data/,
+    );
+  });
+
+  test("an upgrade amount past the upgrade cap", async () => {
+    await expectRejected(
+      f,
+      (r) => (exec(r, "UpgradeStructure").amount = 1e9),
       /invalid data/,
     );
   });

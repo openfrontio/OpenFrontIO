@@ -1,3 +1,5 @@
+import { all, type Cleanup, on } from "./Lifecycle";
+
 /**
  * The Cloudflare Turnstile token flow, kept out of Main.ts so it can be
  * exercised against a fake `turnstile` object.
@@ -221,6 +223,7 @@ export function requestTurnstileToken(
     let backdropShown = false;
     let cancelButton: HTMLButtonElement | undefined;
     let previousFocus: HTMLElement | null = null;
+    let stopBackdrop: Cleanup | null = null;
     const onFocusIn = (event: FocusEvent) => {
       if (
         event.target instanceof Node &&
@@ -255,9 +258,11 @@ export function requestTurnstileToken(
       cancelButton.addEventListener("click", cancel);
       options.container.appendChild(cancelButton);
       cancelButton.focus();
-      options.container.addEventListener("click", onBackdropClick);
-      document.addEventListener("keydown", onEscape, true);
-      document.addEventListener("focusin", onFocusIn, true);
+      stopBackdrop = all(
+        on(options.container, "click", onBackdropClick),
+        on(document, "keydown", onEscape, true),
+        on(document, "focusin", onFocusIn, true),
+      );
     };
     const hideBackdrop = () => {
       if (!backdropShown) return;
@@ -267,11 +272,10 @@ export function requestTurnstileToken(
       options.container.removeAttribute("role");
       options.container.removeAttribute("aria-modal");
       options.container.removeAttribute("aria-label");
-      document.removeEventListener("focusin", onFocusIn, true);
+      stopBackdrop?.();
+      stopBackdrop = null;
       cancelButton?.remove();
       cancelButton = undefined;
-      options.container.removeEventListener("click", onBackdropClick);
-      document.removeEventListener("keydown", onEscape, true);
       const toRestore = previousFocus;
       previousFocus = null;
       if (toRestore?.isConnected) {
@@ -305,14 +309,13 @@ export function requestTurnstileToken(
       }
     };
 
+    let stopAbort: Cleanup = () => {};
     const cleanup = () => {
       if (timer !== undefined) {
         clearTimeout(timer);
         timer = undefined;
       }
-      if (signal !== undefined) {
-        signal.removeEventListener("abort", onAbort);
-      }
+      stopAbort();
     };
 
     const settle = (finish: () => void) => {
@@ -331,7 +334,7 @@ export function requestTurnstileToken(
       onAbort();
       return;
     }
-    signal?.addEventListener("abort", onAbort);
+    stopAbort = on(signal, "abort", onAbort);
 
     const succeed = (token: string) =>
       settle(() => resolve({ token, createdAt: now() }));

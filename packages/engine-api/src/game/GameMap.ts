@@ -67,6 +67,11 @@ export interface GameMap {
 
   manhattanDist(c1: TileRef, c2: TileRef): number;
   euclideanDistSquared(c1: TileRef, c2: TileRef): number;
+  forEachTileInCircle(
+    tile: TileRef,
+    radius: number,
+    fn: (tile: TileRef, d2: number) => boolean | void,
+  ): void;
   circleSearch(
     tile: TileRef,
     radius: number,

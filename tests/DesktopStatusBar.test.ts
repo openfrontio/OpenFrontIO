@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientEnv } from "../src/client/ClientEnv";
-import { barSource } from "../src/client/components/DesktopStatusBar";
+import {
+  barSource,
+  blockedUpdateKey,
+} from "../src/client/components/DesktopStatusBar";
 import {
   backendUnreachableConfirmed,
   ensureServerList,
@@ -161,6 +164,31 @@ describe("barSource", () => {
  * and the announcement ("backend-reachability") are the two halves this
  * feature actually depends on, and a mocked accessor would prove neither.
  */
+// OPE-866: a release that needs a newer shell names the store the player
+// updates from.
+describe("blockedUpdateKey", () => {
+  afterEach(() => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = undefined;
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for a Steam update in the Steam shell", () => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = { steam: {} };
+    expect(blockedUpdateKey()).toBe("desktop_update.blocked");
+  });
+
+  it("asks for an App Store update in the iOS app", () => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {};
+    vi.stubGlobal("Capacitor", {});
+    expect(blockedUpdateKey()).toBe("desktop_update.blocked_app_store");
+  });
+
+  it("asks for a Play Store update in the Android app", () => {
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {};
+    expect(blockedUpdateKey()).toBe("desktop_update.blocked_play_store");
+  });
+});
+
 describe("the rendered offline state", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -686,5 +714,68 @@ describe("a staged update when a gated session signs in", () => {
     document.body.classList.add("in-game");
     setSession({ status: "signed-in" });
     expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+// An open page fills the screen on short windows (the Steam Deck's), so the
+// fixed bar would cover its last rows and buttons: index.html keeps this much
+// clear under the page.
+describe("<desktop-status-bar> height", () => {
+  let resized: () => void;
+  const height = () =>
+    document.documentElement.style.getPropertyValue("--status-bar-height");
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(61);
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+  });
+
+  it("is published while the bar shows, and cleared when it goes", async () => {
+    let update: (state: object) => void = () => {};
+    (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+      update: {
+        subscribe: (cb: (state: object) => void) => {
+          update = cb;
+          return () => {};
+        },
+      },
+    };
+    const bar = document.createElement("desktop-status-bar") as HTMLElement & {
+      updateComplete: Promise<boolean>;
+    };
+    document.body.append(bar);
+    await bar.updateComplete;
+    expect(height()).toBe("");
+
+    update({ status: "staged", bytes: 1, total: 1 });
+    await bar.updateComplete;
+    resized();
+    expect(height()).toBe("61px");
+
+    update({ status: "current", bytes: 0, total: 0 });
+    await bar.updateComplete;
+    expect(height()).toBe("");
+
+    update({ status: "staged", bytes: 1, total: 1 });
+    await bar.updateComplete;
+    resized();
+    bar.remove();
+    expect(height()).toBe("");
   });
 });

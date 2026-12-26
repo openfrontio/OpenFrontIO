@@ -31,10 +31,9 @@ const PANEL =
   "max-lg:fixed max-lg:top-0 max-lg:left-0 max-lg:z-900 lg:pointer-events-auto flex flex-col mt-(--bar-offset) max-h-[calc(100vh/var(--hud-zoom,1)-80px)] overflow-y-auto p-1 hud-panel rounded-br-lg text-white transition-[margin-top] duration-150 motion-reduce:transition-none max-[360px]:[--stats-end-track:2rem]";
 // In portrait below lg the unit bar is a 30px column on the right edge: the
 // open panel stops 10px before it, and a wide table scrolls sideways inside.
-// Below lg it also starts under the warning icons at the top, and on Poki
-// under its pill (--poki-pill-offset, styles.css).
+// On Poki the open panel starts under its pill (--poki-pill-offset, styles.css).
 const PANEL_OPEN =
-  "side-bar:max-w-[calc(100vw/var(--hud-zoom,1)-2.5rem-env(safe-area-inset-right))] max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px)+var(--poki-pill-offset,0px)/var(--hud-zoom,1))] max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px)-var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
+  "side-bar:max-w-[calc(100vw/var(--hud-zoom,1)-2.5rem)] max-lg:mt-[calc(var(--bar-offset)+var(--poki-pill-offset,0px)/var(--hud-zoom,1))] max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
 // Below lg the timer bar is fixed over the top end of the panel, so the bar
 // wraps before it instead of running under it.
 const BAR =
@@ -52,6 +51,8 @@ const MENU_BUTTON_TOP = {
   yourTeam: "max-[360px]:top-[63.5px]",
 } as const;
 const BAR_ICON_SIZE = 20;
+// The longest a tick's table refresh waits for the browser to be idle.
+const REFRESH_WAIT_MS = 250;
 // As wide as its text, so the panel can tell its closed size (closedBox).
 const YOUR_TEAM = "mt-1 flex items-center gap-1.5 self-start px-1 text-[13px]";
 const TEAM_SWATCH = "size-2.5 shrink-0 rounded-xs bg-(--color)";
@@ -122,6 +123,9 @@ export class GameLeftSidebar extends LitElement implements Controller {
     return this;
   }
 
+  // A table refresh is waiting for the browser to be idle.
+  private refreshPending = false;
+
   init() {
     this.isVisible = true;
     this.eventBus?.on(SpawnBarVisibleEvent, (e) => {
@@ -169,8 +173,29 @@ export class GameLeftSidebar extends LitElement implements Controller {
       this.isPlayerTeamLabelVisible = false;
     }
 
-    this.playerStats?.refresh();
-    this.teamStats?.refresh();
+    this.refreshTablesWhenIdle();
+  }
+
+  /**
+   * The tables refresh in a task of their own, once the browser has a moment:
+   * run in the tick, the refresh and the tick's other work made one long task
+   * every second, and slower machines dropped a frame on it. Within
+   * REFRESH_WAIT_MS at most, so the ranks still move once a second.
+   */
+  private refreshTablesWhenIdle() {
+    if (this.refreshPending) return;
+    this.refreshPending = true;
+    const refresh = () => {
+      this.refreshPending = false;
+      if (!this.isConnected) return;
+      this.playerStats?.refresh();
+      this.teamStats?.refresh();
+    };
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(refresh, { timeout: REFRESH_WAIT_MS });
+    } else {
+      setTimeout(refresh, 0);
+    }
   }
 
   updated(): void {

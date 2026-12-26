@@ -10,6 +10,7 @@ import { translateText } from "../../Utils";
 import "../CapIcon";
 import { formatCurrencyAmount } from "../CurrencyDisplay";
 import "../PlutoniumIcon";
+import { parsePositiveAmount } from "./ClanFundShared";
 import { newIdempotencyKey } from "./ClanShared";
 
 // The player's wallet balances arrive as numbers (CurrencyBalancesSchema); the
@@ -93,10 +94,7 @@ export class ClanDonateDialog extends LitElement {
 
   // Null when the input is empty or not a positive integer.
   private parsedAmount(): bigint | null {
-    const raw = this.amountInput.trim();
-    if (!/^\d+$/.test(raw)) return null;
-    const amount = BigInt(raw);
-    return amount > 0n ? amount : null;
+    return parsePositiveAmount(this.amountInput);
   }
 
   private exceedsBalance(amount: bigint): boolean {

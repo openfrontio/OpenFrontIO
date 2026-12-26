@@ -1,8 +1,20 @@
 import { html, LitElement } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { getCurrentLanguage } from "../Translate";
 import { translateText } from "../Utils";
 import "./CapIcon";
 import "./PlutoniumIcon";
+
+function formatWithLocale(
+  value: number | bigint,
+  locale = getCurrentLanguage(),
+): string {
+  try {
+    return value.toLocaleString([locale, "en"]);
+  } catch {
+    return value.toLocaleString("en");
+  }
+}
 
 // Player wallets arrive as numbers (CurrencyBalancesSchema coerces them), clan
 // treasuries as decimal bigint strings (ClanInfoSchema) that can exceed
@@ -12,14 +24,15 @@ import "./PlutoniumIcon";
 // is 0n, hence the falsy guard on the string branch.
 export function formatCurrencyAmount(
   value: number | string | null | undefined,
+  locale?: string,
 ): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "number") {
-    return Number.isFinite(value) ? value.toLocaleString() : null;
+    return Number.isFinite(value) ? formatWithLocale(value, locale) : null;
   }
   if (!value) return null;
   try {
-    return BigInt(value).toLocaleString();
+    return formatWithLocale(BigInt(value), locale);
   } catch {
     return null;
   }

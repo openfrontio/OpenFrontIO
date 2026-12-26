@@ -1,4 +1,5 @@
 import {
+  CustomGameMap,
   Duos,
   GameMode,
   GameType,
@@ -33,6 +34,9 @@ export {
 } from "./Translate";
 
 export const TUTORIAL_VIDEO_URL = "https://www.youtube.com/embed/7J5zwb_s_Cg";
+/** The same video on YouTube, for a link out (the in-game tutorial panel). */
+export const TUTORIAL_VIDEO_WATCH_URL =
+  "https://www.youtube.com/watch?v=7J5zwb_s_Cg";
 
 // The desktop shell cannot embed YouTube inside Electron, so it bundles the
 // same tutorial and serves it under a reserved prefix of its app:// scheme
@@ -68,6 +72,9 @@ export function presenceMapKey(
 
 export function getMapName(mapName: string | undefined): string | null {
   if (!mapName) return null;
+  if (mapName === CustomGameMap) {
+    return translateText("custom_maps.lobby_label");
+  }
   const translationKey =
     maps.find((m) => m.type === mapName)?.translationKey ??
     `map.${normaliseMapKey(mapName)}`;

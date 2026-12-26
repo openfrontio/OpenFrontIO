@@ -133,6 +133,34 @@ describe("PlayerPanel - kick player moderation", () => {
     expect(renderedLabels()).toContain("player_panel.moderation");
   });
 
+  test("offers staff moderation while watching, but never in a replay", () => {
+    const other = {
+      id: () => 2,
+      displayName: () => "Other",
+      type: () => PlayerType.Human,
+      clientID: () => "client-2",
+    } as unknown as PlayerView;
+
+    mockActionButton.mockClear();
+    (panel as any).renderModeration(null, other, true);
+    expect(renderedLabels()).toEqual(["player_panel.moderation"]);
+
+    mockActionButton.mockClear();
+    (panel as any).renderModeration(null, other, false);
+    expect(renderedLabels()).toEqual([]);
+
+    (panel as any).g = gameOfType(GameType.Public, false, true);
+    (panel as any).renderModeration(null, other, true);
+    expect(renderedLabels()).toEqual([]);
+  });
+
+  test("lead mods count as staff, reviewers do not", () => {
+    panel.setRole("mod");
+    expect((panel as any).isStaff).toBe(true);
+    panel.setRole("reviewer");
+    expect((panel as any).isStaff).toBe(false);
+  });
+
   test("opens moderation modal and hides after a kick", () => {
     const other = {
       id: () => 2,
@@ -345,9 +373,9 @@ describe("PlayerModerationModal - kick confirmation", () => {
   });
 
   describe("canKick", () => {
-    function makeModal(isAdmin: boolean) {
+    function makeModal(isStaff: boolean) {
       const modal = new PlayerModerationModal();
-      modal.isAdmin = isAdmin;
+      modal.isStaff = isStaff;
       return modal;
     }
 
@@ -372,6 +400,11 @@ describe("PlayerModerationModal - kick confirmation", () => {
       const modal = makeModal(true);
       // same object reference → other === my
       expect((modal as any).canKick(nonCreator, nonCreator)).toBe(false);
+    });
+
+    test("staff with no player of their own can kick", () => {
+      expect((makeModal(true) as any).canKick(null, humanOther)).toBe(true);
+      expect((makeModal(false) as any).canKick(null, humanOther)).toBe(false);
     });
 
     test("lobby creator can kick a valid other player", () => {

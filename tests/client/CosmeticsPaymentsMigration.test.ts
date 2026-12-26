@@ -373,6 +373,45 @@ describe("purchaseCosmetic dollar path: settling a Steam overlay purchase", () =
     expect(seen).toEqual([]);
   });
 
+  it("after a refusal that needs it, shows the message and then refreshes the account once", async () => {
+    const fresh = { player: { flares: ["flag:pirate"] } };
+    getUserMeMock.mockResolvedValue(fresh);
+    startPurchaseMock.mockResolvedValue({
+      outcome: "error",
+      message: "store.starter_pack_item_owned",
+      refetchCatalog: false,
+      refreshAccount: true,
+    });
+    const order: unknown[] = [];
+    alertMock.mockImplementationOnce(async (message: string) => {
+      order.push(message);
+      return true;
+    });
+    const onEvent = (e: Event) => order.push((e as CustomEvent).detail);
+    document.addEventListener("userMeResponse", onEvent);
+
+    await purchaseCosmetic(resolved({}), "dollar");
+
+    document.removeEventListener("userMeResponse", onEvent);
+    expect(order).toEqual(["store.starter_pack_item_owned", fresh]);
+    expect(startPurchaseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a starter pack", { items: [] }, "store.starter_pack_purchase_success"],
+    ["a currency pack", {}, "store.currency_pack_purchase_success"],
+  ])(
+    "names %s after a purchase completed in the Steam overlay",
+    async (_, extra, message) => {
+      startPurchaseMock.mockResolvedValue({ outcome: "completed" });
+      await purchaseCosmetic(
+        resolved({ cosmetic: { ...STEAM_ONLY_PACK, ...extra } as never }),
+        "dollar",
+      );
+      expect(alertMock.mock.calls).toEqual([[message]]);
+    },
+  );
+
   it("shows a checkout error's own message", async () => {
     startPurchaseMock.mockResolvedValue({
       outcome: "error",
@@ -420,7 +459,10 @@ describe("purchaseCosmetic in the Android app", () => {
 
     await purchaseCosmetic(resolved({ cosmetic: PLAY_PACK }), "dollar");
 
-    expect(startPlayPurchaseMock).toHaveBeenCalledWith("plutonium_1000");
+    expect(startPlayPurchaseMock).toHaveBeenCalledWith("plutonium_1000", {
+      item: `pack:${PLAY_PACK.name}`,
+      placement: undefined,
+    });
     expect(startPurchaseMock).not.toHaveBeenCalled();
     expect(alertMock).toHaveBeenCalledWith(
       "store.currency_pack_purchase_success",

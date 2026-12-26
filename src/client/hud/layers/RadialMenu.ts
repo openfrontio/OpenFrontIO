@@ -7,6 +7,7 @@ import {
   FORWARDED_CLICK,
   FORWARDED_TOUCH_CLICK,
 } from "../../InputHandler";
+import { type Cleanup, on } from "../../Lifecycle";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { clickAt, ClickAt, isSecondClick } from "../../utilities/DoubleClick";
 import { prefersReducedMotion } from "../../utilities/ReducedMotion";
@@ -102,6 +103,8 @@ export class RadialMenu implements Controller {
   // Whether a press has started on the menu since it opened. See
   // ignoreClicksFromBeforeShow.
   private pressedSinceShown: boolean = false;
+  private stopLeaveLobby: Cleanup | null = null;
+  private stopResize: Cleanup | null = null;
 
   private currentLevel: number = 0; // Current menu level (0 = main menu, 1 = submenu, etc.)
   private menuStack: MenuElement[][] = []; // Stack to track menu navigation history
@@ -176,7 +179,8 @@ export class RadialMenu implements Controller {
     this.createMenuElement();
     this.createTooltipElement();
     this.eventBus.on(CloseViewEvent, this.onCloseView);
-    document.addEventListener("leave-lobby", this.onLeaveLobby);
+    this.stopLeaveLobby?.();
+    this.stopLeaveLobby = on(document, "leave-lobby", this.onLeaveLobby);
   }
 
   private onLeaveLobby = () => {
@@ -184,8 +188,10 @@ export class RadialMenu implements Controller {
   };
 
   public destroy(): void {
-    document.removeEventListener("leave-lobby", this.onLeaveLobby);
-    window.removeEventListener("resize", this.handleResize);
+    this.stopLeaveLobby?.();
+    this.stopLeaveLobby = null;
+    this.stopResize?.();
+    this.stopResize = null;
     this.eventBus.off(CloseViewEvent, this.onCloseView);
     this.isVisible = false;
     this.menuElement?.remove();
@@ -992,7 +998,8 @@ export class RadialMenu implements Controller {
     // The menu opens around the pointer: the centre button starts at its
     // hovered size instead of growing into it.
     this.onCenterButtonHover(true, false);
-    window.addEventListener("resize", this.handleResize);
+    this.stopResize?.();
+    this.stopResize = on(window, "resize", this.handleResize);
   }
 
   public hideRadialMenu() {
@@ -1016,7 +1023,8 @@ export class RadialMenu implements Controller {
     this.menuIcons.clear();
 
     this.lastHideTime = Date.now();
-    window.removeEventListener("resize", this.handleResize);
+    this.stopResize?.();
+    this.stopResize = null;
     // Every way the menu closes (an action, the backdrop, Escape) goes
     // through here, so the player info panel opened with it closes too.
     this.eventBus.emit(new CloseRadialMenuEvent());

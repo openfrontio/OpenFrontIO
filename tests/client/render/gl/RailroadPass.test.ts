@@ -70,3 +70,76 @@ describe("RailroadPass ghost preview caching", () => {
     expect(computePathOrientations).toHaveBeenCalledTimes(2);
   });
 });
+
+function makeMockGl() {
+  const createTexture = vi.fn(() => ({}) as WebGLTexture);
+  const gl = new Proxy(
+    {
+      createTexture,
+      createShader: () => ({}),
+      createProgram: () => ({}),
+      createBuffer: () => ({}),
+      createVertexArray: () => ({}),
+      getShaderParameter: () => true,
+      getProgramParameter: () => true,
+      getUniformLocation: () => ({}),
+      getAttribLocation: () => 0,
+    },
+    {
+      get(target, prop) {
+        if (prop in target) {
+          return target[prop as keyof typeof target];
+        }
+        return () => {};
+      },
+    },
+  ) as unknown as WebGL2RenderingContext;
+  return { gl, createTexture };
+}
+
+describe("RailroadPass constructor", () => {
+  it("handles Uint8Array terrain without a global WebGLTexture", () => {
+    vi.stubGlobal("WebGLTexture", undefined);
+    try {
+      const { gl, createTexture } = makeMockGl();
+      const dummyTex = {} as WebGLTexture;
+      const pass = new RailroadPass(
+        gl,
+        4,
+        4,
+        dummyTex,
+        dummyTex,
+        dummyTex,
+        new Uint8Array(16),
+        {} as never,
+      );
+      expect(pass).toBeInstanceOf(RailroadPass);
+      expect(createTexture).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reuses a shared terrain texture without a global WebGLTexture", () => {
+    vi.stubGlobal("WebGLTexture", undefined);
+    try {
+      const { gl, createTexture } = makeMockGl();
+      const dummyTex = {} as WebGLTexture;
+      const sharedTerrainTex = {} as WebGLTexture;
+      const pass = new RailroadPass(
+        gl,
+        4,
+        4,
+        dummyTex,
+        dummyTex,
+        dummyTex,
+        sharedTerrainTex,
+        {} as never,
+      );
+      expect(pass).toBeInstanceOf(RailroadPass);
+      expect(createTexture).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

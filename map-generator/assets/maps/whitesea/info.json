@@ -3,7 +3,7 @@
   "id": "WhiteSea",
   "name": "White Sea",
   "translation_key": "map.whitesea",
-  "categories": ["europe", "new"],
+  "categories": ["europe"],
   "author": "Tristar",
   "description": "An inlet of the Arctic Sea located on the northwest coast of Russia, falling entirely under its control. It is covered in ice and thick fog for much of the year, which gives the sea its name. In the modern era, it became a strategic Soviet and Russian naval and submarine base.",
   "location": { "lat": 65.3, "lon": 37.3 },

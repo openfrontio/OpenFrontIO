@@ -1,0 +1,73 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "Torngat",
+  "name": "Torngat",
+  "display_name": "Torngat Mountains",
+  "translation_key": "map.torngat",
+  "categories": ["north_america", "new"],
+  "author": "Tristar, nikas",
+  "location": { "lat": 59.2, "lon": -64.3 },
+  "description": "OpenFront's Christmas 2026 map, chosen because the land formation looks like a Christmas tree. A rugged Arctic Cordillera range with deep fjords, jagged peaks, and ancient Precambrian rock that form a peninsula, located at the northern tip of Labrador and Quebec. Credit to Nikas for making the star decoration",
+  "nations": [
+    {
+      "coordinates": [2355, 2412],
+      "name": "Hebron",
+      "flag": "Nunatsiavut"
+    },
+    {
+      "coordinates": [1900, 1628],
+      "name": "Torngat Mountains National Park",
+      "flag": "ca"
+    },
+    {
+      "coordinates": [1559, 2213],
+      "name": "Kuururjuaq National Park",
+      "flag": "Quebec"
+    },
+    {
+      "coordinates": [1532, 624],
+      "name": "Killiniq",
+      "flag": "Nunavik"
+    },
+    {
+      "coordinates": [1056, 1996],
+      "name": "Kangiqsualujjuaq",
+      "flag": "Nunavik"
+    },
+    {
+      "coordinates": [148, 635],
+      "name": "Akpatok Island",
+      "flag": "Nunavut"
+    },
+    {
+      "coordinates": [19, 2455],
+      "name": "Kuujjuaq",
+      "flag": "Nunavik"
+    },
+    {
+      "coordinates": [1339, 1067],
+      "name": "Itijjaqattaq",
+      "flag": "Nunavik"
+    },
+    {
+      "name": "Santa Claus",
+      "flag": "santa_claus"
+    }
+  ],
+
+  "layers": [
+    {
+      "id": "background",
+      "placement": "water",
+      "alpha": 0.6,
+      "nukeable": false
+    },
+    {
+      "id": "star",
+      "placement": "water",
+      "alpha": 1,
+      "nukeable": true
+    }
+  ],
+  "themes": ["north_america", "jolly"]
+}

@@ -37,7 +37,8 @@ export class UnitGrid<U extends UnitLike = UnitLike> {
 
   restoreSnapshot(
     cells: [UnitType, number[]][][],
-    unit: (ref: number) => U,
+    /** Null drops the entry. */
+    unit: (ref: number) => U | null,
   ): void {
     const width = this.grid[0]?.length ?? 0;
     if (cells.length !== this.grid.length * width) {
@@ -47,7 +48,8 @@ export class UnitGrid<U extends UnitLike = UnitLike> {
       const [x, y] = [i % width, Math.floor(i / width)];
       const cell = this.grid[y][x];
       for (const [type, refs] of entries) {
-        const units = new Set(refs.map(unit));
+        const kept = refs.map(unit).filter((u): u is U => u !== null);
+        const units = new Set(kept);
         // Each unit sits under its own type, in the cell of its tile.
         for (const u of units) {
           const tile = u.tile();
@@ -59,7 +61,7 @@ export class UnitGrid<U extends UnitLike = UnitLike> {
             throw new SnapshotError(`unit grid misplaces a ${u.type()}`);
           }
         }
-        if (cell.has(type) || units.size !== refs.length) {
+        if (cell.has(type) || units.size !== kept.length) {
           throw new SnapshotError("unit grid lists a unit twice");
         }
         cell.set(type, units);

@@ -7,6 +7,7 @@ export interface IntentActor {
   isLobbyCreator: boolean;
   isAdmin: boolean; // role-based admin/root (also true for the admin bot)
   isAdminBot: boolean; // the trusted admin-bot HTTP API
+  isLeadMod?: boolean; // the "mod" role: may kick, nothing else
 }
 
 // Outcome of dispatching an intent. `status` is an HTTP-style code: 200 on
@@ -45,24 +46,26 @@ export function authorizeIntent(
     case "mark_disconnected":
       return { status: 400, error: "mark_disconnected is server-internal" };
 
-    case "kick_player":
-      if (!actor.isLobbyCreator && !actor.isAdmin) {
+    case "kick_player": {
+      const isStaff = actor.isAdmin || actor.isLeadMod === true;
+      if (!actor.isLobbyCreator && !isStaff) {
         return {
           status: 403,
-          error: "only the lobby creator or an admin can kick players",
+          error: "only the lobby creator or a moderator can kick players",
         };
       }
       // A listed lobby recruits strangers from the public browser; letting
-      // the host kick them is a griefing vector. Admins keep the power for
+      // the host kick them is a griefing vector. Staff keep the power for
       // moderation. The listed flag survives game start on purpose, so a
       // publicly recruited game stays kick-free like a real public game.
-      if (game.isListed && !actor.isAdmin) {
+      if (game.isListed && !isStaff) {
         return {
           status: 403,
           error: "the host cannot kick players in a publicly listed lobby",
         };
       }
       return null;
+    }
 
     case "update_game_config":
       if (!actor.isLobbyCreator && !actor.isAdminBot) {
@@ -153,6 +156,31 @@ export function authorizeIntent(
         return {
           status: 409,
           error: "cannot change the scenario of a publicly listed lobby",
+        };
+      }
+      return null;
+
+    // Like set_lobby_scenario: players joined a listed lobby for its map.
+    case "set_lobby_map":
+      if (!actor.isLobbyCreator) {
+        return {
+          status: 403,
+          error: "only the lobby creator can set a custom map",
+        };
+      }
+      if (game.isPublic) {
+        return {
+          status: 403,
+          error: "cannot set a custom map on a public game",
+        };
+      }
+      if (game.hasStarted) {
+        return { status: 409, error: "game already started" };
+      }
+      if (game.isListed) {
+        return {
+          status: 409,
+          error: "cannot change the custom map of a publicly listed lobby",
         };
       }
       return null;

@@ -200,6 +200,23 @@ describe("filterAndSortLobbies", () => {
     ).toEqual(["hosted1"]);
   });
 
+  it("filters by any of several maps", () => {
+    const europe = lobby({
+      gameID: "europe1",
+      gameConfig: config({ gameMap: GameMapType.Europe }),
+    });
+    const asia = lobby({
+      gameID: "asia1",
+      gameConfig: config({ gameMap: GameMapType.Asia }),
+    });
+    expect(
+      filterAndSortLobbies(
+        [...all, europe, asia],
+        filters({ maps: [GameMapType.Europe, GameMapType.Asia] }),
+      ).map((l) => l.gameID),
+    ).toEqual(["europe1", "asia1"]);
+  });
+
   it("filters by team layout, excluding lobbies without one", () => {
     expect(
       filterAndSortLobbies(all, filters({ teamConfigs: [Duos] })).map(
@@ -252,6 +269,7 @@ describe("normalizeFilters", () => {
       modes: ["ffa", "nope", "ffa"],
       sources: "not-an-array",
       teamConfigs: ["Duos", "99"],
+      maps: [GameMapType.Europe, "Atlantis", 7],
       hideEmpty: "yes",
       minJoined: -5,
       maxJoined: 12.7,
@@ -260,6 +278,7 @@ describe("normalizeFilters", () => {
     expect(normalized.modes).toEqual(["ffa"]);
     expect(normalized.sources).toEqual([]);
     expect(normalized.teamConfigs).toEqual([Duos]);
+    expect(normalized.maps).toEqual([GameMapType.Europe]);
     expect(normalized.hideEmpty).toBe(false);
     expect(normalized.minJoined).toBeNull();
     expect(normalized.maxJoined).toBe(12);

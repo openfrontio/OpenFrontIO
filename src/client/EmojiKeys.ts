@@ -57,6 +57,7 @@ export const emojiSections: readonly EmojiSection[] = [
       "🚂",
       "🐔",
       "🐀",
+      "🐈",
     ],
   },
   {

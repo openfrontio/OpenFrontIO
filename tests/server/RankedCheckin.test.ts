@@ -119,19 +119,59 @@ describe("rankedCheckinPass", () => {
     vi.unstubAllEnvs();
   });
 
-  it("runs one check-in loop per ranked queue, with no FFA queue", async () => {
+  it("runs one check-in loop per matchmaking queue, with no FFA queue", async () => {
     const fetchFn = okFetch({ assignment: null });
     const deps = makeDeps(() => true, fetchFn);
     startRankedCheckinLoops(deps);
     const tasks = vi.mocked(startPolling).mock.calls.map(([task]) => task);
-    expect(tasks).toHaveLength(3);
+    expect(tasks).toHaveLength(5);
     for (const task of tasks) await task();
     const modes = vi
       .mocked(fetchFn)
       .mock.calls.map(
         ([, init]) => JSON.parse(String((init as RequestInit).body)).mode,
       );
-    expect(modes).toEqual(["1v1", "2v2", "clanwars"]);
+    expect(modes).toEqual(["1v1", "2v2", "clanwars", "casual1v1", "casual2v2"]);
+  });
+
+  it("hosts a casual 1v1 match as an unrated 1v1", async () => {
+    const fetchFn = okFetch({
+      assignment: { players: ["a", "b"], teams: [["a"], ["b"]] },
+    });
+    const deps = makeDeps(() => true, fetchFn);
+    const gate = new RankedCheckinGate(deps.isActive, deps.log);
+
+    await rankedCheckinPass("casual1v1", gate, deps);
+
+    expect(deps.playlist.get1v1Config).toHaveBeenCalledWith({ ranked: false });
+    const [, config, , , , teams, , matchmade] = vi.mocked(deps.gm.createGame)
+      .mock.calls[0];
+    expect(config).toMatchObject({ allowedPublicIds: ["a", "b"] });
+    expect(teams).toEqual([["a"], ["b"]]);
+    expect(matchmade).toBe(true);
+  });
+
+  it("hosts a casual 2v2 match as an unrated 2v2", async () => {
+    const fetchFn = okFetch({
+      assignment: {
+        players: ["a", "b", "c", "d"],
+        teams: [
+          ["a", "b"],
+          ["c", "d"],
+        ],
+      },
+    });
+    const deps = makeDeps(() => true, fetchFn);
+    const gate = new RankedCheckinGate(deps.isActive, deps.log);
+
+    await rankedCheckinPass("casual2v2", gate, deps);
+
+    expect(deps.playlist.get2v2Config).toHaveBeenCalledWith({ ranked: false });
+    const [, , , , , teams] = vi.mocked(deps.gm.createGame).mock.calls[0];
+    expect(teams).toEqual([
+      ["a", "b"],
+      ["c", "d"],
+    ]);
   });
 
   it("checks in when active", async () => {

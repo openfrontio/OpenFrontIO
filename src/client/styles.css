@@ -1,7 +1,9 @@
 @import "tailwindcss";
 @import "./halloween.css";
+@import "./christmas.css";
 @import "./styles/hud/tokens.css";
 @import "./styles/hud/utilities.css";
+@import "./styles/components/deluxe-offer.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant hover (&:hover);
@@ -78,7 +80,7 @@
 .graphics-panel-surface {
   background-color: var(--color-hud-panel);
   border-color: var(--color-hud-line);
-  backdrop-filter: blur(var(--backdrop-blur-hud));
+  backdrop-filter: var(--hud-backdrop, blur(var(--backdrop-blur-hud)));
   box-shadow: var(--shadow-hud-panel);
 }
 
@@ -218,33 +220,27 @@ body.page-open {
   }
 }
 
-@media (min-width: 1024px) {
-  * {
-    scrollbar-width: auto;
-    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
-  }
-}
-
-/* Add custom scrollbar styles */
+/* One slim scrollbar for every scroller (store, inventory, leaderboard, clan,
+   detailed view, lobbies): a sharp thumb on a transparent track. Firefox has
+   no ::-webkit-scrollbar and its native bar is left alone, so these rules are
+   the only styling: Chromium and Safari get 8px, Gecko keeps the system one. */
 ::-webkit-scrollbar {
-  width: 12px;
+  width: 8px;
+  height: 8px;
 }
 
-@media (min-width: 1024px) {
-  ::-webkit-scrollbar {
-    width: 12px;
-    display: block;
-  }
-}
-
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
-  border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .hide-scrollbar {
@@ -510,27 +506,18 @@ body.page-open {
   }
 }
 
-/* Pulsing ring the in-game tutorial puts around the HUD element it's describing. */
+/* Pulsing ring the in-game tutorial puts around the HUD element it's
+   describing, with a bobbing arrow pointing at it. The element must be
+   positioned (the arrow is placed against it). */
 .tutorial-highlight {
   border-radius: 0.375rem;
   animation: tutorialHighlight 1.2s ease-in-out infinite;
 }
 
-/* Hotbar buttons get the loud treatment: enlarged, gold-tinted, with a
-   bobbing arrow pointing at them. The control panel's wide bars keep just
-   the ring above (scaling them would break the layout). */
-unit-display .tutorial-highlight {
-  position: relative;
-  z-index: 10;
-  transform: scale(1.3);
-  transform-origin: bottom center;
-  border-color: #ffd700 !important;
-  background: rgba(255, 215, 0, 0.25);
-}
-
-unit-display .tutorial-highlight::after {
+.tutorial-highlight::after {
   content: "▼";
   position: absolute;
+  z-index: 10;
   bottom: calc(100% + 3px);
   left: 50%;
   color: #ffd700;
@@ -540,6 +527,31 @@ unit-display .tutorial-highlight::after {
   transform: translate(-50%, 0);
   animation: tutorialArrowBob 0.8s ease-in-out infinite;
   pointer-events: none;
+}
+
+/* Below lg the troop rate is inside the troop bar's text line, which clips
+   its overflow: let the ring and arrow out while the rate is highlighted. */
+control-panel
+  [data-troop-bar]
+  > div:has(> [data-troop-rate].tutorial-highlight) {
+  overflow: visible;
+}
+
+/* The onboarding tutorial draws its own, larger arrow over the element. */
+body:has(onboarding-overlay [data-hud-arrow]) .tutorial-highlight::after {
+  display: none;
+}
+
+/* Hotbar buttons also get enlarged and gold-tinted. The control panel's
+   wide bars keep just the ring and arrow (scaling them would break the
+   layout). */
+unit-display .tutorial-highlight {
+  position: relative;
+  z-index: 10;
+  transform: scale(1.3);
+  transform-origin: bottom center;
+  border-color: #ffd700 !important;
+  background: rgba(255, 215, 0, 0.25);
 }
 
 @keyframes tutorialArrowBob {
@@ -561,13 +573,42 @@ unit-display .tutorial-highlight::after {
   }
 
   unit-display .tutorial-highlight::after {
-    content: "▶";
+    content: "▶\FE0E";
     bottom: auto;
     left: auto;
     top: 50%;
     right: calc(100% + 3px);
     transform: translate(0, -50%);
     animation-name: tutorialArrowBobSide;
+  }
+}
+
+/* Below lg the hotbar scrolls, and its scroll box would clip the enlarged
+   button, its glow and the arrow. While a button is highlighted the box gets
+   room around the buttons, taken back by negative margins so nothing moves.
+   The extra room lets clicks through to what's under it. */
+@media (width < 64rem) {
+  unit-display .unit-display-scroll:has(.tutorial-highlight) {
+    pointer-events: none;
+  }
+
+  unit-display .unit-display-grid:has(.tutorial-highlight) {
+    pointer-events: auto;
+  }
+}
+
+@media (width < 64rem) and (orientation: landscape) {
+  unit-display .unit-display-scroll:has(.tutorial-highlight) {
+    padding: 2.5rem 1.5rem 0.75rem;
+    margin: -2.5rem -1.5rem -0.75rem;
+  }
+}
+
+@media (width < 64rem) and (orientation: portrait) {
+  unit-display .unit-display-scroll:has(.tutorial-highlight) {
+    padding: 1.25rem 0.5rem 1.25rem 2rem;
+    margin: -1.25rem -0.5rem -1.25rem -2rem;
+    max-height: calc(100dvh / var(--hud-zoom, 1) - 5.5rem + 2.5rem);
   }
 }
 
@@ -597,6 +638,24 @@ unit-display .tutorial-highlight::after {
   }
 }
 
+/* The red "New" badge on a feature not tried yet: it flashes between
+   bright and glowing and dimmed, once a second. */
+.new-badge-flash {
+  animation: newBadgeFlash 1s ease-in-out infinite;
+}
+
+@keyframes newBadgeFlash {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 8px rgb(239 68 68);
+  }
+  50% {
+    opacity: 0.4;
+    box-shadow: none;
+  }
+}
+
 /* Reduce motion: the tutorial's ring and the troop-bar alert hold steady and
    the arrow stays put. */
 :where(:root.reduce-motion) .troop-bar-alert {
@@ -612,7 +671,12 @@ unit-display .tutorial-highlight::after {
     0 0 8px rgba(255, 215, 0, 0.5);
 }
 
+:where(:root.reduce-motion) .tutorial-highlight::after,
 :where(:root.reduce-motion) unit-display .tutorial-highlight::after {
+  animation: none;
+}
+
+:where(:root.reduce-motion) .new-badge-flash {
   animation: none;
 }
 

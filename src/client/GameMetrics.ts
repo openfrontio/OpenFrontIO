@@ -1,3 +1,4 @@
+import { type Cleanup, on } from "./Lifecycle";
 import { reportMeasurement } from "./Telemetry";
 
 /**
@@ -22,6 +23,9 @@ import { reportMeasurement } from "./Telemetry";
  * - ws_rtt: ping → pong round trip over the game WebSocket. The client pings
  *   every 5s, so a window holds ~6 samples. Includes any time the pong waits
  *   behind other work on the client's main thread. Multiplayer only.
+ *
+ * Plus gpu_mem_mb, a single value: the renderer's estimated GPU memory at
+ * flush time (see render/gl/utils/GpuMemory.ts), when gpuMB is set.
  */
 
 const FLUSH_INTERVAL_MS = 30_000;
@@ -53,6 +57,8 @@ export class GameMetrics {
   private roundTrip: number[] = [];
   private lastFrameAt: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private stopListening: Cleanup | null = null;
+  gpuMB: (() => number) | null = null;
 
   constructor(
     private readonly gameID: string,
@@ -63,7 +69,11 @@ export class GameMetrics {
   start(): void {
     if (this.timer !== null) return;
     this.timer = setInterval(() => this.flush(), this.flushIntervalMs);
-    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.stopListening = on(
+      document,
+      "visibilitychange",
+      this.onVisibilityChange,
+    );
   }
 
   /** Stops sampling and reports whatever the last partial window holds. */
@@ -71,7 +81,8 @@ export class GameMetrics {
     if (this.timer === null) return;
     clearInterval(this.timer);
     this.timer = null;
-    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    this.stopListening?.();
+    this.stopListening = null;
     this.flush();
   }
 
@@ -111,6 +122,8 @@ export class GameMetrics {
       samples.length = 0;
     }
     if (Object.keys(values).length === 0) return;
+    const gpuMB = this.gpuMB?.();
+    if (gpuMB !== undefined && gpuMB > 0) values.gpu_mem_mb = gpuMB;
     reportMeasurement("game_perf", values, {
       gameID: this.gameID,
       clientID: this.clientID ?? "",

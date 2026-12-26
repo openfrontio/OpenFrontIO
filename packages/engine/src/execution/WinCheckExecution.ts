@@ -5,6 +5,7 @@ import {
   RankedType,
   Team,
 } from "@openfront/engine-api/game/GameTypes";
+import { matchRules } from "@openfront/engine-api/game/MatchRules";
 import { z } from "zod";
 import { Execution, Game } from "../game/Game";
 import { execSnapshotType } from "../snapshot/ExecutionSnapshot";
@@ -57,7 +58,7 @@ export class WinCheckExecution implements Execution {
     }
     this.checkedRankedSpawns = true;
     const gameConfig = this.mg.config().gameConfig();
-    if (!isRankedTeamGame(gameConfig.rankedType)) {
+    if (!isRankedTeamGame(matchRules(gameConfig))) {
       return false;
     }
     // allPlayers: players() hides tile-less players, which is exactly what a
@@ -97,8 +98,8 @@ export class WinCheckExecution implements Execution {
     }
 
     // Ranked 1v1 and FFA end when one connected human is left: everyone else
-    // is dead or gone.
-    const rankedType = this.mg.config().gameConfig().rankedType;
+    // is dead or gone. A casual 1v1 plays by the same rules.
+    const rankedType = matchRules(this.mg.config().gameConfig());
     if (
       rankedType === RankedType.OneVOne ||
       rankedType === RankedType.FreeForAll
@@ -163,7 +164,7 @@ export class WinCheckExecution implements Execution {
   checkWinnerTeam(): void {
     if (this.mg === null) throw new Error("Not initialized");
 
-    if (isRankedTeamGame(this.mg.config().gameConfig().rankedType)) {
+    if (isRankedTeamGame(matchRules(this.mg.config().gameConfig()))) {
       // players() only returns alive players, so a team drops out of this set
       // once every member is dead or disconnected.
       const teamsRemaining = new Set<Team>();

@@ -1,11 +1,12 @@
 /* The in-game HUD's tokens. Floating panels fade with the player's HUD
-   opacity (--hud-opacity, set on <html> by Main.ts and HudOpacitySetting.ts);
-   text, icons and controls do not. */
+   opacity (--hud-opacity, set on <html> by HudOpacity.ts); text, icons and
+   controls do not. */
 @theme {
   /* The brand navy (--color-surface), as a floating panel and as a dialog. */
   --color-hud-panel: color-mix(
     in srgb,
-    var(--color-surface) calc(90% * var(--hud-opacity, 1)),
+    var(--color-surface)
+      calc(var(--hud-panel-fill, 90%) * var(--hud-opacity, 1)),
     transparent
   );
   /* Dialogs are opaque at any HUD opacity: they are read, not glanced at,
@@ -25,10 +26,14 @@
     -1px 0 0 rgb(0 0 0 / 0.55), 0 -1px 0 rgb(0 0 0 / 0.45),
     0 2px 3px rgb(0 0 0 / 0.55);
 
-  /* Same radius as backdrop-blur-sm, which the panels used, and like it the
-     blur stays at any HUD opacity: at 0% a panel is clear glass, so its text
-     stays readable over the map. */
-  --backdrop-blur-hud: 8px;
+  /* The blur stays at any HUD opacity: at 0% a panel is clear glass, so its
+     text stays readable over the map. 4px looks the same as the 8px of
+     backdrop-blur-sm, which the panels used, and costs the browser less on
+     every frame the map moves behind them. */
+  --backdrop-blur-hud: 4px;
+  /* A leaderboard row held at the list's edge, over the rows scrolling under
+     it: a panel of its own. */
+  --color-hud-held: var(--color-hud-panel);
 
   --radius-hud-modal: 1.25rem;
 
@@ -268,4 +273,15 @@
       transform: scale(1.22);
     }
   }
+}
+
+/* At 100% HUD opacity (`hud-opaque` on <html>, set by HudOpacity.ts) the
+   panels draw no blur: a blurred panel is drawn again on every frame the map
+   moves behind it, the most a HUD panel costs. 96% hides the map as well as
+   the blur did over 90%, and a held leaderboard row is opaque, so the rows
+   under it don't show through. Below 100% the panels are glass and blur. */
+:root.hud-opaque {
+  --hud-panel-fill: 96%;
+  --hud-backdrop: none;
+  --color-hud-held: var(--color-surface);
 }
