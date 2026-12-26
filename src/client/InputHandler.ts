@@ -417,8 +417,10 @@ export class InputHandler {
   private keybindAndEvent: Array<[string, KeybindEntry]> = [];
   private coordinateGridEnabled = false;
 
-  private readonly PAN_SPEED = 5;
-  private readonly ZOOM_SPEED = 10;
+  // Per millisecond a key is held.
+  private readonly PAN_SPEED = 1.25;
+  private readonly ZOOM_SPEED = 2.5;
+  private readonly MAX_CAMERA_STEP_MS = 100;
   private readonly DRAG_THRESHOLD_PX = 10;
 
   private readonly userSettings: UserSettings = new UserSettings();
@@ -750,7 +752,12 @@ export class InputHandler {
     this.resetPointerState();
     this.pointers.clear();
 
+    let lastTick = performance.now();
     this.moveInterval = setInterval(() => {
+      const now = performance.now();
+      const dt = Math.min(now - lastTick, this.MAX_CAMERA_STEP_MS);
+      lastTick = now;
+
       let deltaX = 0;
       let deltaY = 0;
 
@@ -768,22 +775,22 @@ export class InputHandler {
         this.isContinuousActionActive(this.keybinds.moveUp) ||
         this.isContinuousActionActive(this.keybinds.moveUpArrow)
       )
-        deltaY += this.PAN_SPEED;
+        deltaY += this.PAN_SPEED * dt;
       if (
         this.isContinuousActionActive(this.keybinds.moveDown) ||
         this.isContinuousActionActive(this.keybinds.moveDownArrow)
       )
-        deltaY -= this.PAN_SPEED;
+        deltaY -= this.PAN_SPEED * dt;
       if (
         this.isContinuousActionActive(this.keybinds.moveLeft) ||
         this.isContinuousActionActive(this.keybinds.moveLeftArrow)
       )
-        deltaX += this.PAN_SPEED;
+        deltaX += this.PAN_SPEED * dt;
       if (
         this.isContinuousActionActive(this.keybinds.moveRight) ||
         this.isContinuousActionActive(this.keybinds.moveRightArrow)
       )
-        deltaX -= this.PAN_SPEED;
+        deltaX -= this.PAN_SPEED * dt;
 
       if (deltaX || deltaY) {
         this.eventBus.emit(new DragEvent(deltaX, deltaY));
@@ -791,20 +798,23 @@ export class InputHandler {
 
       const cx = window.innerWidth / 2;
       const cy = window.innerHeight / 2;
+      const zoomStep = (this.ZOOM_SPEED * dt) / ZOOM_DELTA_DIVISOR;
 
       if (
         this.isContinuousActionActive(this.keybinds.zoomOut) ||
         this.isContinuousActionActive(this.keybinds.zoomOutMinus) ||
         this.isContinuousActionActive(this.keybinds.zoomOutNumpad)
       ) {
-        this.eventBus.emit(new ZoomEvent(cx, cy, this.ZOOM_SPEED));
+        const delta = ZOOM_DELTA_DIVISOR * Math.expm1(zoomStep);
+        this.eventBus.emit(new ZoomEvent(cx, cy, delta));
       }
       if (
         this.isContinuousActionActive(this.keybinds.zoomIn) ||
         this.isContinuousActionActive(this.keybinds.zoomInEqual) ||
         this.isContinuousActionActive(this.keybinds.zoomInNumpad)
       ) {
-        this.eventBus.emit(new ZoomEvent(cx, cy, -this.ZOOM_SPEED));
+        const delta = ZOOM_DELTA_DIVISOR * Math.expm1(-zoomStep);
+        this.eventBus.emit(new ZoomEvent(cx, cy, delta));
       }
     }, 1);
 

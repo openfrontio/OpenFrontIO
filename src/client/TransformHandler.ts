@@ -387,6 +387,7 @@ export class TransformHandler {
     }
     this.target = null;
     this.targetScale = null;
+    this.lastGoToCallTime = null;
   }
 
   override(x: number = 0, y: number = 0, s: number = 1) {

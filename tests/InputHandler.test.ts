@@ -3260,8 +3260,7 @@ describe("InputHandler teardown (OPE-411)", () => {
       vi.advanceTimersByTime(5);
       const zoomOutCalls = emitSpy.mock.calls.filter(
         (c: unknown[]) =>
-          c[0] instanceof ZoomEvent &&
-          (c[0] as ZoomEvent).delta === handler["ZOOM_SPEED"],
+          c[0] instanceof ZoomEvent && (c[0] as ZoomEvent).delta > 0,
       );
       expect(zoomOutCalls.length).toBeGreaterThan(0);
 
@@ -3280,8 +3279,7 @@ describe("InputHandler teardown (OPE-411)", () => {
       vi.advanceTimersByTime(5);
       const zoomOutNumpadCalls = emitSpy.mock.calls.filter(
         (c: unknown[]) =>
-          c[0] instanceof ZoomEvent &&
-          (c[0] as ZoomEvent).delta === handler["ZOOM_SPEED"],
+          c[0] instanceof ZoomEvent && (c[0] as ZoomEvent).delta > 0,
       );
       expect(zoomOutNumpadCalls.length).toBeGreaterThan(0);
 
@@ -3300,8 +3298,7 @@ describe("InputHandler teardown (OPE-411)", () => {
       vi.advanceTimersByTime(5);
       const zoomInCalls = emitSpy.mock.calls.filter(
         (c: unknown[]) =>
-          c[0] instanceof ZoomEvent &&
-          (c[0] as ZoomEvent).delta === -handler["ZOOM_SPEED"],
+          c[0] instanceof ZoomEvent && (c[0] as ZoomEvent).delta < 0,
       );
       expect(zoomInCalls.length).toBeGreaterThan(0);
 
@@ -3317,8 +3314,7 @@ describe("InputHandler teardown (OPE-411)", () => {
       vi.advanceTimersByTime(5);
       const zoomInNumpadCalls = emitSpy.mock.calls.filter(
         (c: unknown[]) =>
-          c[0] instanceof ZoomEvent &&
-          (c[0] as ZoomEvent).delta === -handler["ZOOM_SPEED"],
+          c[0] instanceof ZoomEvent && (c[0] as ZoomEvent).delta < 0,
       );
       expect(zoomInNumpadCalls.length).toBeGreaterThan(0);
     });
@@ -3342,8 +3338,7 @@ describe("InputHandler teardown (OPE-411)", () => {
       expect(
         emitSpy.mock.calls.some(
           (c: unknown[]) =>
-            c[0] instanceof ZoomEvent &&
-            (c[0] as ZoomEvent).delta === handler["ZOOM_SPEED"],
+            c[0] instanceof ZoomEvent && (c[0] as ZoomEvent).delta > 0,
         ),
       ).toBe(true);
 
@@ -3359,8 +3354,7 @@ describe("InputHandler teardown (OPE-411)", () => {
       expect(
         emitSpy.mock.calls.some(
           (c: unknown[]) =>
-            c[0] instanceof ZoomEvent &&
-            (c[0] as ZoomEvent).delta === -handler["ZOOM_SPEED"],
+            c[0] instanceof ZoomEvent && (c[0] as ZoomEvent).delta < 0,
         ),
       ).toBe(true);
     });
@@ -3480,8 +3474,7 @@ describe("InputHandler teardown (OPE-411)", () => {
       expect(
         emitSpy.mock.calls.some(
           (c: unknown[]) =>
-            c[0] instanceof ZoomEvent &&
-            (c[0] as ZoomEvent).delta === -handler["ZOOM_SPEED"],
+            c[0] instanceof ZoomEvent && (c[0] as ZoomEvent).delta < 0,
         ),
       ).toBe(true);
 
@@ -3499,8 +3492,7 @@ describe("InputHandler teardown (OPE-411)", () => {
       expect(
         emitSpy.mock.calls.some(
           (c: unknown[]) =>
-            c[0] instanceof ZoomEvent &&
-            (c[0] as ZoomEvent).delta === -handler["ZOOM_SPEED"],
+            c[0] instanceof ZoomEvent && (c[0] as ZoomEvent).delta < 0,
         ),
       ).toBe(true);
       expect(handler["activeKeys"].has("KeyE")).toBe(true);
