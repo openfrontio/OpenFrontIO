@@ -229,13 +229,13 @@
   "teamGameSpawnAreas": {
     "2": [
       {
-        "height": 2096,
+        "height": 2182,
         "width": 2056,
         "x": 0,
         "y": 0
       },
       {
-        "height": 1404,
+        "height": 1318,
         "width": 2056,
         "x": 0,
         "y": 2096
