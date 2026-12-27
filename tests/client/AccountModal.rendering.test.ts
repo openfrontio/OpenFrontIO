@@ -192,6 +192,49 @@ describe("AccountModal — rendering", () => {
       expect(modal.querySelector("[data-account-edit-card]")).toBeTruthy();
     });
 
+    describe("on the Stats tab", () => {
+      async function openStats(me: UserMeResponse): Promise<void> {
+        await setLoggedInUser(me);
+        (modal as unknown as { activeTab: string }).activeTab = "stats";
+        modal.requestUpdate();
+        await flushOpen();
+      }
+
+      it("an owner's player card heads the stats, with the XP under it", async () => {
+        await openStats(withCard(true));
+        const card = modal.querySelector(
+          "[data-profile-with-card] player-card",
+        ) as unknown as {
+          view: { username: string; badge: { level: number } };
+        } | null;
+        expect(card?.view.username).toBe("iamlewis");
+        expect(card?.view.badge.level).toBe(80);
+        expect(
+          modal.querySelector("[data-profile-with-card] [data-xp-bar]"),
+        ).toBeTruthy();
+      });
+
+      it("an owner's player card shows with progression off", async () => {
+        const me = withCard(true);
+        delete me.player.progress;
+        await openStats(me);
+        expect(modal.querySelector("player-card")).toBeTruthy();
+        expect(modal.querySelector("profile-card")).toBeNull();
+      });
+
+      it("without a card, or with none equipped, it stays the profile card", async () => {
+        await openStats(withCard(false));
+        expect(modal.querySelector("profile-card")).toBeTruthy();
+        expect(modal.querySelector("player-card")).toBeNull();
+
+        const unequipped = withCard(true);
+        unequipped.player.card = { trackers: [] };
+        await openStats(unequipped);
+        expect(modal.querySelector("profile-card")).toBeTruthy();
+        expect(modal.querySelector("player-card")).toBeNull();
+      });
+    });
+
     it("non-owners keep the profile card header and a get-a-background link", async () => {
       await setLoggedInUser(withCard(false));
       expect(modal.querySelector("player-card")).toBeNull();
