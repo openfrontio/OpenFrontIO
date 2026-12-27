@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EventBus } from "@openfront/shared/EventBus";
 import "../../src/client/hud/layers/ControlPanel";
 import type { ControlPanel } from "../../src/client/hud/layers/ControlPanel";
-import { FORWARDED_CLICK } from "../../src/client/InputHandler";
+import {
+  AttackRatioEvent,
+  FORWARDED_CLICK,
+} from "../../src/client/InputHandler";
 import type { UIState } from "../../src/client/UIState";
 import { UserSettings } from "../../src/client/UserSettings";
 import type { GameView } from "../../src/client/view";
@@ -53,6 +56,20 @@ describe("control-panel attack ratio", () => {
     new UserSettings().setAttackRatio(0.75);
 
     expect(uiState.attackRatio).toBeCloseTo(0.2);
+  });
+
+  it("snaps from 1% directly to the increment when increasing by more than 1%", () => {
+    new UserSettings().setAttackRatio(0.01);
+    panel.eventBus.emit(new AttackRatioEvent(5));
+    expect(uiState.attackRatio).toBeCloseTo(0.05);
+
+    new UserSettings().setAttackRatio(0.01);
+    panel.eventBus.emit(new AttackRatioEvent(10));
+    expect(uiState.attackRatio).toBeCloseTo(0.1);
+
+    new UserSettings().setAttackRatio(0.01);
+    panel.eventBus.emit(new AttackRatioEvent(1));
+    expect(uiState.attackRatio).toBeCloseTo(0.02);
   });
 
   it("shows the percentage and the troops it sends", async () => {
