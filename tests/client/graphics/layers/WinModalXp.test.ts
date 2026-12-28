@@ -326,12 +326,12 @@ describe("WinModal XP section", () => {
     const at100 = { prestige: 0, level: 100, xpInLevel: 0, xpForNext: 0 };
     let accounts = 0;
     async function finishGame(
-      player: object,
+      player: { publicId?: string; [key: string]: unknown },
       before: object = at100,
       // Whoever is signed in once the XP has been shown.
       switchTo: string | null = null,
     ) {
-      const publicId = `asked${++accounts}`;
+      const publicId = player.publicId ?? `asked${++accounts}`;
       currentPublicId.mockReturnValue(publicId);
       const me = {
         ...signedIn,
@@ -374,13 +374,38 @@ describe("WinModal XP section", () => {
       expect(card()).toBeNull();
     });
 
-    it("lets the feedback poll go first", async () => {
-      const round = { id: "9001", extraQuestion: null, rewardGames: 10 };
-      await finishGame({
-        feedbackPoll: { round, answered: false, dismissed: false },
+    describe("with a feedback poll open", () => {
+      const poll = () => modal.querySelector("feedback-poll-card");
+      const feedbackPoll = {
+        round: { id: "9001", extraQuestion: null, rewardGames: 10 },
+        answered: false,
+        dismissed: false,
+      };
+
+      it("goes before the poll", async () => {
+        await finishGame({ feedbackPoll });
+        expect(card()).not.toBeNull();
+        expect(poll()).toBeNull();
       });
-      expect(modal.querySelector("feedback-poll-card")).not.toBeNull();
-      expect(card()).toBeNull();
+
+      it("ignored, lets the poll go first from the next game on", async () => {
+        await finishGame({ feedbackPoll, publicId: "ignored" });
+        expect(card()).not.toBeNull();
+        modal.remove();
+        await finishGame({ feedbackPoll, publicId: "ignored" });
+        expect(poll()).not.toBeNull();
+        expect(card()).toBeNull();
+        // Still unanswered: it comes back once there is no poll to show.
+        modal.remove();
+        await finishGame({ publicId: "ignored" });
+        expect(card()).not.toBeNull();
+      });
+
+      it("leaves the poll to a player it isn't for", async () => {
+        await finishGame({ feedbackPoll, askPrestigeReason: false });
+        expect(poll()).not.toBeNull();
+        expect(card()).toBeNull();
+      });
     });
 
     it("isn't asked of another account over this one's XP", async () => {
