@@ -3798,6 +3798,16 @@
     "checkout_failed": "Failed to create checkout session.",
     "checkout_kind_unavailable": "This purchase isn't available through {provider} yet.",
     "checkout_listing_stale": "This item is no longer available. Reopen the store to see the latest offers.",
+    "checkout_question": {
+      "changed_mind": "Changed my mind",
+      "checking_price": "Just checking the price",
+      "no_window": "The Steam window didn't open",
+      "optional": "Optional. One tap helps us fix it.",
+      "payment_failed": "The payment didn't work",
+      "thanks": "Thanks for telling us!",
+      "title": "What stopped you?",
+      "wallet_funds": "Not enough in my Steam Wallet"
+    },
     "checkout_rail_unavailable": "Purchases are temporarily turned off. Please try again later.",
     "checkout_rate_limited": "You're checking out too quickly. Please wait a minute and try again.",
     "checkout_reauth_required": "Sign in to {provider} again to complete this purchase.",

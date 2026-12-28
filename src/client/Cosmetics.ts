@@ -76,12 +76,12 @@ import { on } from "./Lifecycle";
 import {
   classifyPurchaseReturn,
   paymentsProvider,
-  purchaseOutcomeMessage,
   sellsOnlyThroughPlay,
   startPlayPurchase,
   startPurchase,
 } from "./Payments";
 import { PURCHASE_REFUSED } from "./PurchaseRefused";
+import { showPurchaseOutcome } from "./PurchaseResult";
 import { currentPrice } from "./SalePrice";
 import { noteServerDate, serverNow } from "./ServerClock";
 import { staffTagProfileRead, staffTagReadEpoch } from "./StaffTagEvents";
@@ -654,11 +654,7 @@ async function purchaseOverGrant(
   if (outcome.outcome === "error" && outcome.manageBilling) {
     return promptManageBilling(outcome.message);
   }
-  const message = purchaseOutcomeMessage(
-    outcome,
-    "store.subscription_purchase_success",
-  );
-  if (message !== null) await showInGameAlert(message);
+  await showPurchaseOutcome(outcome, "store.subscription_purchase_success");
 }
 
 /**
@@ -1168,11 +1164,7 @@ export async function purchaseCosmetic(
         if (outcome.outcome === "error" && outcome.refetchCatalog) {
           invalidateCosmetics();
         }
-        const message = purchaseOutcomeMessage(
-          outcome,
-          "store.change_tier_success_steam",
-        );
-        if (message !== null) await showInGameAlert(message);
+        await showPurchaseOutcome(outcome, "store.change_tier_success_steam");
         return;
       }
 
@@ -1244,7 +1236,7 @@ export async function purchaseCosmetic(
       if (outcome.outcome === "error" && outcome.manageBilling) {
         return promptManageBilling(outcome.message);
       }
-      const message = purchaseOutcomeMessage(
+      await showPurchaseOutcome(
         outcome,
         isStarterPack(resolved)
           ? "store.starter_pack_purchase_success"
@@ -1252,7 +1244,6 @@ export async function purchaseCosmetic(
             ? "store.currency_pack_purchase_success"
             : "store.subscription_purchase_success",
       );
-      if (message !== null) await showInGameAlert(message);
       // After the message, so the store changing under it can't be what the
       // player sees first.
       if (outcome.outcome === "error" && outcome.refreshAccount) {
