@@ -1473,6 +1473,8 @@ export class WinModal extends LitElement implements Controller {
   // good: ask for feedback, unless the player answered or closed this round, or
   // is asked somewhere else. The prestige question, for the few it is meant
   // for, goes ahead of the poll once, then only when there is no poll to show.
+  // Closed before the XP came in, the end screen keeps the poll first: that one
+  // turn is for a question the player gets to see.
   private async offerFeedbackPoll(): Promise<void> {
     if (this.feedbackChecked) return;
     this.feedbackChecked = true;
@@ -1488,10 +1490,7 @@ export class WinModal extends LitElement implements Controller {
       account.me.player.publicId === this.xpPublicId
         ? prestigeReasonPrompt(account.me, this.xpView.data)
         : null;
-    const prestigeFirst =
-      poll !== null && prestige !== null && prestigeReasonGoesFirst(prestige);
-    const prompt = prestigeFirst ? null : poll;
-    const publicId = prompt?.account ?? prestige;
+    const publicId = poll?.account ?? prestige;
     if (publicId === null) return;
     // Signed out, or someone else signed in, while this was looked up.
     const now = this.viewerAccount;
@@ -1501,12 +1500,16 @@ export class WinModal extends LitElement implements Controller {
     // token for now isn't another account; one not known yet is (as in
     // FeedbackPollCard).
     if (currentSessionSub() !== null && currentPublicId() !== publicId) return;
-    if (prompt !== null) {
-      this.feedback = prompt;
+    const prestigeFirst =
+      this.isVisible &&
+      prestige !== null &&
+      prestigeReasonGoesFirst(prestige) &&
+      (poll === null || markPrestigeReasonWentFirst(prestige));
+    if (poll !== null && !prestigeFirst) {
+      this.feedback = poll;
       return;
     }
-    if (prestigeFirst) markPrestigeReasonWentFirst(publicId);
-    this.prestigeReasonFor = publicId;
+    this.prestigeReasonFor = prestige;
   }
 
   // The finished game is left for the Inventory's Player card tab.

@@ -330,6 +330,8 @@ describe("WinModal XP section", () => {
       before: object = at100,
       // Whoever is signed in once the XP has been shown.
       switchTo: string | null = null,
+      // "Keep playing" pressed before the XP result arrives.
+      closeEarly = false,
     ) {
       const publicId = player.publicId ?? `asked${++accounts}`;
       currentPublicId.mockReturnValue(publicId);
@@ -349,8 +351,13 @@ describe("WinModal XP section", () => {
         legend: false,
         canPrestige: true,
       };
-      stubXpEndpoint([() => json(eligible({ before, after }))]);
+      const result = () => json(eligible({ before, after }));
+      stubXpEndpoint(closeEarly ? [notFound, result] : [result]);
       await mount(makeGame({ ended: true }));
+      if (closeEarly) {
+        expect(xpState()).toBe("calculating");
+        modal.hide();
+      }
       await settle(3_000);
       expect(card()).toBeNull();
       if (switchTo !== null) {
@@ -399,6 +406,34 @@ describe("WinModal XP section", () => {
         modal.remove();
         await finishGame({ publicId: "ignored" });
         expect(card()).not.toBeNull();
+      });
+
+      it("keeps its turn when the end screen was closed first", async () => {
+        const player = { feedbackPoll, publicId: "closed" };
+        await finishGame(player, at100, null, true);
+        expect(modal.isVisible).toBe(false);
+        expect(xpState()).toBe("result");
+        expect(poll()).not.toBeNull();
+        expect(card()).toBeNull();
+        modal.remove();
+        await finishGame(player);
+        expect(card()).not.toBeNull();
+        expect(poll()).toBeNull();
+      });
+
+      it("lets the poll go first when its turn can't be saved", async () => {
+        const setItem = vi
+          .spyOn(Storage.prototype, "setItem")
+          .mockImplementation(() => {
+            throw new Error("storage is full");
+          });
+        try {
+          await finishGame({ feedbackPoll });
+          expect(poll()).not.toBeNull();
+          expect(card()).toBeNull();
+        } finally {
+          setItem.mockRestore();
+        }
       });
 
       it("leaves the poll to a player it isn't for", async () => {
