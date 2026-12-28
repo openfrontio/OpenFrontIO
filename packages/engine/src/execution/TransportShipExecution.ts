@@ -253,7 +253,10 @@ export class TransportShipExecution implements Execution {
     switch (result.status) {
       case PathStatus.COMPLETE:
         if (this.mg.owner(this.dst) === this.attacker) {
-          const deaths = this.boat.troops() * (malusForRetreat / 100);
+          // Only a boat that was called back pays the retreat penalty.
+          const deaths = this.boat.transportShipState().isRetreating
+            ? this.boat.troops() * (malusForRetreat / 100)
+            : 0;
           const survivors = this.boat.troops() - deaths;
           this.attacker.addTroops(survivors);
           this.boat.delete(false);
