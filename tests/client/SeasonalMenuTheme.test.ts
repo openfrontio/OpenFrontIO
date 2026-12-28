@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  isChristmasSeason,
+  isNewYearSeason,
+} from "../../src/client/SeasonalFx";
 import "../../src/client/UserSettingModal";
 import type { UserSettingModal } from "../../src/client/UserSettingModal";
 import { UserSettings } from "../../src/client/UserSettings";
@@ -38,6 +42,7 @@ function reset() {
     UserSettings as unknown as { cache: Map<string, string | null> }
   ).cache.clear();
   document.body.className = "";
+  document.documentElement.classList.remove("reduce-motion");
   for (const key of Object.keys(document.body.dataset)) {
     delete document.body.dataset[key];
   }
@@ -47,6 +52,7 @@ function reset() {
 beforeEach(reset);
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   reset();
 });
 
@@ -62,6 +68,17 @@ describe("home page theme by date", () => {
     ["summer", new Date(2027, 6, 1), []],
   ])("%s", (_name, now, expected) => {
     expect(loadPageAt(now)).toEqual(expected);
+  });
+
+  it("uses the same dates as the settings screen all year", () => {
+    for (let day = 1; day <= 366; day++) {
+      const now = new Date(2027, 0, day, 12);
+      document.body.className = "";
+      loadPageAt(now);
+      const on = document.body.classList;
+      expect(on.contains("christmas-theme")).toBe(isChristmasSeason(now));
+      expect(on.contains("new-year-theme")).toBe(isNewYearSeason(now));
+    }
   });
 
   it("respects each season's off switch", () => {
@@ -82,6 +99,44 @@ describe("home page theme by date", () => {
     } finally {
       blocked.mockRestore();
     }
+  });
+});
+
+describe("Reduce motion before the first paint", () => {
+  it.each<[string | null, boolean, boolean]>([
+    [null, false, false],
+    [null, true, true],
+    ["true", false, true],
+    ["false", true, false],
+  ])("setting %s, system %s -> %s", (setting, system, expected) => {
+    if (setting !== null)
+      localStorage.setItem("settings.reduceMotion", setting);
+    vi.stubGlobal("matchMedia", () => ({ matches: system }));
+    loadPageAt(new Date(2027, 0, 1));
+    expect(document.documentElement.classList.contains("reduce-motion")).toBe(
+      expected,
+    );
+  });
+});
+
+describe("a page left open past midnight", () => {
+  it.each<[string, Date, Date, string[]]>([
+    [
+      "into New Year",
+      new Date(2026, 11, 30, 23),
+      new Date(2026, 11, 31, 1),
+      ["new-year-theme"],
+    ],
+    ["out of New Year", new Date(2027, 0, 2, 23), new Date(2027, 0, 3, 1), []],
+  ])("follows the date %s", async (_name, loaded, opened, expected) => {
+    loadPageAt(loaded);
+    vi.setSystemTime(opened);
+    const el = await openSettings();
+    expect(themes()).toEqual(expected);
+    expect(el.querySelector("#christmas-theme-toggle")).toBeNull();
+    expect(el.querySelector("#new-year-effects-toggle") !== null).toBe(
+      expected.length > 0,
+    );
   });
 });
 

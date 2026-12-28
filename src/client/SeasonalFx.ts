@@ -4,6 +4,13 @@ import type { UserSettings } from "./UserSettings";
 // file, so it must not import game client code; the art is in
 // render/gl/NewYearArt.ts.
 
+// index.html repeats these dates to theme the home page before the first paint.
+
+/** Dec 1 through Dec 30, in the time zone of `now`. Then it's New Year. */
+export function isChristmasSeason(now: Date): boolean {
+  return now.getMonth() === 11 && now.getDate() <= 30;
+}
+
 /** Dec 31 through Jan 2, in the time zone of `now` (the player's local clock). */
 export function isNewYearSeason(now: Date): boolean {
   const month = now.getMonth();

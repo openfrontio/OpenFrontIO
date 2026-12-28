@@ -48,7 +48,7 @@ import { KeyboardLayoutController } from "./KeyboardLayout";
 import { all, type Cleanup, on, whileConnected } from "./Lifecycle";
 import { pushMapLayerState } from "./MapLayerSettings";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
-import { isNewYearSeason } from "./SeasonalFx";
+import { isChristmasSeason, isNewYearSeason } from "./SeasonalFx";
 import type { AudioControls } from "./sound/CuePlayer";
 import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
@@ -114,10 +114,6 @@ const PREVIEW_CEILING_MS = 10_000;
 // Set by the inline script at the top of <body> in index.html.
 function isHalloweenSeason(): boolean {
   return document.body.dataset.halloweenSeason !== undefined;
-}
-
-function isChristmasSeason(): boolean {
-  return document.body.dataset.christmasSeason !== undefined;
 }
 
 @customElement("user-setting")
@@ -703,18 +699,18 @@ export class UserSettingModal extends BaseModal {
   }
 
   private syncSeasonalThemeClasses() {
+    const now = new Date();
     document.body.classList.toggle(
       "halloween-theme",
       isHalloweenSeason() && this.userSettings.halloweenTheme(),
     );
     document.body.classList.toggle(
       "christmas-theme",
-      isChristmasSeason() && this.userSettings.christmasTheme(),
+      isChristmasSeason(now) && this.userSettings.christmasTheme(),
     );
     document.body.classList.toggle(
       "new-year-theme",
-      document.body.dataset.newYearSeason !== undefined &&
-        this.userSettings.newYearEffects(),
+      isNewYearSeason(now) && this.userSettings.newYearEffects(),
     );
   }
 
@@ -1072,6 +1068,9 @@ export class UserSettingModal extends BaseModal {
 
   protected updated(): void {
     this.syncDisplayControls();
+    // The seasonal switches come and go with the date, so a page left open
+    // past midnight changes its look with them.
+    this.syncSeasonalThemeClasses();
   }
 
   protected onTabEnter(key: string): void {
@@ -2363,7 +2362,7 @@ export class UserSettingModal extends BaseModal {
           : null
       }
       ${
-        isChristmasSeason()
+        isChristmasSeason(new Date())
           ? html`<setting-toggle
               label="${translateText("user_setting.christmas_theme_label")}"
               description="${translateText("user_setting.christmas_theme_desc")}"

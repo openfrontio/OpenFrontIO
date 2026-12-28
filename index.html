@@ -378,30 +378,37 @@
       })();
       // Christmas theme (src/client/christmas.css), Dec 1 through Dec 30, then
       // the New Year theme (src/client/newyear.css), Dec 31 through Jan 2, all
-      // local time. Same season markers and defaults as Halloween, for the
-      // settings toggles (UserSettings.christmasTheme and newYearEffects). Keep
-      // the New Year dates the same as isNewYearSeason in SeasonalFx.ts.
+      // local time. Keep the dates and defaults the same as SeasonalFx.ts,
+      // which the settings screen uses to keep these classes up to date.
       // Storage can be blocked or null (see UserSettings), so a failed read
       // keeps the default (on).
       (() => {
+        const read = (key) => {
+          try {
+            return localStorage.getItem(key);
+          } catch {
+            return null;
+          }
+        };
+        // Main's applyReducedMotion takes over from here. Set before the first
+        // paint too, so the themes never animate for a player who said no.
+        const reduce = read("settings.reduceMotion");
+        if (
+          reduce === "true" ||
+          (reduce !== "false" &&
+            window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+        ) {
+          document.documentElement.classList.add("reduce-motion");
+        }
         const now = new Date();
         const month = now.getMonth();
         const day = now.getDate();
-        const isOn = (key) => {
-          try {
-            return localStorage.getItem(key) !== "false";
-          } catch {
-            return true;
-          }
-        };
         if (month === 11 && day <= 30) {
-          document.body.dataset.christmasSeason = "";
-          if (isOn("settings.christmasTheme")) {
+          if (read("settings.christmasTheme") !== "false") {
             document.body.classList.add("christmas-theme");
           }
         } else if (month === 11 || (month === 0 && day <= 2)) {
-          document.body.dataset.newYearSeason = "";
-          if (isOn("settings.newYearEffects")) {
+          if (read("settings.newYearEffects") !== "false") {
             document.body.classList.add("new-year-theme");
           }
         }
