@@ -164,6 +164,10 @@ export class DesktopNavBar extends LitElement {
           class="christmas-lights-strip absolute left-0 right-0 top-full h-0 overflow-visible pointer-events-none"
           aria-hidden="true"
         ></div>
+        <div
+          class="new-year-bunting absolute left-0 right-0 top-full h-0 overflow-visible pointer-events-none"
+          aria-hidden="true"
+        ></div>
       </nav>
     `;
   }
