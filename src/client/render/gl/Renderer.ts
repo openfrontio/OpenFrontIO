@@ -66,6 +66,7 @@ import { TrailPass } from "./passes/TrailPass";
 import { UnitPass } from "./passes/UnitPass";
 import { WorldTextPass } from "./passes/WorldTextPass";
 import type { RenderSettings } from "./RenderSettings";
+import type { SeasonalArt } from "./SeasonalArt";
 import { AffiliationPalette } from "./utils/Affiliation";
 import {
   EFFECT_PALETTE_BLOCKS,
@@ -233,6 +234,7 @@ export class GPURenderer {
     settings: RenderSettings,
     raf: typeof requestAnimationFrame = requestAnimationFrame.bind(window),
     caf: typeof cancelAnimationFrame = cancelAnimationFrame.bind(window),
+    seasonal?: SeasonalArt,
   ) {
     this.canvas = canvas;
     // Settings are resolved (defaults + user overrides) by the caller and
@@ -596,6 +598,7 @@ export class GPURenderer {
       this.effectTex,
       this.settings,
       config,
+      seasonal,
     );
     this.namePass = new NamePass(
       gl,
@@ -604,7 +607,7 @@ export class GPURenderer {
       this.settings,
       config,
     );
-    this.fxPass = new FxPass(gl, header, this.settings, config);
+    this.fxPass = new FxPass(gl, header, this.settings, config, seasonal);
     this.barPass = new BarPass(gl, header, this.settings, config);
     this.worldTextPass = new WorldTextPass(gl, this.settings, config);
     this.worldTextPass.setMapWidth(this.mapW);
@@ -1035,6 +1038,11 @@ export class GPURenderer {
       highlandColor: hexToRgb(this.settings.terrain.highlandColor) ?? undefined,
       mountainColor: hexToRgb(this.settings.terrain.mountainColor) ?? undefined,
     });
+  }
+
+  /** Play a seasonal ambient effect at a tile (no-op in the normal look). */
+  spawnAmbientFx(tileRef: number): void {
+    this.fxPass.spawnAmbientFx(tileRef);
   }
 
   applyConquestEvents(events: ConquestFx[]): void {

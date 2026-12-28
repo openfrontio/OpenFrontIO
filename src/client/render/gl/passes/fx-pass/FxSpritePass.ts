@@ -3,7 +3,8 @@
  *
  * Manages: sprite FX state (explosions, dust, conquest, debris).
  * Atlas layout: 12 horizontal sprite strips stacked vertically.
- * Pre-built by generate-sprite-atlases.mjs.
+ * Pre-built by generate-sprite-atlases.mjs. The atlas and its frame tables
+ * come from an FxTheme (FxThemes.ts), which seasonal art can replace.
  */
 
 import type { Config } from "@openfront/engine-lib/configuration/Config";
@@ -16,131 +17,27 @@ import {
 } from "../../../types";
 import { DynamicInstanceBuffer } from "../../DynamicBuffer";
 import type { RenderSettings } from "../../RenderSettings";
+import type { SeasonalArt } from "../../SeasonalArt";
 import { createProgram, shaderSrc } from "../../utils/GlUtils";
 import { nukeExplosionRadius } from "./FxSettings";
+import {
+  FX_BUILDING_EXPLOSION,
+  FX_CONQUEST,
+  FX_DUST,
+  FX_MINI_EXPLOSION,
+  FX_NUKE,
+  FX_SAM_EXPLOSION,
+  FX_SINKING_SHIP,
+  FX_TYPE_COUNT,
+  FX_UNIT_EXPLOSION,
+  type FxTheme,
+  NORMAL_FX,
+} from "./FxThemes";
 
 import { assetUrl } from "@openfront/shared/AssetUrls";
-import fxAtlasMeta from "resources/atlases/fx-atlas-meta.json";
 
 import spriteFragSrc from "../../shaders/fx/sprite.frag.glsl?raw";
 import spriteVertSrc from "../../shaders/fx/sprite.vert.glsl?raw";
-
-const fxAtlasUrl = assetUrl("atlases/fx-atlas.png");
-
-// ---------------------------------------------------------------------------
-// FX type indices (atlas row)
-// ---------------------------------------------------------------------------
-
-const FX_NUKE = 0;
-const FX_SAM_EXPLOSION = 1;
-const FX_BUILDING_EXPLOSION = 2;
-const FX_UNIT_EXPLOSION = 3;
-const FX_MINI_EXPLOSION = 4;
-const FX_SINKING_SHIP = 5;
-const FX_MINI_FIRE = 6;
-const FX_MINI_SMOKE = 7;
-const FX_MINI_BIG_SMOKE = 8;
-const FX_MINI_SMOKE_FIRE = 9;
-const FX_DUST = 10;
-const FX_CONQUEST = 11;
-const FX_TYPE_COUNT = 12;
-
-// ---------------------------------------------------------------------------
-// FX sprite config (matches AnimatedSpriteLoader)
-// ---------------------------------------------------------------------------
-
-interface FxTypeConfig {
-  frameWidth: number;
-  frameCount: number;
-  frameDurationMs: number;
-  looping: boolean;
-}
-
-const FX_CONFIG: FxTypeConfig[] = [
-  /* 0 Nuke          */ {
-    frameWidth: 60,
-    frameCount: 9,
-    frameDurationMs: 70,
-    looping: false,
-  },
-  /* 1 SAMExplosion   */ {
-    frameWidth: 48,
-    frameCount: 9,
-    frameDurationMs: 70,
-    looping: false,
-  },
-  /* 2 BuildingExpl   */ {
-    frameWidth: 17,
-    frameCount: 10,
-    frameDurationMs: 70,
-    looping: false,
-  },
-  /* 3 UnitExplosion  */ {
-    frameWidth: 19,
-    frameCount: 4,
-    frameDurationMs: 70,
-    looping: false,
-  },
-  /* 4 MiniExplosion  */ {
-    frameWidth: 13,
-    frameCount: 4,
-    frameDurationMs: 70,
-    looping: false,
-  },
-  /* 5 SinkingShip    */ {
-    frameWidth: 16,
-    frameCount: 14,
-    frameDurationMs: 90,
-    looping: false,
-  },
-  /* 6 MiniFire       */ {
-    frameWidth: 7,
-    frameCount: 6,
-    frameDurationMs: 100,
-    looping: true,
-  },
-  /* 7 MiniSmoke      */ {
-    frameWidth: 11,
-    frameCount: 4,
-    frameDurationMs: 120,
-    looping: true,
-  },
-  /* 8 MiniBigSmoke   */ {
-    frameWidth: 24,
-    frameCount: 5,
-    frameDurationMs: 120,
-    looping: true,
-  },
-  /* 9 MiniSmokeFire  */ {
-    frameWidth: 24,
-    frameCount: 5,
-    frameDurationMs: 120,
-    looping: true,
-  },
-  /* 10 Dust          */ {
-    frameWidth: 9,
-    frameCount: 3,
-    frameDurationMs: 100,
-    looping: false,
-  },
-  /* 11 Conquest      */ {
-    frameWidth: 21,
-    frameCount: 10,
-    frameDurationMs: 90,
-    looping: false,
-  },
-];
-
-// ---------------------------------------------------------------------------
-// Nuke debris plan
-// ---------------------------------------------------------------------------
-
-const DEBRIS_PLAN = [
-  { type: FX_MINI_FIRE, radiusFactor: 1.0, density: 1 / 25 },
-  { type: FX_MINI_SMOKE, radiusFactor: 1.0, density: 1 / 28 },
-  { type: FX_MINI_BIG_SMOKE, radiusFactor: 0.9, density: 1 / 70 },
-  { type: FX_MINI_SMOKE_FIRE, radiusFactor: 0.9, density: 1 / 70 },
-];
 
 /** Deterministic float in [0,1) from an integer seed (mulberry32). */
 function seededRandom(seed: number): number {
@@ -190,6 +87,8 @@ export class FxSpritePass {
   private atlasTex: WebGLTexture;
   private atlasReady = false;
 
+  private theme: FxTheme;
+
   private activeFx: ActiveFx[] = [];
   private timeFn: () => number = () => performance.now();
 
@@ -198,9 +97,11 @@ export class FxSpritePass {
     header: RendererConfig,
     settings: RenderSettings,
     private config: Config,
+    seasonal?: SeasonalArt,
   ) {
     this.gl = gl;
     this.mapW = header.mapWidth;
+    this.theme = seasonal?.fx ?? NORMAL_FX;
     this.settings = settings;
 
     this.program = createProgram(
@@ -275,7 +176,7 @@ export class FxSpritePass {
     try {
       const img = new Image();
       img.crossOrigin = "anonymous";
-      img.src = fxAtlasUrl;
+      img.src = assetUrl(this.theme.atlasPath);
       await img.decode();
       if (this.isDisposed) return;
       const gl = this.gl;
@@ -285,7 +186,7 @@ export class FxSpritePass {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
-      const meta = fxAtlasMeta;
+      const meta = this.theme.meta;
       const uvData = new Float32Array(FX_TYPE_COUNT * 4);
       const worldData = new Float32Array(FX_TYPE_COUNT * 4);
 
@@ -308,6 +209,12 @@ export class FxSpritePass {
       this.atlasReady = true;
     } catch (e) {
       console.warn("Failed to load fx atlas:", e);
+      if (this.isDisposed || this.theme === NORMAL_FX) return;
+      // The frame tables only fit their own atlas, so swap both, and drop
+      // effects timed for the seasonal one (none has been drawn yet).
+      this.theme = NORMAL_FX;
+      this.clear();
+      await this.loadAtlas();
     }
   }
 
@@ -333,7 +240,7 @@ export class FxSpritePass {
       if (now - startMs >= fx.conquestLifetimeMs) continue;
       this.activeFx.push({
         x: evt.x,
-        y: evt.y,
+        y: evt.y - this.theme.conquestRaise,
         fxType: FX_CONQUEST,
         startMs,
         lifetimeMs: fx.conquestLifetimeMs,
@@ -394,7 +301,7 @@ export class FxSpritePass {
 
     let debrisIdx = 0;
     const densityScale = this.settings.fx.debrisDensity;
-    for (const { type, radiusFactor, density } of DEBRIS_PLAN) {
+    for (const { type, radiusFactor, density } of this.theme.debris) {
       const count = Math.max(0, Math.floor(radius * density * densityScale));
       const r = radius * radiusFactor;
       for (let i = 0; i < count; i++) {
@@ -409,7 +316,7 @@ export class FxSpritePass {
   }
 
   pushFx(x: number, y: number, fxType: number, now: number): void {
-    const cfg = FX_CONFIG[fxType];
+    const cfg = this.theme.sprites[fxType];
     this.activeFx.push({
       x,
       y,
@@ -423,15 +330,30 @@ export class FxSpritePass {
 
   private pushDebris(x: number, y: number, fxType: number, now: number): void {
     const fx = this.settings.fx;
+    const cfg = this.theme.sprites[fxType];
     this.activeFx.push({
       x,
       y,
       fxType,
       startMs: now,
-      lifetimeMs: fx.debrisLifetimeMs,
+      lifetimeMs: this.theme.debrisPlaysOnce
+        ? cfg.frameDurationMs * cfg.frameCount
+        : fx.debrisLifetimeMs,
       fadeIn: fx.debrisFadeIn,
       fadeOut: fx.debrisFadeOut,
     });
+  }
+
+  /** Play one of the theme's ambient effects, if it has any. */
+  spawnAmbientFx(tileRef: number): void {
+    const types = this.theme.ambient;
+    if (types === undefined) return;
+    // With effects off nothing ticks, so effects added now would pile up.
+    if (!this.settings.passEnabled.fx) return;
+    const x = tileRef % this.mapW;
+    const y = (tileRef - x) / this.mapW;
+    const type = types[Math.floor(Math.random() * types.length)];
+    this.pushDebris(x, y, type, this.timeFn());
   }
 
   // -------------------------------------------------------------------------
@@ -439,8 +361,8 @@ export class FxSpritePass {
   // -------------------------------------------------------------------------
 
   tick(): void {
-    if (this.activeFx.length === 0) return;
     const now = this.timeFn();
+    if (this.activeFx.length === 0) return;
 
     for (let i = this.activeFx.length - 1; i >= 0; i--) {
       if (now - this.activeFx[i].startMs >= this.activeFx[i].lifetimeMs) {
@@ -458,7 +380,7 @@ export class FxSpritePass {
 
     for (let i = 0; i < count; i++) {
       const fx = this.activeFx[i];
-      const cfg = FX_CONFIG[fx.fxType];
+      const cfg = this.theme.sprites[fx.fxType];
       const elapsed = now - fx.startMs;
 
       let frameIdx: number;

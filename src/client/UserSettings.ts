@@ -825,6 +825,14 @@ export class UserSettings {
     this.setBool(CHRISTMAS_THEME_KEY, !this.christmasTheme());
   }
 
+  newYearEffects(): boolean {
+    return this.getBool("settings.newYearEffects", true);
+  }
+
+  toggleNewYearEffects() {
+    this.setBool("settings.newYearEffects", !this.newYearEffects());
+  }
+
   nukeAllianceSafetyDuration(): number {
     const raw = this.getCached("settings.nukeAllianceSafetyDuration");
     if (raw === null || raw.trim() === "") return 5;
