@@ -8,6 +8,7 @@ import {
 import "../../src/client/UserSettingModal";
 import type { UserSettingModal } from "../../src/client/UserSettingModal";
 import { UserSettings } from "../../src/client/UserSettings";
+import { applyReducedMotion } from "../../src/client/utilities/ReducedMotion";
 
 // The home page picks its seasonal look in an inline script at the top of
 // <body>, before the first paint. Run the real one.
@@ -52,7 +53,6 @@ function reset() {
 beforeEach(reset);
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
   reset();
 });
 
@@ -102,20 +102,26 @@ describe("home page theme by date", () => {
   });
 });
 
-describe("Reduce motion before the first paint", () => {
-  it.each<[string | null, boolean, boolean]>([
-    [null, false, false],
-    [null, true, true],
-    ["true", false, true],
-    ["false", true, false],
-  ])("setting %s, system %s -> %s", (setting, system, expected) => {
+describe("Reduce motion", () => {
+  const still = () =>
+    document.documentElement.classList.contains("reduce-motion");
+
+  it.each<[string | null, boolean]>([
+    [null, false],
+    ["true", true],
+    ["false", false],
+  ])("starts still, then follows the setting (%s)", (setting, expected) => {
     if (setting !== null)
       localStorage.setItem("settings.reduceMotion", setting);
-    vi.stubGlobal("matchMedia", () => ({ matches: system }));
     loadPageAt(new Date(2027, 0, 1));
-    expect(document.documentElement.classList.contains("reduce-motion")).toBe(
-      expected,
-    );
+    expect(still()).toBe(true);
+    applyReducedMotion(new UserSettings());
+    expect(still()).toBe(expected);
+  });
+
+  it("leaves the normal home page alone", () => {
+    loadPageAt(new Date(2027, 0, 5));
+    expect(still()).toBe(false);
   });
 });
 

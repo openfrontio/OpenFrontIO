@@ -383,34 +383,22 @@
       // Storage can be blocked or null (see UserSettings), so a failed read
       // keeps the default (on).
       (() => {
-        const read = (key) => {
+        const wear = (theme, setting) => {
           try {
-            return localStorage.getItem(key);
-          } catch {
-            return null;
-          }
-        };
-        // Main's applyReducedMotion takes over from here. Set before the first
-        // paint too, so the themes never animate for a player who said no.
-        const reduce = read("settings.reduceMotion");
-        if (
-          reduce === "true" ||
-          (reduce !== "false" &&
-            window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
-        ) {
+            if (localStorage.getItem(setting) === "false") return;
+          } catch {}
+          document.body.classList.add(theme);
+          // No motion until Main's applyReducedMotion has read the player's
+          // choice: it then removes this, or keeps it.
           document.documentElement.classList.add("reduce-motion");
-        }
+        };
         const now = new Date();
         const month = now.getMonth();
         const day = now.getDate();
         if (month === 11 && day <= 30) {
-          if (read("settings.christmasTheme") !== "false") {
-            document.body.classList.add("christmas-theme");
-          }
+          wear("christmas-theme", "settings.christmasTheme");
         } else if (month === 11 || (month === 0 && day <= 2)) {
-          if (read("settings.newYearEffects") !== "false") {
-            document.body.classList.add("new-year-theme");
-          }
+          wear("new-year-theme", "settings.newYearEffects");
         }
       })();
     </script>
