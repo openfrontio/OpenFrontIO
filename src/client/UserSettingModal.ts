@@ -48,7 +48,11 @@ import { KeyboardLayoutController } from "./KeyboardLayout";
 import { all, type Cleanup, on, whileConnected } from "./Lifecycle";
 import { pushMapLayerState } from "./MapLayerSettings";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
-import { isChristmasSeason, isNewYearSeason } from "./SeasonalFx";
+import {
+  isChristmasSeason,
+  isHalloweenSeason,
+  isNewYearSeason,
+} from "./SeasonalFx";
 import type { AudioControls } from "./sound/CuePlayer";
 import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
@@ -110,11 +114,6 @@ const PREVIEWABLE: readonly CueCategory[] = ["effects", "alerts", "interface"];
  * the longest preview cue; it only ever fires when a preview cannot settle.
  */
 const PREVIEW_CEILING_MS = 10_000;
-
-// Set by the inline script at the top of <body> in index.html.
-function isHalloweenSeason(): boolean {
-  return document.body.dataset.halloweenSeason !== undefined;
-}
 
 @customElement("user-setting")
 export class UserSettingModal extends BaseModal {
@@ -702,7 +701,7 @@ export class UserSettingModal extends BaseModal {
     const now = new Date();
     document.body.classList.toggle(
       "halloween-theme",
-      isHalloweenSeason() && this.userSettings.halloweenTheme(),
+      isHalloweenSeason(now) && this.userSettings.halloweenTheme(),
     );
     document.body.classList.toggle(
       "christmas-theme",
@@ -1068,8 +1067,8 @@ export class UserSettingModal extends BaseModal {
 
   protected updated(): void {
     this.syncDisplayControls();
-    // The seasonal switches come and go with the date, so a page left open
-    // past midnight changes its look with them.
+    // The seasonal switches follow the date each time this renders, so the
+    // page's look does too. An idle page keeps its look until then.
     this.syncSeasonalThemeClasses();
   }
 
@@ -2351,7 +2350,7 @@ export class UserSettingModal extends BaseModal {
       ></setting-toggle>
 
       ${
-        isHalloweenSeason()
+        isHalloweenSeason(new Date())
           ? html`<setting-toggle
               label="${translateText("user_setting.halloween_theme_label")}"
               description="${translateText("user_setting.halloween_theme_desc")}"

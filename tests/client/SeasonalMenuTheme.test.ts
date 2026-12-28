@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isChristmasSeason,
+  isHalloweenSeason,
   isNewYearSeason,
 } from "../../src/client/SeasonalFx";
 import "../../src/client/UserSettingModal";
@@ -33,7 +34,7 @@ function themes(): string[] {
 async function openSettings(): Promise<UserSettingModal> {
   const el = document.createElement("user-setting") as UserSettingModal;
   document.body.appendChild(el);
-  await (el as unknown as { updateComplete: Promise<unknown> }).updateComplete;
+  await el.updateComplete;
   return el;
 }
 
@@ -76,6 +77,7 @@ describe("home page theme by date", () => {
       document.body.className = "";
       loadPageAt(now);
       const on = document.body.classList;
+      expect(on.contains("halloween-theme")).toBe(isHalloweenSeason(now));
       expect(on.contains("christmas-theme")).toBe(isChristmasSeason(now));
       expect(on.contains("new-year-theme")).toBe(isNewYearSeason(now));
     }
@@ -128,6 +130,12 @@ describe("Reduce motion", () => {
 describe("a page left open past midnight", () => {
   it.each<[string, Date, Date, string[]]>([
     [
+      "from Halloween to Christmas",
+      new Date(2026, 10, 1),
+      new Date(2026, 11, 1),
+      ["christmas-theme"],
+    ],
+    [
       "into New Year",
       new Date(2026, 11, 30, 23),
       new Date(2026, 11, 31, 1),
@@ -136,13 +144,23 @@ describe("a page left open past midnight", () => {
     ["out of New Year", new Date(2027, 0, 2, 23), new Date(2027, 0, 3, 1), []],
   ])("follows the date %s", async (_name, loaded, opened, expected) => {
     loadPageAt(loaded);
-    vi.setSystemTime(opened);
     const el = await openSettings();
+    el.open();
+    await el.updateComplete;
+    el.close();
+    await el.updateComplete;
+    vi.setSystemTime(opened);
+    el.open();
+    await el.updateComplete;
     expect(themes()).toEqual(expected);
-    expect(el.querySelector("#christmas-theme-toggle")).toBeNull();
-    expect(el.querySelector("#new-year-effects-toggle") !== null).toBe(
-      expected.length > 0,
-    );
+    const switches = {
+      "halloween-theme": "#halloween-theme-toggle",
+      "christmas-theme": "#christmas-theme-toggle",
+      "new-year-theme": "#new-year-effects-toggle",
+    };
+    for (const [theme, id] of Object.entries(switches)) {
+      expect(el.querySelector(id) !== null).toBe(expected.includes(theme));
+    }
   });
 });
 

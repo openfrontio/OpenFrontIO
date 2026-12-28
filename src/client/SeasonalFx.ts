@@ -6,6 +6,13 @@ import type { UserSettings } from "./UserSettings";
 
 // index.html repeats these dates to theme the home page before the first paint.
 
+/** Oct 25 through Nov 1, in the time zone of `now`. */
+export function isHalloweenSeason(now: Date): boolean {
+  const month = now.getMonth();
+  const day = now.getDate();
+  return (month === 9 && day >= 25) || (month === 10 && day === 1);
+}
+
 /** Dec 1 through Dec 30, in the time zone of `now`. Then it's New Year. */
 export function isChristmasSeason(now: Date): boolean {
   return now.getMonth() === 11 && now.getDate() <= 30;

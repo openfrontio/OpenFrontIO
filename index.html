@@ -359,14 +359,13 @@
     <script>
       // Halloween theme (src/client/halloween.css), Oct 25 through Nov 1 local
       // time. It recolors the desktop logo, which is otherwise left unset.
-      // The season marker lets the settings toggle (UserSettings.halloweenTheme,
-      // same key and default) restyle live without repeating the date check.
+      // Keep the dates and the default the same as SeasonalFx.ts, which the
+      // settings toggle (UserSettings.halloweenTheme) uses to restyle live.
       (() => {
         const now = new Date();
         const month = now.getMonth();
         const day = now.getDate();
         if ((month === 9 && day >= 25) || (month === 10 && day === 1)) {
-          document.body.dataset.halloweenSeason = "";
           document.documentElement.style.setProperty(
             "--desktop-logo-image-url",
             `url("<%- desktopLogoImageUrl %>")`,
