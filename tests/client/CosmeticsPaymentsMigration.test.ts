@@ -25,10 +25,16 @@ vi.mock("../../src/client/Payments", async (importOriginal) => ({
   startPurchase: vi.fn(async () => ({ outcome: "redirecting" })),
 }));
 
-vi.mock("../../src/client/Auth", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/Auth")>()),
-  googleSignInInPlace: vi.fn(async () => true),
-}));
+vi.mock("../../src/client/Auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/client/Auth")>();
+  return {
+    ...actual,
+    googleSignInInPlace: vi.fn(async () => true),
+    // The real ones unless a test says otherwise.
+    userAuth: vi.fn(actual.userAuth),
+    sessionUncertain: vi.fn(actual.sessionUncertain),
+  };
+});
 
 // The S1 switch, mocked so both settings can be exercised in one run. The
 // default export value (false, blocked) is asserted separately.
@@ -56,7 +62,11 @@ import {
   getUserMe,
   invalidateUserMe,
 } from "../../src/client/Api";
-import { googleSignInInPlace } from "../../src/client/Auth";
+import {
+  googleSignInInPlace,
+  sessionUncertain,
+  userAuth,
+} from "../../src/client/Auth";
 import type { ResolvedCosmetic } from "../../src/client/Cosmetics";
 import { purchaseCosmetic, resolveCosmetics } from "../../src/client/Cosmetics";
 import {
@@ -506,6 +516,11 @@ describe("purchaseCosmetic in the Android app", () => {
   ])("signs %s in with Google first, then buys on Play", async (_label, me) => {
     installAndroid(true);
     getUserMeMock.mockResolvedValue(me);
+    if (me === false) {
+      // Signed out for sure: no session, and not for want of an answer.
+      vi.mocked(userAuth).mockResolvedValueOnce(false);
+      vi.mocked(sessionUncertain).mockReturnValueOnce(false);
+    }
     signInMock.mockImplementation(async () => {
       expect(startPlayPurchaseMock).not.toHaveBeenCalled();
       return true;
@@ -536,6 +551,34 @@ describe("purchaseCosmetic in the Android app", () => {
     expect(startPurchaseMock).not.toHaveBeenCalled();
     expect(alertMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["live", { jwt: "j", claims: {} }],
+    ["uncertain", false],
+  ])(
+    "never signs in when the profile didn't load and the session is %s",
+    async (_label, session) => {
+      // A failed /users/@me read caches false too. A session that may be a
+      // login is not a guest, so swapping it for Google's could credit the
+      // pack to another account: no Google sheet, and Play refuses as before.
+      installAndroid(true);
+      getUserMeMock.mockResolvedValue(false);
+      vi.mocked(userAuth).mockResolvedValueOnce(session as never);
+      // Asked only when there is no session: a refresh with no answer.
+      if (session === false)
+        vi.mocked(sessionUncertain).mockReturnValueOnce(true);
+      startPlayPurchaseMock.mockResolvedValue({
+        outcome: "error",
+        message: "store.login_required",
+        refetchCatalog: false,
+      });
+
+      await purchaseCosmetic(resolved({ cosmetic: PLAY_PACK }), "dollar");
+
+      expect(signInMock).not.toHaveBeenCalled();
+      expect(alertMock).toHaveBeenCalledWith("store.login_required");
+    },
+  );
 
   it("leaves a guest's checkout on the web as it was", async () => {
     getUserMeMock.mockResolvedValue(GUEST);

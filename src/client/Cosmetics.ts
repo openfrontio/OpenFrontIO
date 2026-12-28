@@ -704,8 +704,22 @@ async function promptManageBilling(message: string): Promise<void> {
  * buys straight away. False when the sign-in didn't happen: nothing is
  * bought, and a dismissed sheet says nothing.
  */
-async function signedInForPlay(): Promise<boolean> {
-  if (responseHasLinkedIdentity(await getUserMe())) return true;
+async function readyForPlay(): Promise<boolean> {
+  let me = await getUserMe();
+  if (me === false) {
+    // getUserMe answers (and caches) false for a failed read too: only the
+    // session says signed out, and not a refresh that got no answer
+    // (sessionUncertain). A session that may be a login is never swapped
+    // for Google's: read once more, and if that fails too the purchase
+    // refuses as it always has (store.login_required).
+    const session = await userAuth();
+    if (session !== false || sessionUncertain()) {
+      invalidateUserMe();
+      me = await getUserMe();
+      if (me === false) return true;
+    }
+  }
+  if (responseHasLinkedIdentity(me)) return true;
   noteLoginTrigger("store");
   trackLoginStart("google");
   forgetLoginTrigger();
@@ -1240,7 +1254,7 @@ export async function purchaseCosmetic(
       const isPack = resolved.type === "pack";
       // In the Android app a currency pack is a Play product instead.
       const onPlay = isPack && paymentsProvider() === "google";
-      if (onPlay && !(await signedInForPlay())) return;
+      if (onPlay && !(await readyForPlay())) return;
       const outcome = onPlay
         ? await startPlayPurchase((c as Pack).googleProductId, {
             item: `pack:${c.name}`,
