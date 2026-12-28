@@ -116,6 +116,10 @@ function isHalloweenSeason(): boolean {
   return document.body.dataset.halloweenSeason !== undefined;
 }
 
+function isChristmasSeason(): boolean {
+  return document.body.dataset.christmasSeason !== undefined;
+}
+
 @customElement("user-setting")
 export class UserSettingModal extends BaseModal {
   private keyboardLayout = new KeyboardLayoutController(this);
@@ -699,12 +703,18 @@ export class UserSettingModal extends BaseModal {
   }
 
   private syncSeasonalThemeClasses() {
-    const halloweenActive =
-      isHalloweenSeason() && this.userSettings.halloweenTheme();
-    document.body.classList.toggle("halloween-theme", halloweenActive);
+    document.body.classList.toggle(
+      "halloween-theme",
+      isHalloweenSeason() && this.userSettings.halloweenTheme(),
+    );
     document.body.classList.toggle(
       "christmas-theme",
-      !halloweenActive && this.userSettings.christmasTheme(),
+      isChristmasSeason() && this.userSettings.christmasTheme(),
+    );
+    document.body.classList.toggle(
+      "new-year-theme",
+      document.body.dataset.newYearSeason !== undefined &&
+        this.userSettings.newYearEffects(),
     );
   }
 
@@ -720,6 +730,7 @@ export class UserSettingModal extends BaseModal {
 
   private toggleNewYearEffects() {
     this.userSettings.toggleNewYearEffects();
+    this.syncSeasonalThemeClasses();
   }
 
   private togglePerformanceOverlay() {
@@ -2351,15 +2362,17 @@ export class UserSettingModal extends BaseModal {
             ></setting-toggle>`
           : null
       }
-
-      <setting-toggle
-        label="${translateText("user_setting.christmas_theme_label")}"
-        description="${translateText("user_setting.christmas_theme_desc")}"
-        id="christmas-theme-toggle"
-        .checked=${this.userSettings.christmasTheme()}
-        @change=${this.toggleChristmasTheme}
-      ></setting-toggle>
-
+      ${
+        isChristmasSeason()
+          ? html`<setting-toggle
+              label="${translateText("user_setting.christmas_theme_label")}"
+              description="${translateText("user_setting.christmas_theme_desc")}"
+              id="christmas-theme-toggle"
+              .checked=${this.userSettings.christmasTheme()}
+              @change=${this.toggleChristmasTheme}
+            ></setting-toggle>`
+          : null
+      }
       ${
         isNewYearSeason(new Date())
           ? html`<setting-toggle

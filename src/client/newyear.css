@@ -1,0 +1,280 @@
+/*
+  New Year home page theme (Dec 31 through Jan 2, see the script at the top of
+  <body> in index.html): midnight blue and gold, with the in-game firework
+  sprites going off behind the page. Decoration only: it must not change
+  layout, padding, margin or sizing.
+*/
+
+@layer theme, base, components, utilities, seasonal;
+
+/* Plays a sprite strip once, then leaves the sky empty until the next loop.
+   Past the last frame the (non-repeating) strip is out of view. */
+@keyframes new-year-firework {
+  0% {
+    background-position-x: 0;
+  }
+  22%,
+  100% {
+    background-position-x: calc(var(--size) * var(--frames) * -1);
+  }
+}
+
+@layer seasonal {
+  body.new-year-theme:not(.in-game) {
+    --ny-gold: #fcd34d;
+    --ny-surface: rgba(12, 18, 44, 0.94);
+    --ny-border: rgba(252, 211, 77, 0.22);
+    background-color: #070b1f;
+  }
+
+  /* On o-modal too: its shadow root declares the same tokens on :host. */
+  body.new-year-theme:not(.in-game),
+  body.new-year-theme:not(.in-game) o-modal {
+    --color-malibu-blue: #a16207;
+    --color-aquarius: #a16207;
+    --color-bright-blue: #a16207;
+    --shadow-malibu-blue: 0 0 10px rgba(252, 211, 77, 0.22);
+    --shadow-malibu-blue-soft: 0 0 8px rgba(252, 211, 77, 0.18);
+    --shadow-malibu-blue-strong: 0 0 14px rgba(252, 211, 77, 0.32);
+    --shadow-malibu-blue-pill: 0 0 6px rgba(252, 211, 77, 0.25);
+    --shadow-malibu-blue-ring-sm: 0 0 0 4px rgba(252, 211, 77, 0.2);
+    --shadow-malibu-blue-ring-lg: 0 0 0 6px rgba(252, 211, 77, 0.28);
+    --shadow-action-card-hover:
+      0 0 0 1px rgba(252, 211, 77, 0.6), 0 6px 16px rgba(0, 0, 0, 0.5);
+  }
+
+  /* --- Background --- */
+  :where(body.new-year-theme:not(.in-game)) #background-layer {
+    filter: hue-rotate(15deg) saturate(1.2) brightness(0.55);
+  }
+
+  :where(body.new-year-theme:not(.in-game)) #hex-grid::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(
+        circle at 50% 0%,
+        rgba(252, 211, 77, 0.12) 0%,
+        transparent 45%
+      ),
+      radial-gradient(
+        circle at center,
+        transparent 40%,
+        rgba(4, 6, 20, 0.7) 100%
+      );
+  }
+
+  /* --- Nav bars, sidebar, footer, news and menus --- */
+  :where(body.new-year-theme:not(.in-game))
+    :is(
+      desktop-nav-bar nav,
+      mobile-nav-bar,
+      #sidebar-menu,
+      play-page > div > div.fixed.bg-surface,
+      page-footer footer,
+      :is(news-box, streaming-now) > div,
+      [role="menu"]
+    ) {
+    background-color: var(--ny-surface);
+    border-color: var(--ny-border);
+  }
+
+  :where(body.new-year-theme:not(.in-game))
+    :is(
+      .nav-menu-item:is(:hover, .active),
+      news-box .text-xs a,
+      news-modal a,
+      page-footer footer a:hover,
+      .l-header__highlightText
+    ) {
+    color: var(--ny-gold);
+  }
+
+  /* Gold logo: the image is pushed out of its box and used as a mask. */
+  @media not (forced-colors: active) {
+    :where(body.new-year-theme:not(.in-game))
+      :is(desktop-nav-bar, mobile-nav-bar, play-page div.fixed)
+      img[src*="OpenFrontLogo"] {
+      object-fit: none;
+      object-position: -9999px -9999px;
+      background: linear-gradient(
+        180deg,
+        #fff7d6 0%,
+        #fcd34d 45%,
+        #d97706 100%
+      );
+      -webkit-mask: url("../../proprietary/images/OpenFrontLogo.svg") center /
+        contain no-repeat;
+      mask: url("../../proprietary/images/OpenFrontLogo.svg") center / contain
+        no-repeat;
+    }
+  }
+
+  /* --- Main buttons: gold Solo, midnight blue for the rest --- */
+  :where(body.new-year-theme:not(.in-game))
+    game-mode-selector
+    button[data-action] {
+    background-image: linear-gradient(180deg, #27357a 0%, #1a2456 100%);
+    color: #ffffff;
+    box-shadow:
+      inset 0 0 0 1px rgba(252, 211, 77, 0.4),
+      0 4px 12px rgba(0, 0, 0, 0.4);
+  }
+
+  :where(body.new-year-theme:not(.in-game))
+    game-mode-selector
+    button[data-action="solo"] {
+    background-image: linear-gradient(180deg, #fde68a 0%, #f0b429 100%);
+    color: #1c1503;
+  }
+
+  :where(body.new-year-theme:not(.in-game))
+    game-mode-selector
+    button[data-action]:hover:not(:disabled) {
+    filter: brightness(1.12);
+  }
+
+  /* --- Other primary buttons (menus and dialogs), accents and pills --- */
+  :where(body.new-year-theme:not(.in-game))
+    :is(
+      button.bg-malibu-blue,
+      button.bg-aquarius,
+      button.bg-bright-blue,
+      button.bg-blue-600,
+      .btn-primary
+    ):not(:disabled) {
+    background-image: linear-gradient(180deg, #fde68a 0%, #f0b429 100%);
+    color: #1c1503;
+  }
+
+  :where(body.new-year-theme:not(.in-game))
+    :is(.text-malibu-blue, .text-aquarius) {
+    color: var(--ny-gold);
+  }
+
+  :where(body.new-year-theme:not(.in-game)) o-modal::part(tab-active) {
+    color: var(--ny-gold);
+  }
+
+  :where(body.new-year-theme:not(.in-game)) o-modal::part(tab-indicator) {
+    background-color: var(--ny-gold);
+  }
+
+  :where(body.new-year-theme:not(.in-game)) span.bg-malibu-blue {
+    background-color: #2f3f94;
+    color: #ffffff;
+  }
+
+  /* --- Bunting under the top bar --- */
+  .new-year-bunting {
+    display: none;
+  }
+
+  :where(body.new-year-theme:not(.in-game)) .new-year-bunting {
+    display: block;
+  }
+
+  :where(body.new-year-theme:not(.in-game)) .new-year-bunting::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 20px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='20'%3E%3Cpath d='M0 1Q80 11 160 1' fill='none' stroke='%23d4a017'/%3E%3Cpath d='M12 2.5h16l-8 12z' fill='%23fcd34d'/%3E%3Cpath d='M42 4.8h16l-8 12z' fill='%23e2e8f0'/%3E%3Cpath d='M72 6h16l-8 12z' fill='%234f6bed'/%3E%3Cpath d='M102 4.8h16l-8 12z' fill='%23fcd34d'/%3E%3Cpath d='M132 2.5h16l-8 12z' fill='%23e2e8f0'/%3E%3C/svg%3E")
+      repeat-x;
+  }
+
+  /* Smaller on phones, so it stays clear of the name row below it. */
+  @media (max-width: 1023px) {
+    :where(body.new-year-theme:not(.in-game)) .new-year-bunting::before {
+      height: 12px;
+      background-size: 96px 12px;
+    }
+  }
+
+  /* --- Fireworks behind the page (none with Reduce motion on) --- */
+  #new-year-sky {
+    display: none;
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: -10;
+    contain: strict;
+  }
+
+  :where(:root:not(.reduce-motion) body.new-year-theme:not(.in-game))
+    #new-year-sky {
+    display: block;
+  }
+
+  .new-year-firework {
+    --frames: 15;
+    --size: 240px;
+    position: absolute;
+    width: var(--size);
+    height: var(--size);
+    background: url("../../resources/sprites/newyear/firework.png") 0 0 /
+      calc(var(--size) * var(--frames)) 100% no-repeat;
+    image-rendering: pixelated;
+    animation: new-year-firework 6s steps(var(--frames)) infinite backwards;
+  }
+
+  .new-year-firework:nth-child(4n + 2) {
+    --size: 150px;
+    background-image: url("../../resources/sprites/newyear/firework_yellow.png");
+  }
+
+  .new-year-firework:nth-child(4n + 3) {
+    --frames: 13;
+    --size: 150px;
+    background-image: url("../../resources/sprites/newyear/firework_cyan.png");
+  }
+
+  .new-year-firework:nth-child(4n) {
+    --frames: 9;
+    --size: 150px;
+    background-image: url("../../resources/sprites/newyear/firework_red.png");
+  }
+
+  /* Spread along both edges, where the page's cards don't cover them. */
+  .new-year-firework:nth-child(1) {
+    left: 2%;
+    top: 14%;
+  }
+  .new-year-firework:nth-child(2) {
+    right: 9%;
+    top: 12%;
+    animation-delay: 0.8s;
+  }
+  .new-year-firework:nth-child(3) {
+    left: 9%;
+    top: 46%;
+    animation-delay: 1.7s;
+  }
+  .new-year-firework:nth-child(4) {
+    right: 2%;
+    top: 38%;
+    animation-delay: 2.4s;
+  }
+  .new-year-firework:nth-child(5) {
+    right: 4%;
+    top: 58%;
+    animation-delay: 3.2s;
+  }
+  .new-year-firework:nth-child(6) {
+    left: 1%;
+    top: 68%;
+    animation-delay: 3.9s;
+  }
+  .new-year-firework:nth-child(7) {
+    right: 11%;
+    top: 78%;
+    animation-delay: 4.6s;
+  }
+  .new-year-firework:nth-child(8) {
+    left: 11%;
+    top: 26%;
+    animation-delay: 5.3s;
+  }
+}

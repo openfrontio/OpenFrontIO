@@ -376,17 +376,35 @@
           }
         }
       })();
-      // Christmas theme (src/client/christmas.css), active by default unless
-      // toggled off in Settings (settings.christmasTheme) or Halloween is active.
+      // Christmas theme (src/client/christmas.css), Dec 1 through Dec 30, then
+      // the New Year theme (src/client/newyear.css), Dec 31 through Jan 2, all
+      // local time. Same season markers and defaults as Halloween, for the
+      // settings toggles (UserSettings.christmasTheme and newYearEffects). Keep
+      // the New Year dates the same as isNewYearSeason in SeasonalFx.ts.
       // Storage can be blocked or null (see UserSettings), so a failed read
       // keeps the default (on).
       (() => {
-        if (document.body.classList.contains("halloween-theme")) return;
-        let stored = null;
-        try {
-          stored = localStorage.getItem("settings.christmasTheme");
-        } catch {}
-        if (stored !== "false") document.body.classList.add("christmas-theme");
+        const now = new Date();
+        const month = now.getMonth();
+        const day = now.getDate();
+        const isOn = (key) => {
+          try {
+            return localStorage.getItem(key) !== "false";
+          } catch {
+            return true;
+          }
+        };
+        if (month === 11 && day <= 30) {
+          document.body.dataset.christmasSeason = "";
+          if (isOn("settings.christmasTheme")) {
+            document.body.classList.add("christmas-theme");
+          }
+        } else if (month === 11 || (month === 0 && day <= 2)) {
+          document.body.dataset.newYearSeason = "";
+          if (isOn("settings.newYearEffects")) {
+            document.body.classList.add("new-year-theme");
+          }
+        }
       })();
     </script>
     <div id="hex-grid" class="fixed inset-0 -z-50 pointer-events-none">
@@ -408,6 +426,16 @@
       ></div>
     </div>
 
+    <div id="new-year-sky" aria-hidden="true">
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+    </div>
     <div id="christmas-snowflakes" aria-hidden="true">
       <span class="christmas-flake"></span>
       <span class="christmas-flake"></span>
