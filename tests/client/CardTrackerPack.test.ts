@@ -24,6 +24,13 @@ const STATS = [
   "ffa_peak_rating",
   "peak_elo_1v1",
   "peak_elo_2v2",
+  "betrayals",
+  "cities_built",
+  "gold_earned",
+  "trade_ships_captured",
+  "warships_sunk",
+  "nukes_shot_down",
+  "maps_won",
 ];
 const tracker = (stat: string) => ({
   name: stat,
@@ -49,7 +56,7 @@ const COSMETICS = {
     player_bundle: {
       name: "player_bundle",
       displayName: "Player bundle",
-      description: "Six more stats for your card",
+      description: "More stats for your card",
       priceHard: 500,
       rarity: "epic",
       items: STATS.map((name) => ({ type: "cardTracker", name })),
