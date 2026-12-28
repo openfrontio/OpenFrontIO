@@ -25,6 +25,11 @@ vi.mock("../../src/client/Payments", async (importOriginal) => ({
   startPurchase: vi.fn(async () => ({ outcome: "redirecting" })),
 }));
 
+vi.mock("../../src/client/Auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Auth")>()),
+  googleSignInInPlace: vi.fn(async () => true),
+}));
+
 // The S1 switch, mocked so both settings can be exercised in one run. The
 // default export value (false, blocked) is asserted separately.
 const policy = vi.hoisted(() => ({ STEAM_TIER_CHANGE_IN_APP: false }));
@@ -51,6 +56,7 @@ import {
   getUserMe,
   invalidateUserMe,
 } from "../../src/client/Api";
+import { googleSignInInPlace } from "../../src/client/Auth";
 import type { ResolvedCosmetic } from "../../src/client/Cosmetics";
 import { purchaseCosmetic, resolveCosmetics } from "../../src/client/Cosmetics";
 import {
@@ -449,6 +455,18 @@ describe("purchaseCosmetic in the Android app", () => {
     };
   }
 
+  const signInMock = vi.mocked(googleSignInInPlace);
+  // A guest has a player but no login; a signed-in player has one.
+  const GUEST = { player: { publicId: "guest" } };
+  const SIGNED_IN = {
+    player: { publicId: "player" },
+    user: { discord: { id: "1" } },
+  };
+
+  beforeEach(() => {
+    getUserMeMock.mockResolvedValue(SIGNED_IN);
+  });
+
   afterEach(() => {
     delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
   });
@@ -468,6 +486,68 @@ describe("purchaseCosmetic in the Android app", () => {
       "store.currency_pack_purchase_success",
     );
     expect(invalidateUserMe).toHaveBeenCalled();
+  });
+
+  it("buys straight away for a signed-in player", async () => {
+    installAndroid(true);
+    startPlayPurchaseMock.mockResolvedValue({ outcome: "completed" });
+
+    await purchaseCosmetic(resolved({ cosmetic: PLAY_PACK }), "dollar");
+
+    expect(signInMock).not.toHaveBeenCalled();
+    expect(startPlayPurchaseMock).toHaveBeenCalledTimes(1);
+  });
+
+  // OPE-1228: Play gives the server no buyer email, so a guest's pack would
+  // be lost with the app's data.
+  it.each([
+    ["a guest", GUEST],
+    ["a signed-out player", false],
+  ])("signs %s in with Google first, then buys on Play", async (_label, me) => {
+    installAndroid(true);
+    getUserMeMock.mockResolvedValue(me);
+    signInMock.mockImplementation(async () => {
+      expect(startPlayPurchaseMock).not.toHaveBeenCalled();
+      return true;
+    });
+    startPlayPurchaseMock.mockResolvedValue({ outcome: "completed" });
+
+    await purchaseCosmetic(resolved({ cosmetic: PLAY_PACK }), "dollar");
+
+    expect(signInMock).toHaveBeenCalledTimes(1);
+    expect(startPlayPurchaseMock).toHaveBeenCalledWith("plutonium_1000", {
+      item: `pack:${PLAY_PACK.name}`,
+      placement: undefined,
+    });
+    expect(alertMock).toHaveBeenCalledWith(
+      "store.currency_pack_purchase_success",
+    );
+  });
+
+  it("opens no Play sheet and says nothing when the guest doesn't sign in", async () => {
+    installAndroid(true);
+    getUserMeMock.mockResolvedValue(GUEST);
+    signInMock.mockResolvedValue(false);
+
+    await purchaseCosmetic(resolved({ cosmetic: PLAY_PACK }), "dollar");
+
+    expect(signInMock).toHaveBeenCalledTimes(1);
+    expect(startPlayPurchaseMock).not.toHaveBeenCalled();
+    expect(startPurchaseMock).not.toHaveBeenCalled();
+    expect(alertMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves a guest's checkout on the web as it was", async () => {
+    getUserMeMock.mockResolvedValue(GUEST);
+
+    await purchaseCosmetic(resolved({ cosmetic: PLAY_PACK }), "dollar");
+
+    expect(signInMock).not.toHaveBeenCalled();
+    expect(startPlayPurchaseMock).not.toHaveBeenCalled();
+    expect(startPurchaseMock).toHaveBeenCalledWith({
+      kind: "currency_pack",
+      packName: PLAY_PACK.name,
+    });
   });
 
   it("shows the message a pending Play purchase carries", async () => {

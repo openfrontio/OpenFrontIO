@@ -26,6 +26,7 @@ import {
   loginFailReason,
   noteEmailLoginSucceeded,
   noteLoginSucceeded,
+  resolveLoginReturn,
   trackGuestSignedIn,
   trackLoginFail,
 } from "./tracking/LoginTracking";
@@ -216,6 +217,18 @@ export async function googleLogin(): Promise<void> {
   window.location.href = `${getApiBase()}/auth/login/google?redirect_uri=${redirectUri}&report_new_account=1`;
 }
 
+/**
+ * The Android app's Google sign-in for a guest buying a pack (OPE-1228): the
+ * session moves to the Google account in place, without googleLogin's
+ * reload, so the purchase can go on for it. Main re-reads the profile on
+ * "session-signed-in". False when there is no new session: the sheet was
+ * dismissed, or the player has been told why it failed.
+ */
+export async function googleSignInInPlace(): Promise<boolean> {
+  const idToken = await androidGoogleIdToken();
+  return idToken !== null && (await googleIdTokenLogin(idToken, false));
+}
+
 const GOOGLE_SIGN_IN_ERROR_KEYS: Record<
   Extract<GoogleSignInResult, { status: "error" }>["code"],
   string
@@ -253,7 +266,10 @@ async function androidGoogleIdToken(): Promise<string | null> {
   return null;
 }
 
-async function googleIdTokenLogin(idToken: string): Promise<void> {
+async function googleIdTokenLogin(
+  idToken: string,
+  reload: boolean = true,
+): Promise<boolean> {
   try {
     const response = await fetch(`${getApiBase()}/auth/google`, {
       method: "POST",
@@ -266,8 +282,24 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
       // The response set the refresh cookie, so the page now boots signed in
       // exactly as it does on return from the web redirect (and as the
       // magic-link login does after its exchange).
-      window.location.reload();
-      return;
+      if (reload) {
+        window.location.reload();
+        return true;
+      }
+      // In place, as a portal sign-in is: the next exchange spends that
+      // cookie, so it is the new account's session.
+      const auth = await reauthAfterPortalChange();
+      document.dispatchEvent(new CustomEvent("session-signed-in"));
+      if (auth === false) {
+        void showInGameAlert(
+          translateText("account_modal.google_sign_in_failed"),
+        );
+        return false;
+      }
+      // What the reloaded page would have sent: login_complete, as the new
+      // account.
+      resolveLoginReturn()();
+      return true;
     }
     console.error("Google sign-in failed", response.status);
     const body = await response.json().catch(() => null);
@@ -285,6 +317,7 @@ async function googleIdTokenLogin(idToken: string): Promise<void> {
     trackLoginFail("error");
     void showInGameAlert(translateText("account_modal.google_sign_in_failed"));
   }
+  return false;
 }
 
 // Where Steam's sign-in returns the player: this page. The API returns only

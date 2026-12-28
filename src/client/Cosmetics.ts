@@ -30,6 +30,7 @@ import {
   PlayerEffect,
   PlayerPattern,
 } from "@openfront/shared/WireSchemas";
+import { responseHasLinkedIdentity } from "./AccountIdentity";
 import {
   changeSubscriptionTier,
   getApiBase,
@@ -42,6 +43,7 @@ import {
 import {
   currentPublicId,
   currentSessionSub,
+  googleSignInInPlace,
   isOtherSession,
   knownSignedOut,
   sessionUncertain,
@@ -93,7 +95,12 @@ import {
   trackCheckout,
   trackCheckoutEnd,
 } from "./tracking/CheckoutTracking";
-import { trackLoginPrompt } from "./tracking/LoginTracking";
+import {
+  forgetLoginTrigger,
+  noteLoginTrigger,
+  trackLoginPrompt,
+  trackLoginStart,
+} from "./tracking/LoginTracking";
 import { storeItemKey, storePlatform } from "./tracking/StoreTracking";
 import {
   UserSettings,
@@ -689,6 +696,22 @@ async function promptManageBilling(message: string): Promise<void> {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+/**
+ * Play tells the server nothing about who paid, so a guest's pack would stay
+ * on an account that clearing the app's data loses (OPE-1228). A guest signs
+ * in with Google first, in place, and the pack goes to that account (an
+ * existing OpenFront account when the Google account has one). Any login
+ * buys straight away. False when the sign-in didn't happen: nothing is
+ * bought, and a dismissed sheet says nothing.
+ */
+async function signedInForPlay(): Promise<boolean> {
+  if (responseHasLinkedIdentity(await getUserMe())) return true;
+  noteLoginTrigger("store");
+  trackLoginStart("google");
+  forgetLoginTrigger();
+  return googleSignInInPlace();
+}
+
 /** What a currency purchase is short of, for the insufficient-funds box. */
 function currencyShortfall(
   resolved: ResolvedCosmetic,
@@ -1216,17 +1239,18 @@ export async function purchaseCosmetic(
     if (resolved.type === "pack" || resolved.type === "subscription") {
       const isPack = resolved.type === "pack";
       // In the Android app a currency pack is a Play product instead.
-      const outcome =
-        isPack && paymentsProvider() === "google"
-          ? await startPlayPurchase((c as Pack).googleProductId, {
-              item: `pack:${c.name}`,
-              placement,
-            })
-          : await startPurchase(
-              isPack
-                ? { kind: "currency_pack", packName: c.name, placement }
-                : { kind: "subscription_tier", tierName: c.name, placement },
-            );
+      const onPlay = isPack && paymentsProvider() === "google";
+      if (onPlay && !(await signedInForPlay())) return;
+      const outcome = onPlay
+        ? await startPlayPurchase((c as Pack).googleProductId, {
+            item: `pack:${c.name}`,
+            placement,
+          })
+        : await startPurchase(
+            isPack
+              ? { kind: "currency_pack", packName: c.name, placement }
+              : { kind: "subscription_tier", tierName: c.name, placement },
+          );
       if (outcome.outcome === "completed") {
         // Not just invalidateUserMe(): that clears the cache and nothing more.
         // On the overlay path the page never navigates, so an open StoreModal
