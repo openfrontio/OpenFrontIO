@@ -7,15 +7,15 @@
 
 @layer theme, base, components, utilities, seasonal;
 
-/* Plays a sprite strip once, then leaves the sky empty until the next loop.
-   Past the last frame the (non-repeating) strip is out of view. */
+/* Slides a sprite strip past its window once, frame by frame, then leaves the
+   sky empty until the next loop. A transform, so the compositor runs it. */
 @keyframes new-year-firework {
   0% {
-    background-position-x: 0;
+    transform: translateX(0);
   }
   22%,
   100% {
-    background-position-x: calc(var(--size) * var(--frames) * -1);
+    transform: translateX(-100%);
   }
 }
 
@@ -211,30 +211,40 @@
   .new-year-firework {
     --frames: 15;
     --size: 240px;
+    --strip: url("../../resources/sprites/newyear/firework.png");
+    --delay: 0s;
     position: absolute;
     width: var(--size);
     height: var(--size);
-    background: url("../../resources/sprites/newyear/firework.png") 0 0 /
-      calc(var(--size) * var(--frames)) 100% no-repeat;
+    overflow: hidden;
+  }
+
+  .new-year-firework::before {
+    content: "";
+    display: block;
+    width: calc(var(--size) * var(--frames));
+    height: 100%;
+    background: var(--strip) 0 0 / 100% 100% no-repeat;
     image-rendering: pixelated;
-    animation: new-year-firework 6s steps(var(--frames)) infinite backwards;
+    animation: new-year-firework 6s steps(var(--frames)) var(--delay) infinite
+      backwards;
   }
 
   .new-year-firework:nth-child(4n + 2) {
     --size: 150px;
-    background-image: url("../../resources/sprites/newyear/firework_yellow.png");
+    --strip: url("../../resources/sprites/newyear/firework_yellow.png");
   }
 
   .new-year-firework:nth-child(4n + 3) {
     --frames: 13;
     --size: 150px;
-    background-image: url("../../resources/sprites/newyear/firework_cyan.png");
+    --strip: url("../../resources/sprites/newyear/firework_cyan.png");
   }
 
   .new-year-firework:nth-child(4n) {
     --frames: 9;
     --size: 150px;
-    background-image: url("../../resources/sprites/newyear/firework_red.png");
+    --strip: url("../../resources/sprites/newyear/firework_red.png");
   }
 
   /* Spread along both edges, where the page's cards don't cover them. */
@@ -245,36 +255,36 @@
   .new-year-firework:nth-child(2) {
     right: 9%;
     top: 12%;
-    animation-delay: 0.8s;
+    --delay: 0.8s;
   }
   .new-year-firework:nth-child(3) {
     left: 9%;
     top: 46%;
-    animation-delay: 1.7s;
+    --delay: 1.7s;
   }
   .new-year-firework:nth-child(4) {
     right: 2%;
     top: 38%;
-    animation-delay: 2.4s;
+    --delay: 2.4s;
   }
   .new-year-firework:nth-child(5) {
     right: 4%;
     top: 58%;
-    animation-delay: 3.2s;
+    --delay: 3.2s;
   }
   .new-year-firework:nth-child(6) {
     left: 1%;
     top: 68%;
-    animation-delay: 3.9s;
+    --delay: 3.9s;
   }
   .new-year-firework:nth-child(7) {
     right: 11%;
     top: 78%;
-    animation-delay: 4.6s;
+    --delay: 4.6s;
   }
   .new-year-firework:nth-child(8) {
     left: 11%;
     top: 26%;
-    animation-delay: 5.3s;
+    --delay: 5.3s;
   }
 }
