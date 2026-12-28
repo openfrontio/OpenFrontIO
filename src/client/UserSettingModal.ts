@@ -48,7 +48,11 @@ import { KeyboardLayoutController } from "./KeyboardLayout";
 import { all, type Cleanup, on, whileConnected } from "./Lifecycle";
 import { pushMapLayerState } from "./MapLayerSettings";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "./Platform";
-import { isNewYearSeason } from "./SeasonalFx";
+import {
+  isChristmasSeason,
+  isHalloweenSeason,
+  isNewYearSeason,
+} from "./SeasonalFx";
 import type { AudioControls } from "./sound/CuePlayer";
 import { audioControls, playCue } from "./sound/CuePlayer";
 import type { CueCategory } from "./sound/Sounds";
@@ -110,11 +114,6 @@ const PREVIEWABLE: readonly CueCategory[] = ["effects", "alerts", "interface"];
  * the longest preview cue; it only ever fires when a preview cannot settle.
  */
 const PREVIEW_CEILING_MS = 10_000;
-
-// Set by the inline script at the top of <body> in index.html.
-function isHalloweenSeason(): boolean {
-  return document.body.dataset.halloweenSeason !== undefined;
-}
 
 @customElement("user-setting")
 export class UserSettingModal extends BaseModal {
@@ -699,12 +698,18 @@ export class UserSettingModal extends BaseModal {
   }
 
   private syncSeasonalThemeClasses() {
-    const halloweenActive =
-      isHalloweenSeason() && this.userSettings.halloweenTheme();
-    document.body.classList.toggle("halloween-theme", halloweenActive);
+    const now = new Date();
+    document.body.classList.toggle(
+      "halloween-theme",
+      isHalloweenSeason(now) && this.userSettings.halloweenTheme(),
+    );
     document.body.classList.toggle(
       "christmas-theme",
-      !halloweenActive && this.userSettings.christmasTheme(),
+      isChristmasSeason(now) && this.userSettings.christmasTheme(),
+    );
+    document.body.classList.toggle(
+      "new-year-theme",
+      isNewYearSeason(now) && this.userSettings.newYearEffects(),
     );
   }
 
@@ -720,6 +725,7 @@ export class UserSettingModal extends BaseModal {
 
   private toggleNewYearEffects() {
     this.userSettings.toggleNewYearEffects();
+    this.syncSeasonalThemeClasses();
   }
 
   private togglePerformanceOverlay() {
@@ -1061,6 +1067,9 @@ export class UserSettingModal extends BaseModal {
 
   protected updated(): void {
     this.syncDisplayControls();
+    // The seasonal switches follow the date each time this renders, so the
+    // page's look does too. An idle page keeps its look until then.
+    this.syncSeasonalThemeClasses();
   }
 
   protected onTabEnter(key: string): void {
@@ -2341,7 +2350,7 @@ export class UserSettingModal extends BaseModal {
       ></setting-toggle>
 
       ${
-        isHalloweenSeason()
+        isHalloweenSeason(new Date())
           ? html`<setting-toggle
               label="${translateText("user_setting.halloween_theme_label")}"
               description="${translateText("user_setting.halloween_theme_desc")}"
@@ -2351,15 +2360,17 @@ export class UserSettingModal extends BaseModal {
             ></setting-toggle>`
           : null
       }
-
-      <setting-toggle
-        label="${translateText("user_setting.christmas_theme_label")}"
-        description="${translateText("user_setting.christmas_theme_desc")}"
-        id="christmas-theme-toggle"
-        .checked=${this.userSettings.christmasTheme()}
-        @change=${this.toggleChristmasTheme}
-      ></setting-toggle>
-
+      ${
+        isChristmasSeason(new Date())
+          ? html`<setting-toggle
+              label="${translateText("user_setting.christmas_theme_label")}"
+              description="${translateText("user_setting.christmas_theme_desc")}"
+              id="christmas-theme-toggle"
+              .checked=${this.userSettings.christmasTheme()}
+              @change=${this.toggleChristmasTheme}
+            ></setting-toggle>`
+          : null
+      }
       ${
         isNewYearSeason(new Date())
           ? html`<setting-toggle

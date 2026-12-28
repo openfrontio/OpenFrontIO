@@ -359,14 +359,13 @@
     <script>
       // Halloween theme (src/client/halloween.css), Oct 25 through Nov 1 local
       // time. It recolors the desktop logo, which is otherwise left unset.
-      // The season marker lets the settings toggle (UserSettings.halloweenTheme,
-      // same key and default) restyle live without repeating the date check.
+      // Keep the dates and the default the same as SeasonalFx.ts, which the
+      // settings toggle (UserSettings.halloweenTheme) uses to restyle live.
       (() => {
         const now = new Date();
         const month = now.getMonth();
         const day = now.getDate();
         if ((month === 9 && day >= 25) || (month === 10 && day === 1)) {
-          document.body.dataset.halloweenSeason = "";
           document.documentElement.style.setProperty(
             "--desktop-logo-image-url",
             `url("<%- desktopLogoImageUrl %>")`,
@@ -376,17 +375,30 @@
           }
         }
       })();
-      // Christmas theme (src/client/christmas.css), active by default unless
-      // toggled off in Settings (settings.christmasTheme) or Halloween is active.
+      // Christmas theme (src/client/christmas.css), Dec 1 through Dec 30, then
+      // the New Year theme (src/client/newyear.css), Dec 31 through Jan 2, all
+      // local time. Keep the dates and defaults the same as SeasonalFx.ts,
+      // which the settings screen uses to keep these classes up to date.
       // Storage can be blocked or null (see UserSettings), so a failed read
       // keeps the default (on).
       (() => {
-        if (document.body.classList.contains("halloween-theme")) return;
-        let stored = null;
-        try {
-          stored = localStorage.getItem("settings.christmasTheme");
-        } catch {}
-        if (stored !== "false") document.body.classList.add("christmas-theme");
+        const wear = (theme, setting) => {
+          try {
+            if (localStorage.getItem(setting) === "false") return;
+          } catch {}
+          document.body.classList.add(theme);
+          // No motion until Main's applyReducedMotion has read the player's
+          // choice: it then removes this, or keeps it.
+          document.documentElement.classList.add("reduce-motion");
+        };
+        const now = new Date();
+        const month = now.getMonth();
+        const day = now.getDate();
+        if (month === 11 && day <= 30) {
+          wear("christmas-theme", "settings.christmasTheme");
+        } else if (month === 11 || (month === 0 && day <= 2)) {
+          wear("new-year-theme", "settings.newYearEffects");
+        }
       })();
     </script>
     <div id="hex-grid" class="fixed inset-0 -z-50 pointer-events-none">
@@ -408,6 +420,16 @@
       ></div>
     </div>
 
+    <div id="new-year-sky" aria-hidden="true">
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+    </div>
     <div id="christmas-snowflakes" aria-hidden="true">
       <span class="christmas-flake"></span>
       <span class="christmas-flake"></span>
