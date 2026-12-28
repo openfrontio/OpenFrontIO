@@ -170,6 +170,8 @@ export class ReplayViewer extends LitElement {
    * being processed. Moving the replay by hand first drops it.
    */
   @state() private awaiting: ReplayMoment | null = null;
+  /** Goes up when the jump to the moment is dropped, also while it seeks. */
+  private droppedMoments = 0;
   /** The player the link named still has to be looked at (attachHud). */
   private lookAtNamed = false;
 
@@ -309,8 +311,11 @@ export class ReplayViewer extends LitElement {
         const url = await versionedViewerUrl(this.gameID);
         if (this.abort.signal.aborted) return;
         if (url !== null) {
-          // Keep the player and the moment the page's link named.
-          window.location.assign(followingUrl(url, window.location.search));
+          // Keep the player the page's link named, and the moment, which may
+          // have come in the hash alone.
+          window.location.assign(
+            followingUrl(url, window.location.search, this.moment),
+          );
           return;
         }
         this.fail(translateText("replay_viewer.unavailable_other_build"));
@@ -632,20 +637,39 @@ export class ReplayViewer extends LitElement {
   private async showMoment(): Promise<void> {
     const { awaiting: moment, playback, camera } = this;
     if (moment === null || playback === null || camera === null) return;
+    if (this.gameLength !== null && moment.turn >= this.gameLength) {
+      // Past the end of the game: there's nothing to wait for.
+      this.awaiting = null;
+      return;
+    }
     if (moment.turn >= playback.totalFrames) return;
     this.awaiting = null;
+    const dropped = this.droppedMoments;
     await playback.seek(Math.max(0, moment.turn - MOMENT_LEAD_IN));
-    if (this.abort.signal.aborted) return;
+    if (this.abort.signal.aborted || dropped !== this.droppedMoments) return;
+    // Only the player the link named: the focus may be someone else, when
+    // the link names no one or they aren't in this game.
+    const focus = this.adapter?.focus;
+    const named =
+      this.follow !== null && focus?.clientID() === this.follow
+        ? focus.nameLocation()
+        : undefined;
     const { mapWidth, mapHeight } = playback.header;
     const at =
       (moment.tile === null
         ? null
-        : tileCentre(moment.tile, mapWidth, mapHeight)) ??
-      this.adapter?.focus?.nameLocation();
-    // Not on the map yet: attachHud looks at them once they are.
+        : tileCentre(moment.tile, mapWidth, mapHeight)) ?? named;
+    // No one to look at, or not on the map yet: attachHud looks at them once
+    // they are.
     if (at === undefined) return;
     this.lookAtNamed = false;
     camera.lookAt(at.x, at.y, MOMENT_ZOOM);
+  }
+
+  /** The replay is being moved by hand: don't jump to the link's moment. */
+  private dropMoment(): void {
+    this.awaiting = null;
+    this.droppedMoments++;
   }
 
   /** Send each frame to the renderer and the HUD, and follow playback. */
@@ -955,14 +979,14 @@ export class ReplayViewer extends LitElement {
   private togglePlay(): void {
     const p = this.playback;
     if (p === null || this.exporting) return;
-    this.awaiting = null;
+    this.dropMoment();
     if (p.playing) p.pause();
     else p.play();
   }
 
   /** Go to a frame someone picked, rather than the moment the link named. */
   private seekByHand(frame: number): void {
-    this.awaiting = null;
+    this.dropMoment();
     void this.playback?.seek(frame);
   }
 
@@ -1096,7 +1120,7 @@ export class ReplayViewer extends LitElement {
   private openContinueModal(): void {
     if (this.exporting) return;
     // It continues from the frame on screen, which has to stay put.
-    this.awaiting = null;
+    this.dropMoment();
     const p = this.playback;
     if (p !== null && p.playing) {
       p.pause();
@@ -1241,16 +1265,8 @@ export class ReplayViewer extends LitElement {
             : nothing
         }
         ${
-          this.status === "ready" && this.awaiting !== null
-            ? this.renderAwaiting(this.awaiting)
-            : nothing
-        }
-        ${
-          this.status === "ready" &&
-          this.stoppedEarly === "" &&
-          this.awaiting === null &&
-          this.unverifiedNotice
-            ? this.renderUnverified()
+          this.status === "ready" && this.stoppedEarly === ""
+            ? this.renderNotices()
             : nothing
         }
         <!-- Always in the DOM, like the overlay: attachHud wires it up while
@@ -1346,11 +1362,24 @@ export class ReplayViewer extends LitElement {
     `;
   }
 
+  /** The notices over a replay that's playing, one under the other. */
+  private renderNotices() {
+    if (this.awaiting === null && !this.unverifiedNotice) return nothing;
+    return html`
+      <div
+        class="absolute top-3 left-1/2 -translate-x-1/2 z-[2] w-[min(28rem,calc(100vw-2rem))] flex flex-col gap-2"
+      >
+        ${this.unverifiedNotice ? this.renderUnverified() : nothing}
+        ${this.awaiting !== null ? this.renderAwaiting(this.awaiting) : nothing}
+      </div>
+    `;
+  }
+
   /** While the moment the link named is still being processed. */
   private renderAwaiting(moment: ReplayMoment) {
     return html`
       <div
-        class="absolute top-3 left-1/2 -translate-x-1/2 z-[2] w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-sky-400/40 bg-black/75 backdrop-blur-sm text-sm"
+        class="flex items-start gap-3 p-3 rounded-xl border border-sky-400/40 bg-black/75 backdrop-blur-sm text-sm"
       >
         <p role="status" class="flex-1 text-sky-100">
           ${translateText("replay_viewer.awaiting_moment", {
@@ -1360,7 +1389,7 @@ export class ReplayViewer extends LitElement {
         <button
           class="px-1 text-lg leading-none text-white/60 hover:text-white cursor-pointer"
           aria-label=${translateText("common.close")}
-          @click=${() => (this.awaiting = null)}
+          @click=${() => this.dropMoment()}
         >
           ×
         </button>
@@ -1372,7 +1401,7 @@ export class ReplayViewer extends LitElement {
   private renderUnverified() {
     return html`
       <div
-        class="absolute top-3 left-1/2 -translate-x-1/2 z-[2] w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-amber-400/40 bg-black/75 backdrop-blur-sm text-sm"
+        class="flex items-start gap-3 p-3 rounded-xl border border-amber-400/40 bg-black/75 backdrop-blur-sm text-sm"
       >
         <p role="status" class="flex-1 text-amber-200">
           ${translateText("replay_viewer.unverified")}

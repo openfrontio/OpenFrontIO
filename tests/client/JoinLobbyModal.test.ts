@@ -738,6 +738,24 @@ describe("JoinLobbyModal pasted lobby links", () => {
     );
     expect(normalize("AbCd1234")).toBe("AbCd1234");
   });
+
+  it("opens the replay as the entered link says, not as another game's page does", () => {
+    const modal = new JoinLobbyModal() as any;
+    const page = window.location.pathname + window.location.search;
+    try {
+      history.replaceState(null, "", "/game/Other123?player=SYNTH1&turn=5");
+      expect(modal.linkSearch("Other123")).toBe("?player=SYNTH1&turn=5");
+      expect(modal.linkSearch("AbCd1234")).toBe("");
+      modal.setLobbyId("https://openfront.io/game/AbCd1234?turn=1420&tile=77");
+      expect(modal.linkSearch("AbCd1234")).toBe("?turn=1420&tile=77");
+      expect(modal.linkSearch("Third123")).toBe("");
+      // A replay shell's page is /<id>.
+      history.replaceState(null, "", "/Third123?turn=9");
+      expect(modal.linkSearch("Third123")).toBe("?turn=9");
+    } finally {
+      history.replaceState(null, "", page);
+    }
+  });
 });
 
 describe("JoinLobbyModal lobby_store test", () => {

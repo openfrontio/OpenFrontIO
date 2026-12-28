@@ -38,6 +38,14 @@ describe("the game link's player to follow", () => {
     expect(followingUrl(shell, "?player=%3Cscript%3E")).toBe(shell);
   });
 
+  it("goes along with a moment the caller has, not the query's", () => {
+    const url = "https://replay.openfront.dev/abcd1234";
+    expect(followingUrl(url, "?player=SYNTH1", { turn: 1420, tile: 77 })).toBe(
+      `${url}?player=SYNTH1&turn=1420&tile=77`,
+    );
+    expect(followingUrl(url, "?turn=5", null)).toBe(url);
+  });
+
   it("is matched to their client id in the record as the API served it", () => {
     const raw = {
       info: {

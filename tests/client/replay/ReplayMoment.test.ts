@@ -1,3 +1,4 @@
+import { render } from "lit";
 import { describe, expect, it, test, vi } from "vitest";
 import { ReplayCamera } from "../../../src/client/replay/ReplayCamera";
 import { replayViewerHref } from "../../../src/client/replay/ReplayEntry";
@@ -48,6 +49,7 @@ describe("opening at the moment", () => {
     const camera = new ReplayCamera(100, 50);
     const playback = {
       totalFrames: frames,
+      pause: vi.fn(),
       frame: 0,
       playing: false,
       header: { mapWidth: 100, mapHeight: 50 },
@@ -60,14 +62,19 @@ describe("opening at the moment", () => {
     const v = new ReplayViewer() as unknown as {
       awaiting: ReplayMoment | null;
       lookAtNamed: boolean;
+      follow: string | null;
+      gameLength: number | null;
+      unverifiedNotice: boolean;
+      renderNotices(): unknown;
       showMoment(): Promise<void>;
-      togglePlay(): void;
+      togglePlay(frame?: number): void;
       seekByHand(frame: number): void;
     };
     Object.assign(v, {
       camera,
       playback,
-      adapter: { focus: { nameLocation } },
+      adapter: { focus: { nameLocation, clientID: () => "client01" } },
+      follow: "client01",
       awaiting: moment,
       lookAtNamed: true,
     });
@@ -91,6 +98,47 @@ describe("opening at the moment", () => {
       await v.showMoment();
       expect([camera.x, camera.y]).toEqual([20, 30]);
     }
+  });
+
+  test("stays on the whole map when the link's player isn't the one followed", async () => {
+    for (const follow of [null, "client02"]) {
+      const { v, camera, playback } = viewer({ turn: 1420, tile: null }, 2000);
+      v.follow = follow;
+      const zoom = camera.zoom;
+      await v.showMoment();
+      expect(playback.seek).toHaveBeenCalledWith(1420 - MOMENT_LEAD_IN);
+      expect([camera.x, camera.y, camera.zoom]).toEqual([50, 25, zoom]);
+    }
+  });
+
+  test("doesn't wait for a moment past the end of the game", async () => {
+    const { v, playback } = viewer({ turn: 3000, tile: null }, 100);
+    v.gameLength = 3000;
+    await v.showMoment();
+    expect(v.awaiting).toBeNull();
+    expect(playback.seek).not.toHaveBeenCalled();
+  });
+
+  test("moving the replay while it seeks leaves the camera alone", async () => {
+    for (const move of ["togglePlay", "seekByHand"] as const) {
+      const { v, camera, playback } = viewer({ turn: 1420, tile: 203 }, 2000);
+      let arrive = () => {};
+      playback.seek.mockReturnValueOnce(new Promise((r) => (arrive = r)));
+      const shown = v.showMoment();
+      v[move](50);
+      arrive();
+      await shown;
+      expect([camera.x, camera.y], move).toEqual([50, 25]);
+    }
+  });
+
+  test("the unverified warning shows while it waits for the moment", () => {
+    const { v } = viewer({ turn: 1420, tile: null }, 100);
+    v.unverifiedNotice = true;
+    const box = document.createElement("div");
+    render(v.renderNotices(), box);
+    expect(box.textContent).toContain("replay_viewer.unverified");
+    expect(box.textContent).toContain("replay_viewer.awaiting_moment");
   });
 
   test("never seeks before the start", async () => {
