@@ -96,7 +96,11 @@ import {
 import { fetchNemesisCount, nemesisLine } from "../../NemesisApi";
 import { Platform } from "../../Platform";
 import "../../components/PrestigeReasonCard";
-import { prestigeReasonPrompt } from "../../PrestigeReasonApi";
+import {
+  markPrestigeReasonWentFirst,
+  prestigeReasonGoesFirst,
+  prestigeReasonPrompt,
+} from "../../PrestigeReasonApi";
 import { MAX_PRESTIGE, reachedLegendThisGame } from "../../Progression";
 import "../../components/FeedbackPollCard";
 import { resolveXpAccount } from "../../ProgressionAccount";
@@ -1467,24 +1471,26 @@ export class WinModal extends LitElement implements Controller {
 
   // The server's XP result has been shown in full, so the game is over for
   // good: ask for feedback, unless the player answered or closed this round, or
-  // is asked somewhere else. With no poll to show, the prestige question can
-  // take its place.
+  // is asked somewhere else. The prestige question, for the few it is meant
+  // for, goes ahead of the poll once, then only when there is no poll to show.
+  // Closed before the XP came in, the end screen keeps the poll first: that one
+  // turn is for a question the player gets to see.
   private async offerFeedbackPoll(): Promise<void> {
     if (this.feedbackChecked) return;
     this.feedbackChecked = true;
     const call = this.userMeCall;
     const account = await resolveXpAccount();
     if (account.kind !== "signed_in") return;
-    const prompt =
+    const poll =
       promptPlace() === "end_screen" ? feedbackPrompt(account.me) : null;
     // The prestige question goes by this game's XP, so only for the account
     // that earned it: another may have signed in during the reveal.
-    const publicId =
-      prompt?.account ??
-      (this.xpView.kind === "result" &&
+    const prestige =
+      this.xpView.kind === "result" &&
       account.me.player.publicId === this.xpPublicId
         ? prestigeReasonPrompt(account.me, this.xpView.data)
-        : null);
+        : null;
+    const publicId = poll?.account ?? prestige;
     if (publicId === null) return;
     // Signed out, or someone else signed in, while this was looked up.
     const now = this.viewerAccount;
@@ -1494,8 +1500,16 @@ export class WinModal extends LitElement implements Controller {
     // token for now isn't another account; one not known yet is (as in
     // FeedbackPollCard).
     if (currentSessionSub() !== null && currentPublicId() !== publicId) return;
-    if (prompt !== null) this.feedback = prompt;
-    else this.prestigeReasonFor = publicId;
+    const prestigeFirst =
+      this.isVisible &&
+      prestige !== null &&
+      prestigeReasonGoesFirst(prestige) &&
+      (poll === null || markPrestigeReasonWentFirst(prestige));
+    if (poll !== null && !prestigeFirst) {
+      this.feedback = poll;
+      return;
+    }
+    this.prestigeReasonFor = prestige;
   }
 
   // The finished game is left for the Inventory's Player card tab.
