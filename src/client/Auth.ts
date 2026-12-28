@@ -276,6 +276,8 @@ async function googleIdTokenLogin(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ idToken }),
       credentials: "include",
+      // A purchase waits on this one (googleSignInInPlace): never forever.
+      signal: AbortSignal.timeout(10_000),
     });
     if (response.ok) {
       noteLoginSucceeded(await loginBody(response));

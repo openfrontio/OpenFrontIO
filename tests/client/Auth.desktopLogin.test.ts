@@ -557,6 +557,8 @@ describe("Google with the Android shell's native sheet", () => {
         `${API}/auth/google`,
         `${API}/auth/refresh`,
       ]);
+      // A purchase waits on the sign-in, so it can't hang.
+      expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
       expect(signedIn).toHaveBeenCalledTimes(1);
       expect(location.reload).not.toHaveBeenCalled();
       expect(showInGameAlert).not.toHaveBeenCalled();
