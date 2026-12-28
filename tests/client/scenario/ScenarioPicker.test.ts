@@ -137,6 +137,8 @@ describe("scenarioPlayErrorKey", () => {
       "conflict",
       "rejected",
       "not_found",
+      "rate_limited",
+      "server_error",
       "request_failed",
       "too_large",
       "format",
