@@ -701,8 +701,9 @@ async function promptManageBilling(message: string): Promise<void> {
  * on an account that clearing the app's data loses (OPE-1228). A guest signs
  * in with Google first, in place, and the pack goes to that account (an
  * existing OpenFront account when the Google account has one). Any login
- * buys straight away. False when the sign-in didn't happen: nothing is
- * bought, and a dismissed sheet says nothing.
+ * buys straight away. False when nothing is to be bought: the sign-in
+ * didn't happen (a dismissed sheet says nothing), or the profile couldn't
+ * be read to tell.
  */
 async function readyForPlay(): Promise<boolean> {
   let me = await getUserMe();
@@ -710,13 +711,17 @@ async function readyForPlay(): Promise<boolean> {
     // getUserMe answers (and caches) false for a failed read too: only the
     // session says signed out, and not a refresh that got no answer
     // (sessionUncertain). A session that may be a login is never swapped
-    // for Google's: read once more, and if that fails too the purchase
-    // refuses as it always has (store.login_required).
+    // for Google's: read once more, and if that fails too nothing is
+    // bought. Not left to startPlayPurchase's own read, which could find
+    // the guest this one missed (a timeout isn't cached).
     const session = await userAuth();
     if (session !== false || sessionUncertain()) {
       invalidateUserMe();
       me = await getUserMe();
-      if (me === false) return true;
+      if (me === false) {
+        await showInGameAlert(translateText("common.backend_unreachable"));
+        return false;
+      }
     }
   }
   if (responseHasLinkedIdentity(me)) return true;

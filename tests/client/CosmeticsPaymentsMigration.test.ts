@@ -475,6 +475,7 @@ describe("purchaseCosmetic in the Android app", () => {
 
   beforeEach(() => {
     getUserMeMock.mockResolvedValue(SIGNED_IN);
+    signInMock.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -560,25 +561,40 @@ describe("purchaseCosmetic in the Android app", () => {
     async (_label, session) => {
       // A failed /users/@me read caches false too. A session that may be a
       // login is not a guest, so swapping it for Google's could credit the
-      // pack to another account: no Google sheet, and Play refuses as before.
+      // pack to another account. A second failed read buys nothing, even
+      // if Play's own read would have found the guest.
       installAndroid(true);
-      getUserMeMock.mockResolvedValue(false);
+      getUserMeMock
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(false)
+        .mockResolvedValue(GUEST);
       vi.mocked(userAuth).mockResolvedValueOnce(session as never);
       // Asked only when there is no session: a refresh with no answer.
       if (session === false)
         vi.mocked(sessionUncertain).mockReturnValueOnce(true);
-      startPlayPurchaseMock.mockResolvedValue({
-        outcome: "error",
-        message: "store.login_required",
-        refetchCatalog: false,
-      });
 
       await purchaseCosmetic(resolved({ cosmetic: PLAY_PACK }), "dollar");
 
       expect(signInMock).not.toHaveBeenCalled();
-      expect(alertMock).toHaveBeenCalledWith("store.login_required");
+      expect(startPlayPurchaseMock).not.toHaveBeenCalled();
+      expect(alertMock).toHaveBeenCalledWith("common.backend_unreachable");
     },
   );
+
+  it("signs in a guest whose profile loads on the second read", async () => {
+    installAndroid(true);
+    getUserMeMock.mockResolvedValueOnce(false).mockResolvedValue(GUEST);
+    vi.mocked(userAuth).mockResolvedValueOnce({
+      jwt: "j",
+      claims: {},
+    } as never);
+    startPlayPurchaseMock.mockResolvedValue({ outcome: "completed" });
+
+    await purchaseCosmetic(resolved({ cosmetic: PLAY_PACK }), "dollar");
+
+    expect(signInMock).toHaveBeenCalledTimes(1);
+    expect(startPlayPurchaseMock).toHaveBeenCalledTimes(1);
+  });
 
   it("leaves a guest's checkout on the web as it was", async () => {
     getUserMeMock.mockResolvedValue(GUEST);
