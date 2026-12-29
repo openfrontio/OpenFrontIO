@@ -313,6 +313,14 @@
     "flashHz": 2,
     "traitorPulseFloor": 0.55
   },
+  "betrayalBadge": {
+    "halfSizePx": 14,
+    "gapXPx": 7,
+    "gapYPx": 11,
+    "alpha": 0.8,
+    "outlineTexels": 3,
+    "outlineAlpha": 0.65
+  },
   "samRadius": {
     "strokeWidth": 1.5,
     "dashLen": 12,

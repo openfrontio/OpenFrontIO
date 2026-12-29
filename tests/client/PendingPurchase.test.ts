@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // "Get Plutonium" from the end screen leaves the game. The item being bought
-// is remembered per tab (as PendingEquip remembers one being equipped), and
+// is remembered per tab, and
 // once the top-up brings the player back to the site the Store opens on it.
 
 vi.mock("../../src/client/Api", async (importOriginal) => ({
@@ -28,7 +28,7 @@ const {
   peekPendingPurchase,
   PENDING_PURCHASE_TTL_MS,
   rememberPendingPurchase,
-} = await import("../../src/client/components/inventory/PendingEquip");
+} = await import("../../src/client/components/inventory/PendingPurchase");
 const {
   cancelPendingResume,
   handlePurchaseReturn,
@@ -63,13 +63,6 @@ describe("the pending purchase record", () => {
       peekPendingPurchase("p1", 1000 + PENDING_PURCHASE_TTL_MS + 1),
     ).toBeNull();
     expect(peekPendingPurchase("p1", 1001)).toBeNull();
-  });
-
-  it("is separate from the Inventory's pending equip", async () => {
-    const equip =
-      await import("../../src/client/components/inventory/PendingEquip");
-    rememberPendingPurchase("p1", "cardBackground:bg_x");
-    expect(equip.peekPendingEquip("p1")).toBeNull();
   });
 });
 

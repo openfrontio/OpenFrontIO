@@ -43,6 +43,19 @@ describe("LangSelector applyTranslation", () => {
     expect(warn).toHaveBeenCalledWith("Translation key not found: test.bogus");
     expect(document.title).toBe("OpenFront");
   });
+
+  it("re-renders the homepage booster cards", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const card = document.createElement("home-xp-booster");
+    const requestUpdate = vi.fn();
+    Object.assign(card, { requestUpdate });
+    document.body.appendChild(card);
+    const selector = makeSelector({ "main.title": "OpenFront" });
+
+    (selector as unknown as { applyTranslation(): void }).applyTranslation();
+
+    expect(requestUpdate).toHaveBeenCalled();
+  });
 });
 
 describe("LangSelector translateText", () => {

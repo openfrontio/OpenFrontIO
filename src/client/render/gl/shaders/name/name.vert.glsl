@@ -35,6 +35,11 @@ out vec2 vUV;
 out vec4 vPlayerColor;  // player territory color (rgb) + alpha
 out float vNameShade;     // name fill grayscale shade (0.0 = black)
 flat out float vHighlight; // 1.0 when this player is hovered (white glow)
+// Staff tag at the start of the name (pd8.w = staff * 256 + tag glyph count):
+// vStaff is the role (STAFF_ROLES index + 1, 0 = not a tag glyph), vTagT
+// this glyph's place along the tag (0 first .. 1 last) for the gradient.
+flat out float vStaff;
+flat out float vTagT;
 
 void main() {
   // 1. Decode instance ID → playerIdx, lineIdx, charPos
@@ -59,6 +64,8 @@ void main() {
     vPlayerColor = vec4(0.0);
     vNameShade = 0.0;
     vHighlight = 0.0;
+    vStaff = 0.0;
+    vTagT = 0.0;
     return;
   }
 
@@ -70,6 +77,8 @@ void main() {
     vPlayerColor = vec4(0.0);
     vNameShade = 0.0;
     vHighlight = 0.0;
+    vStaff = 0.0;
+    vTagT = 0.0;
     return;
   }
 
@@ -82,6 +91,8 @@ void main() {
     vPlayerColor = vec4(0.0);
     vNameShade = 0.0;
     vHighlight = 0.0;
+    vStaff = 0.0;
+    vTagT = 0.0;
     return;
   }
 
@@ -129,6 +140,8 @@ void main() {
     vPlayerColor = vec4(0.0);
     vNameShade = 0.0;
     vHighlight = 0.0;
+    vStaff = 0.0;
+    vTagT = 0.0;
     return;
   }
 
@@ -154,6 +167,8 @@ void main() {
     vPlayerColor = vec4(0.0);
     vNameShade = 0.0;
     vHighlight = 0.0;
+    vStaff = 0.0;
+    vTagT = 0.0;
     return;
   }
 
@@ -185,4 +200,16 @@ void main() {
   vPlayerColor = vec4(pd2.rgb, pd2.a * hoverAlpha); // player territory color + alpha
   vNameShade = pd3.z;         // name fill grayscale shade (0.0 = black)
   vHighlight = isHighlighted ? 1.0 : 0.0;
+
+  // 12. Staff tag glyphs: the first tagLen glyphs of the name line.
+  float staffPacked = texelFetch(uPlayerData, ivec2(8, playerIdx), 0).w;
+  int staffRole = int(staffPacked) / 256;
+  int tagLen = int(staffPacked) - staffRole * 256;
+  if (lineIdx == 0 && staffRole > 0 && charPos < tagLen) {
+    vStaff = float(staffRole);
+    vTagT = tagLen > 1 ? float(charPos) / float(tagLen - 1) : 0.0;
+  } else {
+    vStaff = 0.0;
+    vTagT = 0.0;
+  }
 }

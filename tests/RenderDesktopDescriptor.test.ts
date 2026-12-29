@@ -142,8 +142,8 @@ describe("RenderDesktopDescriptor CLI", () => {
   });
 
   // stdout is the data channel and several things on the import path write to
-  // it as if it were a log: dotenv's "injected env" banner, Logger.ts's OTEL
-  // line, and winston's Console transport (stdout for every level, including
+  // it as if it were a log: dotenv's "injected env" banner and winston's
+  // Console transport (stdout for every level, including
   // buildDescriptor's empty-cdnBase warning). Any of them would publish a
   // release.json no Steam client can parse, so the CLI redirects the lot to
   // stderr. This asserts both halves: stdout is only JSON, and the noise is
@@ -154,7 +154,6 @@ describe("RenderDesktopDescriptor CLI", () => {
     expect(result.stdout.startsWith("{")).toBe(true);
     expect(result.stdout.trimEnd().endsWith("}")).toBe(true);
     expect(() => JSON.parse(result.stdout)).not.toThrow();
-    expect(result.stderr).toContain("remote logging disabled");
     // The winston warning buildDescriptor emits for an empty cdnBase.
     expect(result.stderr).toContain("CDN_BASE is unset");
   });

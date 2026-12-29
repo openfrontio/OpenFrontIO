@@ -19,7 +19,7 @@ import {
 import {
   clearPendingPurchase,
   peekPendingPurchase,
-} from "../../src/client/components/inventory/PendingEquip";
+} from "../../src/client/components/inventory/PendingPurchase";
 import {
   broadcastFreshUserMe,
   checkInPlacePurchase,

@@ -23,6 +23,26 @@ describe("cardItemName", () => {
     ).toBe("Neon Grid");
   });
 
+  it("the Cases tracker goes by its tracker label", () => {
+    expect(
+      cardItemName("cardTracker", {
+        ...base,
+        name: "cases_reviewed",
+        stat: "cases_reviewed",
+      } as any),
+    ).toBe("player_card.tracker_cases_reviewed");
+  });
+
+  it("the Players banned tracker goes by its tracker label", () => {
+    expect(
+      cardItemName("cardTracker", {
+        ...base,
+        name: "players_banned",
+        stat: "players_banned",
+      } as any),
+    ).toBe("player_card.tracker_players_banned");
+  });
+
   it("a title goes by its text", () => {
     expect(
       cardItemName("cardTitle", {

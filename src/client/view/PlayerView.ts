@@ -24,9 +24,11 @@ import { PlayerLike } from "@openfront/engine-api/game/ReadViews";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { PatternDecoder } from "@openfront/shared/PatternDecoder";
 import { createRandomName } from "@openfront/shared/SharedUtil";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import { PlayerCosmetics } from "@openfront/shared/WireSchemas";
 import { Colord, colord } from "colord";
 import { base64url } from "jose";
+import { staffTagText } from "../components/StaffTag";
 import { PlayerState, PlayerStatic, PlayerTypeEnum } from "../render/types";
 import { themeProvider } from "../theme/ThemeProvider";
 import { UserSettings } from "../UserSettings";
@@ -53,6 +55,8 @@ export class PlayerView implements PlayerLike {
   public static: PlayerStatic;
   /** The equipped cosmetics this client draws. */
   public cosmetics!: PlayerCosmetics;
+  /** The equipped pattern as this player draws it (see teamPattern). */
+  public drawnPattern: PlayerCosmetics["pattern"];
 
   // Assigned via computeColors() in the constructor; re-assignable on theme change.
   private _territoryColor!: Colord;
@@ -108,7 +112,7 @@ export class PlayerView implements PlayerLike {
     );
     this.computeColors();
 
-    const pattern = this.cosmetics.pattern;
+    const pattern = this.drawnPattern;
     this.decoder =
       pattern === undefined
         ? undefined
@@ -134,7 +138,6 @@ export class PlayerView implements PlayerLike {
   private computeColors(): void {
     const theme = themeProvider.current();
 
-    const pattern = this.cosmetics.pattern;
     const colors = resolvePlayerColors(
       theme,
       theme.territoryColor(this),
@@ -142,6 +145,7 @@ export class PlayerView implements PlayerLike {
       this.team(),
       this.game.myClientID() === this.static.clientID,
     );
+    this.drawnPattern = colors.pattern;
     this._territoryColor = colors.territory;
     this._borderColor = colors.border;
     this._structureColors = theme.structureColors(this._territoryColor);
@@ -149,7 +153,7 @@ export class PlayerView implements PlayerLike {
     // Rail color (only used for the local player's rails): white for
     // visibility, flipped to black when the territory is too light for white
     // to read against it. Patterns paint both colors, so average them.
-    const railBackdropBrightness = pattern
+    const railBackdropBrightness = this.drawnPattern
       ? (this._territoryColor.brightness() + this._borderColor.brightness()) / 2
       : this._territoryColor.brightness();
     this._railColor =
@@ -393,10 +397,30 @@ export class PlayerView implements PlayerLike {
       ? this.anonymousName
       : this.static.name;
   }
+  /**
+   * The name as shown: `[CLAN] name`, or `[STAFF TAG] name` for staff (the
+   * staff tag takes the clan tag's place on screen; clanTag() stays the real
+   * clan for grouping).
+   */
   displayName(): string {
-    return this.anonymousName !== null && userSettings.anonymousNames()
-      ? this.anonymousName
-      : this.static.displayName;
+    if (this.anonymousName !== null && userSettings.anonymousNames()) {
+      return this.anonymousName;
+    }
+    const staff = this.staffRole();
+    return staff === null
+      ? this.static.displayName
+      : `${staffTagText(staff)} ${this.static.name}`;
+  }
+  /**
+   * The staff role shown as this player's staff tag, or null: not staff, the
+   * tag is hidden, or anonymous names hide this player (like clanTag()).
+   * Display only.
+   */
+  staffRole(): StaffRole | null {
+    if (this.anonymousName !== null && userSettings.anonymousNames()) {
+      return null;
+    }
+    return this.cosmetics.staff ?? null;
   }
   clanTag(): string | null {
     return this.anonymousName !== null && userSettings.anonymousNames()

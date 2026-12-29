@@ -27,8 +27,10 @@ const tracker = vi.hoisted(() => ({
   dispose: vi.fn(),
 }));
 
-vi.mock("../../src/client/StoreTracking", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/StoreTracking")>()),
+vi.mock("../../src/client/tracking/StoreTracking", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/client/tracking/StoreTracking")
+  >()),
   StoreTracker: class {
     observe = tracker.observe;
     click = tracker.click;
@@ -114,6 +116,21 @@ describe("lobbyStorePicks", () => {
       "sale2",
       "plain",
     ]);
+  });
+
+  it("leaves out an item whose window has closed, as the store does", () => {
+    const picks = lobbyStorePicks([
+      item("pattern", "plain"),
+      item("pattern", "gone", {
+        availability: "limited",
+        availableUntil: new Date(Date.now() - 1000).toISOString(),
+      }),
+      item("pattern", "open", {
+        availability: "limited",
+        availableUntil: days(1),
+      }),
+    ]);
+    expect(names(picks)).toEqual(["plain", "open"]);
   });
 
   it("shows a skin's palettes as one item", () => {

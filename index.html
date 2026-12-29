@@ -359,14 +359,13 @@
     <script>
       // Halloween theme (src/client/halloween.css), Oct 25 through Nov 1 local
       // time. It recolors the desktop logo, which is otherwise left unset.
-      // The season marker lets the settings toggle (UserSettings.halloweenTheme,
-      // same key and default) restyle live without repeating the date check.
+      // Keep the dates and the default the same as SeasonalFx.ts, which the
+      // settings toggle (UserSettings.halloweenTheme) uses to restyle live.
       (() => {
         const now = new Date();
         const month = now.getMonth();
         const day = now.getDate();
         if ((month === 9 && day >= 25) || (month === 10 && day === 1)) {
-          document.body.dataset.halloweenSeason = "";
           document.documentElement.style.setProperty(
             "--desktop-logo-image-url",
             `url("<%- desktopLogoImageUrl %>")`,
@@ -374,6 +373,31 @@
           if (localStorage.getItem("settings.halloweenTheme") !== "false") {
             document.body.classList.add("halloween-theme");
           }
+        }
+      })();
+      // Christmas theme (src/client/christmas.css), Dec 1 through Dec 30, then
+      // the New Year theme (src/client/newyear.css), Dec 31 through Jan 2, all
+      // local time. Keep the dates and defaults the same as SeasonalFx.ts,
+      // which the settings screen uses to keep these classes up to date.
+      // Storage can be blocked or null (see UserSettings), so a failed read
+      // keeps the default (on).
+      (() => {
+        const wear = (theme, setting) => {
+          try {
+            if (localStorage.getItem(setting) === "false") return;
+          } catch {}
+          document.body.classList.add(theme);
+          // No motion until Main's applyReducedMotion has read the player's
+          // choice: it then removes this, or keeps it.
+          document.documentElement.classList.add("reduce-motion");
+        };
+        const now = new Date();
+        const month = now.getMonth();
+        const day = now.getDate();
+        if (month === 11 && day <= 30) {
+          wear("christmas-theme", "settings.christmasTheme");
+        } else if (month === 11 || (month === 0 && day <= 2)) {
+          wear("new-year-theme", "settings.newYearEffects");
         }
       })();
     </script>
@@ -396,6 +420,44 @@
       ></div>
     </div>
 
+    <div id="new-year-sky" aria-hidden="true">
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+      <span class="new-year-firework"></span>
+    </div>
+    <div id="christmas-snowflakes" aria-hidden="true">
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <span class="christmas-flake"></span>
+      <div class="christmas-sleigh" aria-hidden="true"></div>
+    </div>
+
     <!-- LEFT SIDEBAR MENU -->
 
     <div
@@ -413,9 +475,10 @@
     ></mobile-nav-bar>
 
     <!-- MAIN CONTENT AREA (shrink-0 while a page is open: ad creatives inject
-         in-flow siblings into <body>, which would squeeze the page otherwise) -->
+         in-flow siblings into <body>, which would squeeze the page otherwise;
+         padded above the Steam app's status bar while that shows) -->
     <div
-      class="in-[.in-game]:hidden flex-1 basis-full min-w-0 min-h-dvh in-[.page-open]:min-h-0 in-[.page-open]:shrink-0 in-[.page-open]:overflow-hidden relative pt-[var(--top-ad-pad,0px)] in-[.page-open]:pt-[var(--top-ad-height,0px)] flex flex-col"
+      class="in-[.in-game]:hidden flex-1 basis-full min-w-0 min-h-dvh in-[.page-open]:min-h-0 in-[.page-open]:shrink-0 in-[.page-open]:overflow-hidden relative pt-[var(--top-ad-pad,0px)] in-[.page-open]:pt-[var(--top-ad-height,0px)] in-[.page-open]:pb-[var(--status-bar-height,0px)] flex flex-col"
     >
       <!-- Desktop Top Bar (sticky so it stays visible while the page scrolls,
            offset below the header ad when one is showing; static while an
@@ -434,6 +497,9 @@
       <banned-modal></banned-modal>
       <marketing-consent-toast></marketing-consent-toast>
       <purchase-nudge-modal></purchase-nudge-modal>
+      <steam-skin-drop-modal></steam-skin-drop-modal>
+      <!-- After the other notices, so it opens on top of them. -->
+      <warning-modal></warning-modal>
 
       <!-- Main container with responsive padding -->
       <main-layout class="contents">
@@ -537,8 +603,16 @@
       </main-layout>
 
       <div
-        class="[.in-game_&]:hidden in-[.page-open]:compact:hidden mt-auto flex flex-col shrink-0"
+        class="relative [.in-game_&]:hidden in-[.page-open]:compact:hidden mt-auto flex flex-col shrink-0"
       >
+        <button
+          id="christmas-gift-egg"
+          type="button"
+          aria-label="Holiday surprise"
+          data-i18n-aria-label="main.christmas_gift_aria"
+          title="Holiday surprise"
+          data-i18n-title="main.christmas_gift_aria"
+        ></button>
         <page-footer></page-footer>
       </div>
 
@@ -567,48 +641,72 @@
          The events column takes no more than that height. -->
     <div
       id="game-bottom-hud"
-      class="[body:not(.in-game)_&]:hidden! hud-zoom fixed top-[max(calc(5rem+var(--game-health-offset,0px)),calc(var(--top-hud-bottom,0px)/var(--hud-zoom,1)+0.5rem))] bottom-0 left-0 w-full z-[200] has-[.unit-display-tooltip]:z-[950] flex flex-col max-sm:justify-end pointer-events-none sm:flex-row sm:max-lg:landscape:flex-row-reverse sm:items-end lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-end min-[1200px]:px-4"
+      class="[body:not(.in-game)_&]:hidden! hud-zoom fixed top-[max(calc(5rem+var(--game-health-offset,0px)),calc(var(--top-hud-bottom,0px)/var(--hud-zoom,1)+0.5rem))] bottom-0 left-0 w-full z-[200] has-[.unit-display-tooltip]:z-[950] flex flex-col max-sm:justify-end pointer-events-none sm:flex-row sm:max-lg:landscape:grid sm:max-lg:landscape:grid-cols-[minmax(0,1fr)_500px] sm:max-lg:landscape:grid-rows-[minmax(0,1fr)_minmax(0,auto)] sm:items-end lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-end min-[1200px]:px-4"
       style="
         padding-bottom: env(safe-area-inset-bottom);
         padding-left: env(safe-area-inset-left);
         padding-right: env(safe-area-inset-right);
       "
     >
-      <!-- HUD: <sm contents (children join outer flex), sm+ flex-col 460px, lg+ col-2 -->
+      <!-- HUD: <sm contents (children join outer flex), sm+ flex-col 500px,
+           lg+ col-2. On landscape phones it's contents too, and the HUD is a
+           grid: the attacks and control panel are a column on the right, the
+           events on the left with the tutorial panel under them. -->
       <div
-        class="contents sm:flex sm:flex-col sm:pointer-events-none w-full sm:w-[500px] lg:w-fit lg:min-w-[500px] lg:col-start-2 sm:z-10"
+        class="contents sm:flex sm:flex-col sm:pointer-events-none w-full sm:w-[500px] lg:w-fit lg:min-w-[500px] lg:col-start-2 sm:z-10 sm:max-lg:landscape:contents"
       >
-        <attacks-display
-          class="w-full lg:w-0 lg:min-w-full pointer-events-auto order-1 sm:order-none max-sm:side-bar:pe-8"
-        ></attacks-display>
         <!-- Above the control panel's stacking context: in portrait below lg
              the unit bar inside it is fixed to the right edge and would
-             otherwise cover the panel's close button on phones. -->
+             otherwise cover the panel's close button on phones.
+             From lg it leaves the column for the empty left one (the bottom
+             HUD is its containing block) and fills its width, beside the
+             500px control panel: the narrower the screen, the taller it gets.
+             On landscape phones it's under the events, on the left, flush
+             with the screen's left and bottom edges (into the safe-area
+             insets, like the control panel). On short phones (640x360) it can
+             be taller than the HUD: its row stops at the HUD's height and it
+             scrolls, so it doesn't push the control panel off the screen.
+             It's before the attacks in the DOM so the attacks and control
+             panel can share a column there; elsewhere the attacks are ordered
+             first. -->
         <tutorial-panel
-          class="hidden w-full lg:w-0 lg:min-w-full order-3 sm:order-none z-20 max-sm:side-bar:pe-8"
+          class="hidden w-full sm:max-lg:landscape:w-auto sm:max-lg:landscape:max-h-full sm:max-lg:landscape:overflow-y-auto sm:max-lg:landscape:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:-mb-[env(safe-area-inset-bottom)] sm:max-lg:landscape:col-start-1 sm:max-lg:landscape:row-start-2 lg:absolute lg:bottom-0 lg:max-[1200px]:left-2 lg:max-[1200px]:w-[calc(50%-250px-1rem)] min-[1200px]:left-4 min-[1200px]:w-[calc(50%-250px-1.5rem)] order-3 sm:order-none z-20 max-sm:side-bar:pe-8"
         ></tutorial-panel>
-        <!-- The unit bar is a row below the control panel from lg up, a row
-             above it on landscape phones, and a column fixed to the right edge
-             below lg in portrait (side-bar). The blur is off there: a
-             backdrop-filter would pin the fixed bar to this panel instead of
-             the screen. The control panel blurs itself instead, as the bar
-             is not inside it.
-             The panel runs on into the safe-area insets around it (home
-             indicator, notch) so its content reaches the screen edge. Only on
-             the edges it touches: left below lg (right instead on landscape
-             phones), right below sm, the bottom until it floats from 1200px.
-             While the attack ratio popup is open it's lifted above the events
-             column and the tutorial panel: below sm both sit just over the
-             panel, where the popup opens. -->
+        <!-- Only a box of its own on landscape phones: there it's the right
+             column of the grid, at the bottom. -->
         <div
-          class="flex flex-col pointer-events-auto hud-panel side-bar:backdrop-blur-none sm:rounded-tr-lg sm:max-lg:landscape:rounded-tr-none sm:max-lg:landscape:rounded-tl-lg lg:rounded-t-lg min-[1200px]:rounded-lg order-3 sm:order-none z-10 has-[[data-ratio-popup]]:z-30 max-[1200px]:-mb-[env(safe-area-inset-bottom)] max-lg:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:ml-0 max-sm:-mr-[env(safe-area-inset-right)] sm:max-lg:landscape:-mr-[env(safe-area-inset-right)]"
+          class="contents sm:max-lg:landscape:flex sm:max-lg:landscape:flex-col sm:max-lg:landscape:col-start-2 sm:max-lg:landscape:row-[1/-1] sm:max-lg:landscape:self-end"
         >
-          <control-panel
-            class="w-full side-bar:rounded-[inherit] side-bar:hud-backdrop"
-          ></control-panel>
-          <unit-display
-            class="block w-full max-lg:landscape:order-first side-bar:w-auto side-bar:fixed side-bar:top-1/2 side-bar:-translate-y-1/2 side-bar:right-[env(safe-area-inset-right)]"
-          ></unit-display>
+          <attacks-display
+            class="w-full lg:w-0 lg:min-w-full pointer-events-auto order-1 sm:-order-1 max-sm:side-bar:pe-8"
+          ></attacks-display>
+          <!-- The unit bar is a row below the control panel from lg up, a row
+               above it on landscape phones, and a column fixed to the right edge
+               below lg in portrait (side-bar). That column sits flush on the
+               edge, not at the right inset: it's centred, clear of the screen's
+               rounded corners, which the Android app adds to the inset. The
+               blur is off there: a backdrop-filter would pin the fixed bar to
+               this panel instead of the screen. The control panel blurs itself
+               instead, as the bar is not inside it.
+               The panel runs on into the safe-area insets around it (home
+               indicator, notch) so its content reaches the screen edge. Only on
+               the edges it touches: left below lg (right instead on landscape
+               phones), right below sm, the bottom until it floats from 1200px.
+               While the attack ratio popup is open it's lifted above the events
+               column and the tutorial panel: below sm both sit just over the
+               panel, where the popup opens. So is it while the tutorial
+               highlights something in it or the unit bar, as the arrow is drawn
+               above and the glow spills over. -->
+          <div
+            class="flex flex-col pointer-events-auto hud-panel side-bar:backdrop-blur-none sm:rounded-tr-lg sm:max-lg:landscape:rounded-tr-none sm:max-lg:landscape:rounded-tl-lg lg:rounded-t-lg min-[1200px]:rounded-lg order-3 sm:order-none z-10 has-[[data-ratio-popup]]:z-30 has-[.tutorial-highlight]:z-30 max-[1200px]:-mb-[env(safe-area-inset-bottom)] max-lg:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:ml-0 max-sm:-mr-[env(safe-area-inset-right)] sm:max-lg:landscape:-mr-[env(safe-area-inset-right)]"
+          >
+            <control-panel
+              class="w-full side-bar:rounded-[inherit] side-bar:hud-backdrop"
+            ></control-panel>
+            <unit-display
+              class="block w-full max-lg:landscape:order-first side-bar:w-auto side-bar:fixed side-bar:top-1/2 side-bar:-translate-y-1/2 side-bar:right-0"
+            ></unit-display>
+          </div>
         </div>
       </div>
 
@@ -617,8 +715,10 @@
            max-sm:side-bar:pe-8 / sm:side-bar:pr-9 so unit tooltips at z-30 can
            paint over them without the bar clipping events or buttons.
            On landscape phones they're on the left, run into the safe-area insets
-           like the control panel. Above the control panel's stacking context,
-           like the tutorial panel, so the portrait unit bar doesn't cover them.
+           like the control panel (not the bottom one while the tutorial panel
+           is under them, a little above it then). Above the control panel's
+           stacking context, like the tutorial panel, so the portrait unit bar
+           doesn't cover them.
            Inside, they're drawn at the notifications' own size, kept to the
            column's width: at a large size the rows wrap instead of pushing
            the HUD aside or spilling over it.
@@ -630,7 +730,7 @@
            carry buttons, so they stay whole, and scroll only when they alone
            are taller than the column. -->
       <div
-        class="flex flex-col justify-end min-w-0 min-h-0 pointer-events-none order-2 sm:order-none z-20 sm:flex-1 sm:self-stretch max-sm:side-bar:pe-8 sm:side-bar:pr-9 sm:max-lg:landscape:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:-mb-[env(safe-area-inset-bottom)] lg:col-start-3"
+        class="flex flex-col justify-end min-w-0 min-h-0 pointer-events-none order-2 sm:order-none z-20 sm:flex-1 sm:self-stretch max-sm:side-bar:pe-8 sm:side-bar:pr-9 sm:max-lg:landscape:-ml-[env(safe-area-inset-left)] sm:max-lg:landscape:-mb-[env(safe-area-inset-bottom)] sm:max-lg:landscape:[div:has(>tutorial-panel:not(.hidden))+&]:mb-1 sm:max-lg:landscape:col-start-1 sm:max-lg:landscape:row-start-1 lg:col-start-3"
       >
         <div
           class="hud-zoom-feed flex flex-col min-h-0 items-end sm:max-lg:landscape:items-start"
@@ -793,6 +893,40 @@
           }
         }
       });
+    </script>
+
+    <div
+      id="christmas-gift-toast"
+      role="status"
+      aria-live="polite"
+      aria-hidden="true"
+      data-i18n="main.christmas_gift_toast"
+    >
+      Merry Christmas from the Openfront Team
+    </div>
+    <script>
+      (() => {
+        const gift = document.getElementById("christmas-gift-egg");
+        const toast = document.getElementById("christmas-gift-toast");
+        if (!gift || !toast) return;
+        let timer = null;
+        gift.addEventListener("click", () => {
+          if (
+            !document.body.classList.contains("christmas-theme") ||
+            document.body.classList.contains("in-game")
+          ) {
+            return;
+          }
+          toast.classList.add("is-visible");
+          toast.setAttribute("aria-hidden", "false");
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => {
+            toast.classList.remove("is-visible");
+            toast.setAttribute("aria-hidden", "true");
+            timer = null;
+          }, 2500);
+        });
+      })();
     </script>
 
     <!-- Analytics -->

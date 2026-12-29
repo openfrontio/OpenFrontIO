@@ -5,21 +5,19 @@ import type { MatchmakingMode } from "./Matchmaking";
 // it statically.
 
 // The queue a `/?requeue=` value reopens: "" (a bare `/?requeue`) = 1v1,
-// "2v2" = 2v2, "clanwars" = clan wars, and the casual queues by name. Ranked
-// FFA has no queue any more, so "ffa" (a stale link or bookmark) reopens
+// "2v2" = 2v2, and the casual queues by name. Ranked FFA and Clan Wars have no
+// way in any more, so "ffa" and "clanwars" (stale links or bookmarks) reopen
 // nothing; any other value falls back to 1v1.
 export function requeueModeFromParam(param: string): MatchmakingMode | null {
-  if (param === "ffa") return null;
-  return param === "2v2" ||
-    param === "clanwars" ||
-    param === "casual1v1" ||
-    param === "casual2v2"
+  if (param === "ffa" || param === "clanwars") return null;
+  return param === "2v2" || param === "casual1v1" || param === "casual2v2"
     ? param
     : "1v1";
 }
 
 // The queue the win modal's "play again" reopens for a finished game, or null
-// when there is none (an unranked game, or a ranked FFA whose queue is gone).
+// when there is none (an unranked game, or a ranked FFA or Clan Wars game,
+// whose queues are retired).
 // A casual match has no ranked type: it is the matchmade game without one,
 // 1v1 when free-for-all and 2v2 when in teams.
 export function requeueModeForGame(config: {
@@ -32,8 +30,6 @@ export function requeueModeForGame(config: {
       return "1v1";
     case RankedType.TwoVTwo:
       return "2v2";
-    case RankedType.ClanWars:
-      return "clanwars";
     case undefined:
       if (config.matchmade !== true) return null;
       return config.gameMode === GameMode.Team ? "casual2v2" : "casual1v1";

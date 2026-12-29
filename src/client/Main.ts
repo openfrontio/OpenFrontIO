@@ -46,7 +46,7 @@ import {
   giftEndingStringsReady,
   joinOwnsInFlightFlag,
   lapseShownAfterDispatch,
-  nextBootInterrupt,
+  nextBootInterruptResolvingSkinDrop,
   parseClaimPromptStore,
   renewalPushedDueThisLaunch,
   renewalPushedOf,
@@ -63,6 +63,8 @@ import {
   fetchCosmetics,
   getPlayerCosmeticsRefs,
   handlePurchaseReturn,
+  resolveCosmetics,
+  selectedPatternNameFor,
   subscriptionTier,
   translateCosmetic,
 } from "./Cosmetics";
@@ -80,12 +82,12 @@ import {
   isSteamShell,
   type DesktopUpdateState,
 } from "./DesktopShell";
-import "./FeaturedStream";
 import {
   claimGameClientReload,
   loadGameClient,
   prefetchGameClient,
 } from "./GameClientLoader";
+import "./FeaturedStream";
 import {
   GameModeSelector,
   joinIsGateable,
@@ -97,12 +99,16 @@ import { GameStartingModal } from "./GameStartingModal";
 import { reportStalePages } from "./GraphicsCrashMarker";
 import { syncHashedEmail } from "./HashedEmail";
 import type { HelpModal } from "./HelpModal";
-import "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import "./HomepagePromos";
 import { applyHudOpacity } from "./HudOpacity";
 import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
+import {
+  analyticsSession,
+  startAnalyticsSession,
+} from "./tracking/AnalyticsSession";
 // The LangSelector class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./LangSelector";
@@ -164,9 +170,19 @@ import {
 import type { SteamLinkModal } from "./SteamLinkModal";
 import { steamNoticeDue, steamNoticeStringsReady } from "./SteamNotices";
 import { steamSDK } from "./SteamSDK";
+import {
+  showSteamSkinDrop,
+  steamSkinDropDueThisLaunch,
+  steamSkinDropWhenClean,
+  steamSkinDropStringsReady,
+  stillSignedInAs,
+  unseenSteamSkinDrop,
+} from "./SteamSkinDrop";
+import type { SteamSkinDropModal } from "./SteamSkinDropModal";
 import type { StoreModal } from "./Store";
 import { initTelemetry } from "./Telemetry";
 import type { TokenLoginModal } from "./TokenLoginModal";
+import { resolveLoginReturn } from "./tracking/LoginTracking";
 import {
   clearTurnstilePass,
   hasValidTurnstilePass,
@@ -182,16 +198,20 @@ import {
   type TurnstileToken,
 } from "./TurnstileToken";
 // Before the first userMeResponse, for the modals that load after it.
-import "./UserMeBroadcast";
 import { loadExperiments } from "./Experiments";
+import { startFeedbackPlacement } from "./FeedbackPlacement";
 import { classicReplayHref } from "./replay/ReplayEntry";
 import {
   parseReplayViewerFollow,
   parseReplayViewerHash,
 } from "./replay/ReplayViewerRoute";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
-import { parseScenarioEditorHash } from "./scenario/ScenarioEditorRoute";
+import {
+  parseScenarioEditorHash,
+  scenarioEditorAvailable,
+} from "./scenario/ScenarioEditorRoute";
 import { tabAttention } from "./TabAttention";
+import "./UserMeBroadcast";
 // The UsernameInput class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./UsernameInput";
@@ -199,9 +219,14 @@ import {
   promotionsPromptDue,
   promotionsPromptStringsReady,
 } from "./Promotions";
+import {
+  maybeOfferStarterPack,
+  starterOfferDeps,
+} from "./StarterPackOfferTrigger";
 import { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
 import "./components/BannedModal";
+import "./components/WarningModal";
 import "./components/DesktopStatusBar";
 import "./components/MarketingConsentToast";
 import "./components/PurchaseNudgeModal";
@@ -300,6 +325,7 @@ declare global {
     "matchmaking-requeue": CustomEvent<{ mode?: MatchmakingMode } | undefined>;
     userMeResponse: CustomEvent<UserMeResponse | false>;
     "session-cleared": CustomEvent;
+    "session-signed-in": CustomEvent;
     "leave-lobby": CustomEvent;
     "game-starting": CustomEvent;
     "menu-restored": CustomEvent;
@@ -461,6 +487,13 @@ class Client {
     // URL, so take the value while it is still the URL we were served at.
     // See PagePin.ts.
     capturePagePin();
+    // Same reason: the session's entry (join link, creator link) is read from
+    // the URL the page was served at.
+    startAnalyticsSession();
+    // Also before anything reads the hash: a sign-in's return strips its
+    // new_account here (see LoginTracking). Its end is sent after the first
+    // auth check, below, so that it goes out as the new account.
+    const sendLoginReturn = resolveLoginReturn();
     applyHudOpacity(this.userSettings.hudOpacity());
     applyHudScale(this.userSettings);
     applyReducedMotion(this.userSettings);
@@ -543,10 +576,15 @@ class Client {
     // Register modals with the URL router. Lobby modals (join/host) and
     // matchmaking are intentionally omitted — they own their own URL state
     // (path-based) or none at all.
-    modalRouter.register("store", {
-      tag: "store-modal",
-      pageId: "page-item-store",
-    });
+    // Game portals have no checkout: there, store links (a lapsed
+    // subscription's prompt, a shared link) are unknown modals, which the
+    // router strips.
+    if (!gamePortal.isOnGamePortal()) {
+      modalRouter.register("store", {
+        tag: "store-modal",
+        pageId: "page-item-store",
+      });
+    }
     modalRouter.register("settings", {
       tag: "user-setting",
       pageId: "page-settings",
@@ -559,10 +597,14 @@ class Client {
       tag: "scenario-browser-modal",
       pageId: "page-scenarios",
     });
-    modalRouter.register("scenario-editor", {
-      tag: "scenario-editor-modal",
-      pageId: "page-scenario-editor",
-    });
+    // Only the Steam app offers the editor; elsewhere its links are
+    // unknown modals, which the router strips.
+    if (scenarioEditorAvailable()) {
+      modalRouter.register("scenario-editor", {
+        tag: "scenario-editor-modal",
+        pageId: "page-scenario-editor",
+      });
+    }
     modalRouter.register("clan", { tag: "clan-modal", pageId: "page-clan" });
     modalRouter.register("account", {
       tag: "account-modal",
@@ -916,7 +958,10 @@ class Client {
     // Before the first userMeResponse below, which starts the first drain.
     watchPlayPurchases();
 
+    // Counts onUserMe runs: a later one makes its own choice of interrupt.
+    let userMeRuns = 0;
     const onUserMe = async (userMeResponse: UserMeResponse | false) => {
+      const run = ++userMeRuns;
       if (gamePortal.isOnGamePortal()) {
         void updatePortalNavButton();
       } else {
@@ -945,6 +990,12 @@ class Client {
         });
         adGatekeeper.start();
       }
+      // Once per page load; later broadcasts are no-ops. With ads off there is
+      // no adblock reading to wait for.
+      analyticsSession().playerKnown(
+        userMeResponse === false ? undefined : isAdFree,
+        window.adsEnabled ? adGatekeeper : null,
+      );
       // Before the dispatch: <username-input> reads this store when it picks
       // the lapse notice's wording, and the record has to be current by then.
       const grantStoreBefore = parseSteamGrantStore(
@@ -1028,12 +1079,13 @@ class Client {
         // still sees a pristine URL — the join only rewrites it once
         // lobbyHandle.join resolves — so without it the confirm opens on top
         // of a game that is starting.
-        const cleanHomepage = bootInterruptsAllowed(
-          window.location,
-          isDesktopShell(),
-          { joinInFlight: this.joinInFlight, lobbyHandle: this.lobbyHandle },
-          getDesktopUpdateState(),
-        );
+        const homepageIsClean = () =>
+          bootInterruptsAllowed(
+            window.location,
+            isDesktopShell(),
+            { joinInFlight: this.joinInFlight, lobbyHandle: this.lobbyHandle },
+            getDesktopUpdateState(),
+          );
 
         // One interrupt per boot, chosen by the ordering in BootInterrupts —
         // not by which branch happens to be written first here.
@@ -1048,51 +1100,83 @@ class Client {
           isSteamShell(),
           Date.now(),
         );
+        // The skin popup needs the catalog, which is read only when that
+        // popup is the one to show, so every other player and every notice
+        // that outranks it skips the request. The page is checked again once
+        // it lands: a join can start during the fetch, and a later run (a lost
+        // session, a new sign-in) or another account makes this one stale.
+        const homepageStillThisProfile = () =>
+          homepageIsClean() && userMeRuns === run && stillSignedInAs(publicId);
+        const unseenDrop = unseenSteamSkinDrop(
+          userMeResponse.steamSkinDrop,
+          userMeResponse.noticesSeen ?? [],
+        );
         const paid = paidFactsOf(userMeResponse);
-        const interrupt = nextBootInterrupt({
-          cleanHomepage,
-          usernameStatus,
-          username,
-          usernameBase,
-          lapseNoticeDue: lapseShown,
-          grantWelcomeDue: steamGrantWelcomeDue(
-            grantStoreAfterDispatch,
-            userMeResponse,
-            Date.now(),
-          ),
-          grantEndedDue: steamGrantEndedDue(
-            grantStoreAfterDispatch,
-            userMeResponse,
-            Date.now(),
-          ),
-          grantStringsReady: steamGrantStringsReady(translateText),
-          giftEndingDue: giftEndingDue(
-            grantStoreAfterDispatch,
-            userMeResponse,
-            Date.now(),
-          ),
-          giftEndingStringsReady: giftEndingStringsReady(translateText),
-          renewalPushedDue: renewalPushedDueThisLaunch(userMeResponse),
-          renewalPushedStringsReady: renewalPushedStringsReady(translateText),
-          steamNotice,
-          steamNoticeStringsReady: steamNoticeStringsReady(translateText),
-          // Held rewards can't be claimed yet: on their own they'd open the
-          // popup every boot with nothing to do.
-          rewardCount: rewards.filter(isRewardClaimable).length,
-          claimPromptDue: claimPromptDue(claimStore, Date.now(), publicId),
-          claimStringsReady: claimPromptStringsReady(translateText),
-          // Not every caller's response went through the schema default.
-          reportThanksDue: reportThanksDueThisLaunch(
-            userMeResponse.pendingMessages ?? [],
-            publicId,
-          ),
-          reportThanksStringsReady: reportThanksStringsReady(translateText),
-          promotionsPromptDue: promotionsPromptDueThisLaunch(
-            promotionsPromptDue(this.userSettings, isSteamShell()),
-          ),
-          promotionsPromptStringsReady:
-            promotionsPromptStringsReady(translateText),
-        });
+        const { interrupt, steamSkinDrop } =
+          await nextBootInterruptResolvingSkinDrop(
+            {
+              // A warning has the screen until it is acknowledged.
+              cleanHomepage:
+                homepageStillThisProfile() &&
+                (userMeResponse.pendingWarnings ?? []).length === 0,
+              usernameStatus,
+              username,
+              usernameBase,
+              lapseNoticeDue: lapseShown,
+              grantWelcomeDue: steamGrantWelcomeDue(
+                grantStoreAfterDispatch,
+                userMeResponse,
+                Date.now(),
+              ),
+              grantEndedDue: steamGrantEndedDue(
+                grantStoreAfterDispatch,
+                userMeResponse,
+                Date.now(),
+              ),
+              grantStringsReady: steamGrantStringsReady(translateText),
+              giftEndingDue: giftEndingDue(
+                grantStoreAfterDispatch,
+                userMeResponse,
+                Date.now(),
+              ),
+              giftEndingStringsReady: giftEndingStringsReady(translateText),
+              renewalPushedDue: renewalPushedDueThisLaunch(userMeResponse),
+              renewalPushedStringsReady:
+                renewalPushedStringsReady(translateText),
+              steamNotice,
+              steamNoticeStringsReady: steamNoticeStringsReady(translateText),
+              // Held rewards can't be claimed yet: on their own they'd open the
+              // popup every boot with nothing to do.
+              rewardCount: rewards.filter(isRewardClaimable).length,
+              claimPromptDue: claimPromptDue(claimStore, Date.now(), publicId),
+              claimStringsReady: claimPromptStringsReady(translateText),
+              // Not every caller's response went through the schema default.
+              reportThanksDue: reportThanksDueThisLaunch(
+                userMeResponse.pendingMessages ?? [],
+                publicId,
+              ),
+              reportThanksStringsReady: reportThanksStringsReady(translateText),
+              steamSkinDropDue:
+                unseenDrop !== null &&
+                steamSkinDropDueThisLaunch(publicId, unseenDrop.notice),
+              steamSkinDropStringsReady:
+                steamSkinDropStringsReady(translateText),
+              promotionsPromptDue: promotionsPromptDueThisLaunch(
+                promotionsPromptDue(this.userSettings, isSteamShell()),
+              ),
+              promotionsPromptStringsReady:
+                promotionsPromptStringsReady(translateText),
+            },
+            () =>
+              steamSkinDropWhenClean(
+                publicId,
+                unseenDrop,
+                homepageStillThisProfile,
+                fetchCosmetics,
+                (cosmetics) =>
+                  resolveCosmetics(cosmetics, userMeResponse, null),
+              ),
+          );
         // Only the payer's welcome names a daily amount, so only it waits on
         // the catalog.
         const catalog =
@@ -1112,6 +1196,30 @@ class Client {
         ) {
           return;
         }
+        // Nothing else to say this launch: the starter pack offer may take it
+        // (OPE-1091). Leaving a finished game reloads the page, so this is
+        // also the "back on the homepage" moment.
+        // A pending warning or a ban leaves no interrupt chosen too (it makes
+        // the homepage "unclean" for them), and must keep the screen to itself.
+        const offerBlocked =
+          (userMeResponse.pendingWarnings ?? []).length > 0 ||
+          Boolean(userMeResponse.ban);
+        if (interrupt === null && !offerBlocked) {
+          void maybeOfferStarterPack(
+            "home",
+            {},
+            {
+              ...starterOfferDeps(),
+              userMe: () => userMeResponse,
+              // homepageStillThisProfile, not homepageIsClean: a later profile
+              // run (a sign-out mid-load) cancels this one, so the offer never
+              // shows another account's name or ownership.
+              stillWanted: () =>
+                homepageStillThisProfile() &&
+                !document.body.classList.contains("page-open"),
+            },
+          );
+        }
         await runBootInterrupt(
           interrupt,
           {
@@ -1119,6 +1227,7 @@ class Client {
             grantStore: grantStoreAfterDispatch,
             publicId,
             steamNotice,
+            steamSkinDrop,
             paid,
             renewalPushed: renewalPushedOf(userMeResponse),
           },
@@ -1170,6 +1279,20 @@ class Client {
               ),
             markNoticeSeen: (notice) => void markNoticeSeen(notice),
             markMessageSeen: (kind) => void markMessageSeen(kind),
+            openSteamSkinDrop: (resolved) =>
+              showSteamSkinDrop(
+                resolved,
+                () => loadModal("steam-skin-drop-modal"),
+                () =>
+                  document.querySelector<SteamSkinDropModal>(
+                    "steam-skin-drop-modal",
+                  ),
+                homepageStillThisProfile,
+              ),
+            equipCosmetic: (resolved) =>
+              this.userSettings.setSelectedPatternName(
+                selectedPatternNameFor(resolved),
+              ),
             markPromotionsPromptSeen: () =>
               this.userSettings.markPromotionsPromptSeen(),
             setHidePromotions: (hide) =>
@@ -1216,8 +1339,10 @@ class Client {
 
     const initialAuthGeneration = authGeneration;
     const initialAuth = await userAuth();
+    sendLoginReturn();
     // The player's store experiment groups, in parallel with the profile.
     // Signed out (or on Steam) this settles at once with no request.
+    startFeedbackPlacement();
     void loadExperiments().catch(() => undefined);
     if (initialAuth === false) {
       // Not logged in: apply the signed-out profile directly.
@@ -1238,6 +1363,16 @@ class Client {
           ? applyUserMe(generation)(false)
           : getUserMe().then(applyUserMe(generation)),
       );
+    });
+
+    // The Android app's in-place Google sign-in before a Play purchase
+    // (Auth's googleSignInInPlace) has replaced the session: the same
+    // re-read, for the new account.
+    document.addEventListener("session-signed-in", () => {
+      invalidateUserMe();
+      snapshotLapseMarker();
+      const generation = ++authGeneration;
+      void getUserMe().then(applyUserMe(generation));
     });
 
     // Subscribe to the bridge directly rather than to the status bar's
@@ -1321,6 +1456,16 @@ class Client {
             "",
             this.currentUrl ??
               window.location.pathname + window.location.search,
+          );
+          return;
+        }
+        // Only the Steam app opens the editor's links. Elsewhere drop the
+        // hash, leaving a lobby being waited in alone.
+        if (scenarioEditor !== null && !scenarioEditorAvailable()) {
+          history.replaceState(
+            null,
+            "",
+            window.location.pathname + window.location.search,
           );
           return;
         }
@@ -1707,9 +1852,14 @@ class Client {
       await this.openReplayViewer(replayViewerID);
       return;
     }
-    // So does the scenario editor.
+    // So does the scenario editor, in the Steam app only; elsewhere its
+    // link is dropped.
     const scenarioEditor = parseScenarioEditorHash(hash);
     if (scenarioEditor !== null) {
+      if (!scenarioEditorAvailable()) {
+        strip();
+        return;
+      }
       if (scenarioEditor.draft === null) this.openScenarioEditorModal();
       else await this.openScenarioEditor(scenarioEditor.draft);
       return;
@@ -1877,7 +2027,7 @@ class Client {
     if (decodedHash.startsWith("#affiliate=")) {
       const affiliateCode = decodedHash.replace("#affiliate=", "");
       strip();
-      if (affiliateCode) {
+      if (affiliateCode && !gamePortal.isOnGamePortal()) {
         loadModal("store-modal").then(
           () => this.storeModal?.open({ affiliateCode }),
           (err) => console.error("store-modal failed to load:", err),
@@ -2090,6 +2240,12 @@ class Client {
     // handle being assigned) and by handleLeaveLobby, which runs its reset
     // above its own lobbyHandle guard precisely because this window exists.
     this.joinInFlight = true;
+    // Lazy, so the tag is a plain element until its chunk has loaded.
+    if (customElements.get("steam-skin-drop-modal")) {
+      document
+        .querySelector<SteamSkinDropModal>("steam-skin-drop-modal")
+        ?.abandon();
+    }
 
     console.log(`joining lobby ${lobby.gameID}`);
     // Entering a lobby. Singleplayer, public lobbies and replays know their
@@ -2519,6 +2675,30 @@ class Client {
     );
   }
 
+  // The starter pack offer on a return to the menu without a reload (the
+  // replay host's in-place leave). Most returns reload instead, and the
+  // launch path offers it there. Waits a moment for the homepage to settle,
+  // and gives up if a page or lobby has opened by then.
+  private offerStarterPackOnReturn(): void {
+    setTimeout(() => {
+      void maybeOfferStarterPack(
+        "home",
+        {},
+        {
+          ...starterOfferDeps(),
+          // Popup modals (News, account settings) set #modal= but not
+          // page-open, and a join sets joinInFlight before any of that.
+          stillWanted: () =>
+            !menuChromeIsTornDown() &&
+            this.lobbyHandle === null &&
+            !this.joinInFlight &&
+            !new URLSearchParams(window.location.hash.slice(1)).has("modal") &&
+            !document.body.classList.contains("page-open"),
+        },
+      );
+    }, 800);
+  }
+
   // Back to the menu, forgetting the lobby we were describing so a later one
   // cannot inherit its map or roster.
   private resetPresenceToMenu() {
@@ -2703,6 +2883,7 @@ class Client {
       // silent for the rest of the session.
       this.menuTornDown = false;
       document.dispatchEvent(new CustomEvent("menu-restored"));
+      this.offerStarterPackOnReturn();
     }
 
     if (this.loadedJoinModal()?.isOpen()) {

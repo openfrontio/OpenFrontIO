@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const apiMocks = vi.hoisted(() => ({
   getUserMe: vi.fn(),
   invalidateUserMe: vi.fn(),
+  broadcastFreshUserMe: vi.fn(async () => false),
 }));
 
 const alertMocks = vi.hoisted(() => ({
@@ -44,6 +45,11 @@ const envMocks = vi.hoisted(() => ({
 vi.mock("../../src/client/Api", () => ({
   getUserMe: apiMocks.getUserMe,
   invalidateUserMe: apiMocks.invalidateUserMe,
+}));
+
+vi.mock("../../src/client/Cosmetics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/client/Cosmetics")>()),
+  broadcastFreshUserMe: apiMocks.broadcastFreshUserMe,
 }));
 
 vi.mock("../../src/client/Auth", () => ({
@@ -83,6 +89,7 @@ vi.mock("../../src/client/Utils", () => ({
   translateText: vi.fn((key: string) => key),
 }));
 
+import { gamePortal } from "../../src/client/GamePortal";
 import {
   MatchmakingModal,
   type MatchmakingMode,
@@ -151,6 +158,7 @@ function userMe(
     steamLicenceSince: null,
     noticesSeen: [],
     pendingMessages: [],
+    pendingWarnings: [],
     player: {
       publicId: "player-id",
       adfree: false,
@@ -386,6 +394,57 @@ describe("MatchmakingModal clan-aware joins", () => {
     expect(sockets).toHaveLength(1);
     window.removeEventListener("show-message", showMessage);
   });
+
+  it("stops and re-reads the account on WarningPending, so the warning shows", async () => {
+    apiMocks.getUserMe.mockResolvedValue(userMe());
+    const showMessage = vi.fn();
+    window.addEventListener("show-message", showMessage);
+    const { modal, socket } = await openAndJoin("1v1");
+
+    apiMocks.broadcastFreshUserMe.mockClear();
+    socket.serverClose(CloseCode.WarningPending, CloseReason.WarningPending);
+    await vi.runAllTimersAsync();
+
+    expect(modal.isOpen()).toBe(false);
+    const { translateText } = await import("../../src/client/Utils");
+    const shown = (showMessage.mock.calls[0][0] as CustomEvent).detail.message;
+    expect(shown).toBe(translateText(CloseReason.WarningPending));
+    expect(apiMocks.broadcastFreshUserMe).toHaveBeenCalledOnce();
+    expect(sockets).toHaveLength(1);
+    window.removeEventListener("show-message", showMessage);
+  });
+
+  it.each([
+    [false, "matchmaking_modal.limit_reached_info", true],
+    [true, "matchmaking_modal.limit_reached_info_portal", false],
+  ])(
+    "out of ranked matches (portal: %s) says %s, subscribe offered: %s",
+    async (onPortal, info, offered) => {
+      apiMocks.getUserMe.mockResolvedValue(userMe());
+      const { modal, socket } = await openAndJoin("1v1");
+      // After the join: a portal join also asks the portal for its account.
+      const portal = vi
+        .spyOn(gamePortal, "isOnGamePortal")
+        .mockReturnValue(onPortal);
+      try {
+        document.body.append(modal);
+        socket.serverClose(
+          CloseCode.RankedLimitReached,
+          CloseReason.RankedLimitReached,
+        );
+        await vi.runAllTimersAsync();
+        await modal.updateComplete;
+
+        expect(modal.textContent).toContain(info);
+        expect(
+          modal.textContent?.includes("matchmaking_modal.limit_upsell"),
+        ).toBe(offered);
+      } finally {
+        portal.mockRestore();
+        modal.remove();
+      }
+    },
+  );
 
   // The deployed matchmaking service still closes with 1008/1011 and a bare
   // reason. Until it ships the 41xx codes, those must land on the same

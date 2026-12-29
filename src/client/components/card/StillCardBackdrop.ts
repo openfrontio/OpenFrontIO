@@ -70,26 +70,28 @@ export function resetCardBackdropLoadsForTests(): void {
 const STILL_BACKDROP_SHADE =
   "linear-gradient(90deg, rgba(8,15,30,0.82) 0%, rgba(8,15,30,0.62) 60%, rgba(8,15,30,0.48) 100%)";
 
-// The current player's lobby tag is marked by a blue fill
-// (`.player-tag.current-player`); over art, that blue goes on top as a tint
-// so the tag stays clearly theirs.
-const CURRENT_PLAYER_TINT =
-  "linear-gradient(rgba(14,165,233,0.32), rgba(14,165,233,0.32))";
-
-// The CSS background layers: the shade over the art (and the tint over both).
-export function stillBackdropLayers(url: string, current = false): string {
+// The CSS background layers: the shade over the art.
+export function stillBackdropLayers(url: string): string {
   // Quoted, so a stray quote, backslash or newline can't end the url().
   const src = assetUrl(url).replace(/["\\\n\r]/g, (c) => `\\${c}`);
-  const tint = current ? `${CURRENT_PLAYER_TINT}, ` : "";
-  return `${tint}${STILL_BACKDROP_SHADE}, url("${src}")`;
+  return `${STILL_BACKDROP_SHADE}, url("${src}")`;
 }
+
+// The current player's lobby tag is marked by a blue fill
+// (`.player-tag.current-player`), which the art would hide. A tint over the
+// art hid the art instead, so over art the tag is marked by a solid blue
+// border with a soft glow: the border is already there (1px, see the tag and
+// row classes), so only its colour changes and nothing moves.
+const CURRENT_PLAYER_OUTLINE =
+  " border-color: rgb(56,189,248); box-shadow: 0 0 0 1px rgba(56,189,248,0.5), 0 0 6px rgba(56,189,248,0.45);";
 
 // Inline CSS for an element whose own background becomes the art: cropped like
 // `cover` to the centre band of the 2800×400 image, under the shade. Being a
 // background, it changes nothing about the element's size or children.
 export function stillBackdropStyle(url: string, current = false): string {
   return (
-    `background-image: ${stillBackdropLayers(url, current)};` +
-    " background-size: cover; background-position: center;"
+    `background-image: ${stillBackdropLayers(url)};` +
+    " background-size: cover; background-position: center;" +
+    (current ? CURRENT_PLAYER_OUTLINE : "")
   );
 }

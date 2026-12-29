@@ -469,12 +469,15 @@ export default defineConfig(({ mode }) => {
     // references relative makes the helper resolve them against
     // import.meta.url, i.e. wherever the importing chunk itself was loaded
     // from -- the CDN in production, same-origin in dev -- without baking
-    // CDN_BASE into the bundle (the Docker build does not have it). HTML keeps
+    // CDN_BASE into the bundle (the Docker build does not have it). CSS url()s
+    // need the same: the stylesheet loads from the CDN under game_assets/, so
+    // a root-absolute /assets/x.png resolves to a 404 on the CDN's root (the
+    // Christmas theme's logo mask and images were missing). HTML keeps
     // Vite's /assets/ refs so rewriteAssetsForCdn can turn them into the
     // request-time EJS placeholder.
     experimental: {
       renderBuiltUrl(_filename, { hostType }) {
-        if (hostType === "js") return { relative: true };
+        if (hostType === "js" || hostType === "css") return { relative: true };
         return undefined;
       },
     },

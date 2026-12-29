@@ -14,6 +14,7 @@ import {
   sendFriendRequest,
 } from "../FriendsApi";
 import { showInGameConfirm } from "../InGameModal";
+import { on, whileConnected } from "../Lifecycle";
 import { userMeGeneration } from "../UserMeBroadcast";
 import { parsePlayerProfilePath } from "../utilities/PlayerProfileUrl";
 import { showToast, translateText } from "../Utils";
@@ -72,21 +73,16 @@ export class FriendsList extends LitElement {
   // fetches and edits reach it through the event, like the nav poller's do.
   private requestsSeq = 0;
 
-  connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener(
-      FRIEND_REQUESTS_UPDATED_EVENT,
-      this.handleRequestsUpdated,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, FRIEND_REQUESTS_UPDATED_EVENT, this.handleRequestsUpdated),
     );
-    void this.loadAll();
   }
 
-  disconnectedCallback(): void {
-    document.removeEventListener(
-      FRIEND_REQUESTS_UPDATED_EVENT,
-      this.handleRequestsUpdated,
-    );
-    super.disconnectedCallback();
+  connectedCallback(): void {
+    super.connectedCallback();
+    void this.loadAll();
   }
 
   private handleRequestsUpdated = (event: Event): void => {

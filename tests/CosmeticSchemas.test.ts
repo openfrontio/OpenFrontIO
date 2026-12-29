@@ -1470,3 +1470,66 @@ describe("Cosmetic pack schemas", () => {
     ).toBe(false);
   });
 });
+
+describe("Starter pack schemas", () => {
+  const base = { patterns: {}, flags: {} };
+  const starterPack = {
+    name: "starter_pack",
+    displayName: "Starter Pack",
+    rarity: "common",
+    currency: "hard",
+    amount: 500,
+    bonusAmount: 0,
+    product: null,
+    items: [
+      { type: "flag", name: "pirate" },
+      { type: "pattern", name: "camo", colorPalette: "red" },
+    ],
+  };
+
+  it("a catalogue without starterPacks parses", () => {
+    const parsed = CosmeticsSchema.parse(base);
+    expect(parsed.starterPacks).toBeUndefined();
+  });
+
+  it("parses a starter pack with its items and percentOff", () => {
+    const parsed = CosmeticsSchema.parse({
+      ...base,
+      starterPacks: { starter_pack: { ...starterPack, percentOff: 40 } },
+    });
+    expect(parsed.starterPacks?.starter_pack.items).toHaveLength(2);
+    expect(parsed.starterPacks?.starter_pack.percentOff).toBe(40);
+  });
+
+  it.each([
+    [10, 10],
+    [100, undefined],
+    [10.5, undefined],
+  ])("reads a percentOff of %s as %s", (sent, read) => {
+    const parsed = CosmeticsSchema.parse({
+      ...base,
+      starterPacks: { starter_pack: { ...starterPack, percentOff: sent } },
+    });
+    expect(parsed.starterPacks?.starter_pack).toBeDefined();
+    expect(parsed.starterPacks?.starter_pack.percentOff).toBe(read);
+  });
+
+  it("reads a percentOff below 10 as absent without dropping the pack", () => {
+    const parsed = CosmeticsSchema.parse({
+      ...base,
+      starterPacks: { starter_pack: { ...starterPack, percentOff: 5 } },
+    });
+    expect(parsed.starterPacks?.starter_pack.percentOff).toBeUndefined();
+  });
+
+  it("one unreadable starter pack is dropped and the catalogue still parses", () => {
+    const parsed = CosmeticsSchema.parse({
+      ...base,
+      starterPacks: {
+        starter_pack: starterPack,
+        empty: { ...starterPack, name: "empty", items: [] },
+      },
+    });
+    expect(Object.keys(parsed.starterPacks ?? {})).toEqual(["starter_pack"]);
+  });
+});

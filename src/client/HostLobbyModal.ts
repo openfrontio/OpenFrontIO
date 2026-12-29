@@ -14,6 +14,7 @@ import {
   TeamCountConfig,
 } from "@openfront/engine-api/Schemas";
 import { DoomsdayClockSpeed } from "@openfront/engine-lib/game/DoomsdayClock";
+import { canKickRole } from "@openfront/shared/ApiSchemas";
 import { GameEnv } from "@openfront/shared/configuration/Env";
 import { EventBus } from "@openfront/shared/EventBus";
 import {
@@ -32,6 +33,7 @@ import {
   translateText,
 } from "../client/Utils";
 import { createLobby, getUserMe, queueLobby, setLobbyListed } from "./Api";
+import { userAuth } from "./Auth";
 import "./components/baseComponents/Modal";
 import { BaseModal } from "./components/BaseModal";
 import "./components/ConfirmDialog";
@@ -179,6 +181,8 @@ export class HostLobbyModal extends BaseModal {
   // is always shown.
   @state() private canListPublicly: boolean = false;
   @state() private publiclyListed: boolean = false;
+  // Staff keep the kick buttons in a listed lobby, where the host loses them.
+  @state() private isStaff: boolean = false;
   @state() private showSubscriptionRequired: boolean = false;
   @state() private showListLobbyDialog: boolean = false;
   // Server timestamp when the listed lobby auto-starts (from lobby info).
@@ -671,7 +675,7 @@ export class HostLobbyModal extends BaseModal {
   }
 
   render() {
-    // Outside the inline o-modal, so its overlay covers the whole screen.
+    // The picker renders its overlay under <body>, so it covers the whole screen.
     return html`${super.render()}
       <scenario-browser-picker
         @browser-pick=${this.handleBrowserPick}
@@ -1073,7 +1077,7 @@ export class HostLobbyModal extends BaseModal {
             .teamCount=${this.teamCount}
             .nationCount=${this.shownScenario() === null ? this.nations : 0}
             .onKickPlayer=${
-              this.publiclyListed
+              this.publiclyListed && !this.isStaff
                 ? undefined
                 : (clientID: string) => this.kickPlayer(clientID)
             }
@@ -1158,7 +1162,10 @@ export class HostLobbyModal extends BaseModal {
                 .message=${translateText("host_modal.subscription_required_body")}
                 variant="warning"
                 .showClose=${true}
-                .buttons=${"confirmOnly"}
+                .buttons=${
+                  // No checkout on a portal: say why, offer no store.
+                  gamePortal.isOnGamePortal() ? "none" : "confirmOnly"
+                }
                 .confirmText=${translateText("host_modal.view_subscriptions")}
                 @cancel=${() => (this.showSubscriptionRequired = false)}
                 @confirm=${() => {
@@ -1186,6 +1193,9 @@ export class HostLobbyModal extends BaseModal {
     this.currentClientID = "";
     this.browserPick = browserPickFrom(args);
     this.startLobbyUpdates();
+    void userAuth().then((auth) => {
+      this.isStaff = auth !== false && canKickRole(auth.claims.role);
+    });
     void getUserMe().then((userMe) => {
       // Dev skips the entitlement gate (matching the server) so the
       // listing flow is testable locally.
@@ -1619,10 +1629,15 @@ export class HostLobbyModal extends BaseModal {
     rememberLobbyScenario(ref, bundle);
     this.setPendingScenario(ref);
     this.scenarioSeats = nations.length;
+    const { playerTeams } = bundle.header;
     this.eventBus?.emit(
       new SendSetLobbyScenarioEvent({
         ...ref,
         nations: nations.map((n) => n.id),
+        // The server deals the seats evenly across a team scenario's teams.
+        ...(playerTeams !== undefined
+          ? { playerTeams, teams: nations.map((n) => n.team!) }
+          : {}),
       }),
     );
     this.querySelector("scenario-picker-panel")?.reset();
@@ -2270,6 +2285,8 @@ export class HostLobbyModal extends BaseModal {
       doomsdayClockSpeed: this.doomsdayClockSpeed,
       overtime: this.overtime,
       overtimeStartMinutes: this.overtimeStartMinutes,
+      winThreshold: this.winThreshold,
+      winThresholdValue: this.winThresholdValue,
       spawnImmunity: this.spawnImmunity,
       spawnImmunityDurationMinutes: this.spawnImmunityDurationMinutes,
       playerLimit: this.playerLimit,
@@ -2321,6 +2338,10 @@ export class HostLobbyModal extends BaseModal {
     this.doomsdayClockSpeed = config.doomsdayClockSpeed ?? "normal";
     this.overtime = config.overtime ?? false;
     this.overtimeStartMinutes = config.overtimeStartMinutes;
+
+    this.winThreshold = config.winThreshold ?? false;
+    this.winThresholdValue = config.winThresholdValue;
+    this.winThresholdLoadedFor = this.lobbyId;
 
     if (config.spawnImmunity !== undefined) {
       this.spawnImmunity = config.spawnImmunity;

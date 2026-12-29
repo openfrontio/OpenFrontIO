@@ -9,6 +9,7 @@ import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { MirvExecution } from "@openfront/engine/execution/MIRVExecution";
 import { NationEmojiBehavior } from "@openfront/engine/execution/nation/NationEmojiBehavior";
 import {
+  mirvGetsThrough,
   mirvLeakShare,
   NationMIRVBehavior,
 } from "@openfront/engine/execution/nation/NationMIRVBehavior";
@@ -147,6 +148,107 @@ describe("MIRV warheads getting past SAMs", () => {
     const leak = mirvLeakShare(game, nation, leader);
     expect(leak).toBeGreaterThanOrEqual(min);
     expect(leak).toBeLessThanOrEqual(max);
+  });
+});
+
+describe("Skipping the MIRV estimate when it can't change the decision", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("too few SAM levels to stop a MIRV give the same answer as the estimate", () => {
+    const { game, nation, leader } = setupLeader(Difficulty.Hard, {
+      sams: false,
+    });
+    vi.spyOn(game.config(), "samRange").mockReturnValue(130);
+    const sam = leader.buildUnit(UnitType.SAMLauncher, game.ref(122, 100), {});
+    const answers = new Set<boolean>();
+    const estimated = new Set<boolean>();
+    for (let level = 1; level <= 20; level++) {
+      const nearbyUnits = vi.spyOn(game, "nearbyUnits");
+      const getsThrough = mirvGetsThrough(game, nation, leader);
+      estimated.add(nearbyUnits.mock.calls.length > 0);
+      nearbyUnits.mockRestore();
+      // Hard wants a fifth of the warheads to land
+      expect(getsThrough).toBe(mirvLeakShare(game, nation, leader) >= 0.2);
+      answers.add(getsThrough);
+      sam.increaseLevel();
+    }
+    expect(answers).toEqual(new Set([true, false]));
+    expect(estimated).toEqual(new Set([true, false]));
+  });
+
+  // Around the save-up targets: 25M for five hydrogen bombs, 30M with a MIRV
+  it.each([
+    [Difficulty.Medium, false],
+    [Difficulty.Medium, true],
+    [Difficulty.Hard, false],
+    [Difficulty.Hard, true],
+    [Difficulty.Impossible, false],
+    [Difficulty.Impossible, true],
+  ])(
+    "%s, leader under SAMs: %s, builds and upgrades as with the estimate",
+    (difficulty, sams) => {
+      const { game, nation } = setupLeader(difficulty, { sams });
+      for (let i = 0; i < 6; i++) {
+        nation.buildUnit(UnitType.City, game.ref(10, 20 + i * 30), {});
+      }
+      const startTick = game.ticks();
+      const decisions = (always: boolean) => {
+        const behavior = new NationStructureBehavior(
+          new PseudoRandom(1),
+          game,
+          nation,
+        );
+        if (always) {
+          behavior["withSaveUpTarget"] = (decide) =>
+            decide(behavior["getSaveUpTarget"]());
+        }
+        const ticks = vi.spyOn(game, "ticks");
+        const result = {
+          city: behavior["getPerceivedCost"](UnitType.City),
+          sam: behavior["getPerceivedCost"](UnitType.SAMLauncher),
+          cityLevels: behavior["upgradeAmount"](UnitType.City),
+          coversLand: behavior["coversLandWithSams"](),
+          blocked: [0, 100, 200, 300].map((later) => {
+            ticks.mockReturnValue(startTick + later);
+            return behavior["isInPostSaveUpBlockedPhase"]();
+          }),
+        };
+        ticks.mockRestore();
+        return result;
+      };
+      const gold = vi.spyOn(nation, "gold");
+      // Hard and Impossible only save up for what this income buys within minutes
+      const earned = vi.spyOn(nation, "goldEarned");
+      for (const earnedMillions of [1n, 2n, 100n]) {
+        earned.mockReturnValue(earnedMillions * 1_000_000n);
+        for (let millions = 0n; millions <= 80n; millions++) {
+          gold.mockReturnValue(millions * 1_000_000n);
+          expect(
+            decisions(false),
+            `${millions}M gold, ${earnedMillions}M earned`,
+          ).toEqual(decisions(true));
+        }
+      }
+    },
+  );
+
+  it("saving up for a MIRV instead of hydrogen bombs shows in those decisions", () => {
+    const costs = [false, true].map((sams) => {
+      const { game, nation } = setupLeader(Difficulty.Hard, { sams });
+      for (let i = 0; i < 6; i++) {
+        nation.buildUnit(UnitType.City, game.ref(10, 20 + i * 30), {});
+      }
+      nation.addGold(27_000_000n);
+      const behavior = new NationStructureBehavior(
+        new PseudoRandom(1),
+        game,
+        nation,
+      );
+      return behavior["getPerceivedCost"](UnitType.City);
+    });
+    expect(costs[0]).toBeGreaterThan(costs[1]);
   });
 });
 

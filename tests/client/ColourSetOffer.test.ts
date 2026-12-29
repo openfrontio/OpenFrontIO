@@ -171,7 +171,9 @@ describe("Api colour-set calls", () => {
     );
     expect(result).toEqual({ ok: true, amount: 120 });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(String(url)).toMatch(/\/shop\/purchase\/colour-set$/);
+    expect(String(url)).toMatch(
+      /\/shop\/purchase\/colour-set\?client_platform=web$/,
+    );
     expect(JSON.parse(init.body)).toEqual({
       patternName: "stripes",
       colorPaletteNames: ["Blue", "Cyan"],
@@ -214,6 +216,33 @@ describe("Api colour-set calls", () => {
     expect(await purchaseColourSet("stripes", ["Blue"], "hard")).toEqual({
       ok: false,
       code: "insufficient_balance",
+    });
+  });
+
+  it("maps a not_available refusal, and one whose code it can't read", async () => {
+    fetchMock.mockResolvedValueOnce(
+      res(
+        {
+          error: "Conflict",
+          reason: "not_available",
+          code: "rotated_out",
+          availability: "rotation",
+        },
+        409,
+      ),
+    );
+    expect(await purchaseColourSet("stripes", ["Blue"], "hard")).toEqual({
+      ok: false,
+      code: "not_available",
+      refusal: "rotated_out",
+    });
+    fetchMock.mockResolvedValueOnce(
+      res({ error: "Conflict", reason: "not_available", code: null }, 409),
+    );
+    expect(await purchaseColourSet("stripes", ["Blue"], "hard")).toEqual({
+      ok: false,
+      code: "not_available",
+      refusal: "",
     });
   });
 

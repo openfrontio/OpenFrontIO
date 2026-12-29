@@ -2,10 +2,12 @@ import type { Config } from "@openfront/engine-lib/configuration/Config";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MapRenderer } from "../../src/client/render/gl/MapRenderer";
 import type { RenderSettings } from "../../src/client/render/gl/RenderSettings";
+import type { SeasonalArt } from "../../src/client/render/gl/SeasonalArt";
 import type { RendererConfig } from "../../src/client/render/types";
 
 const stub = vi.hoisted(() => ({
   constructed: 0,
+  constructorArgs: [] as unknown[][],
   disposeArgs: [] as Array<{ releaseContext?: boolean } | undefined>,
   failConstruct: false,
   failLayers: false,
@@ -14,7 +16,8 @@ const stub = vi.hoisted(() => ({
 
 vi.mock("../../src/client/render/gl/Renderer", () => ({
   GPURenderer: class {
-    constructor() {
+    constructor(...args: unknown[]) {
+      stub.constructorArgs.push(args);
       if (stub.failConstruct) throw new Error("software context");
       stub.constructed++;
     }
@@ -39,7 +42,10 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 
-function makeRenderer(): { view: MapRenderer; canvas: HTMLCanvasElement } {
+function makeRenderer(seasonal?: SeasonalArt): {
+  view: MapRenderer;
+  canvas: HTMLCanvasElement;
+} {
   const canvas = document.createElement("canvas");
   const view = new MapRenderer(
     canvas,
@@ -48,6 +54,9 @@ function makeRenderer(): { view: MapRenderer; canvas: HTMLCanvasElement } {
     new Float32Array(0),
     {} as Config,
     {} as RenderSettings,
+    undefined,
+    undefined,
+    seasonal,
   );
   return { view, canvas };
 }
@@ -55,6 +64,7 @@ function makeRenderer(): { view: MapRenderer; canvas: HTMLCanvasElement } {
 describe("MapRenderer context loss", () => {
   beforeEach(() => {
     stub.constructed = 0;
+    stub.constructorArgs = [];
     stub.disposeArgs = [];
     stub.failConstruct = false;
     stub.failLayers = false;
@@ -93,6 +103,20 @@ describe("MapRenderer context loss", () => {
     const spy = vi.spyOn(view["renderer"]!, "flushTileDrip");
     view.flushTileDrip();
     expect(spy).toHaveBeenCalledOnce();
+    view.dispose();
+  });
+
+  it("keeps seasonal art across a restore", () => {
+    const seasonal = { unitAtlasPath: "x.png" } as unknown as SeasonalArt;
+    const { view, canvas } = makeRenderer(seasonal);
+
+    canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+
+    expect(stub.constructorArgs.map((args) => args[args.length - 1])).toEqual([
+      seasonal,
+      seasonal,
+    ]);
     view.dispose();
   });
 

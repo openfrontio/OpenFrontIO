@@ -358,6 +358,34 @@ describe("scenario lobbies", () => {
     expect(seen.size).toBe(2);
   });
 
+  it("deals a team scenario's seats evenly across its teams, and starts a team game", async () => {
+    // Red has three nations and Blue one: two players are one on each.
+    const TEAMS: LobbyScenario = {
+      ...SCENARIO,
+      nations: ["NATION01", "NATION02", "NATION03", "NATION04"],
+      playerTeams: 2,
+      teams: ["Red", "Red", "Red", "Blue"],
+    };
+    for (let run = 0; run < 10; run++) {
+      const { game, host } = lobby();
+      expect(setScenario(game, host, TEAMS)).toBe(200);
+      // The lobby's own settings stay a free-for-all's.
+      expect(game.gameConfig.gameMode).toBe(GameMode.FFA);
+      join(game, "p2");
+      startGame(game);
+      const start = mockWsOf(host)
+        .sent()
+        .find((m) => m.type === "start");
+      if (start?.type !== "start") throw new Error("no start frame");
+      const { config, scenario } = start.gameStartInfo;
+      expect(config.gameMode).toBe(GameMode.Team);
+      expect(config.playerTeams).toBe(2);
+      expect(scenario!.assignments.map((a) => a.nationID)).toContain(
+        "NATION04",
+      );
+    }
+  });
+
   it.each([
     ["no nations", { ...SCENARIO, nations: [] }],
     ["a nation twice", { ...SCENARIO, nations: ["NATION01", "NATION01"] }],
@@ -372,6 +400,20 @@ describe("scenario lobbies", () => {
       },
     ],
     ["a bad hash", { ...SCENARIO, hash: "nothex" }],
+    ["teams without a count", { ...SCENARIO, teams: ["Red", "Red", "Blue"] }],
+    ["a count without teams", { ...SCENARIO, playerTeams: 2 }],
+    [
+      "a nation per team short",
+      { ...SCENARIO, playerTeams: 2, teams: ["Red", "Blue"] },
+    ],
+    [
+      "a team the count lacks",
+      { ...SCENARIO, playerTeams: 2, teams: ["Red", "Blue", "Yellow"] },
+    ],
+    [
+      "more than seven teams",
+      { ...SCENARIO, playerTeams: 8, teams: ["Red", "Blue", "Red"] },
+    ],
   ])("the intent schema refuses %s", (_, scenario) => {
     expect(
       IntentSchema.safeParse({ type: "set_lobby_scenario", scenario }).success,

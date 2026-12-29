@@ -1,6 +1,8 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import {
+  canOpenScenarioEditor,
   canUseScenarioEditor,
+  FORCE_SCENARIO_EDITOR_KEY,
   parseScenarioEditorHash,
   scenarioEditorHash,
 } from "../../../src/client/scenario/ScenarioEditorRoute";
@@ -66,5 +68,59 @@ describe("canUseScenarioEditor", () => {
     expect(
       canUseScenarioEditor(userMe({ flares: ["other", "scenario_editor"] })),
     ).toBe(true);
+  });
+});
+
+describe("canOpenScenarioEditor", () => {
+  const entitled = {
+    user: {},
+    player: { publicId: "p", scenarioEditor: true },
+  } as UserMeResponse;
+  const setSteam = (on: boolean) => {
+    if (on) {
+      (window as { openfrontDesktop?: unknown }).openfrontDesktop = {
+        steam: {},
+      };
+    } else {
+      delete (window as { openfrontDesktop?: unknown }).openfrontDesktop;
+    }
+  };
+  afterEach(() => {
+    setSteam(false);
+    localStorage.removeItem(FORCE_SCENARIO_EDITOR_KEY);
+    history.replaceState(null, "", "/");
+  });
+
+  test("is false on the web, even entitled", () => {
+    setSteam(false);
+    expect(canOpenScenarioEditor(entitled)).toBe(false);
+  });
+
+  test("can be forced on the web for testing, still with the entitlement", () => {
+    history.replaceState(null, "", "/?scenario-editor=1");
+    expect(canOpenScenarioEditor(entitled)).toBe(true);
+    expect(canOpenScenarioEditor(false)).toBe(false);
+
+    // Remembered once the param is gone…
+    history.replaceState(null, "", "/");
+    expect(canOpenScenarioEditor(entitled)).toBe(true);
+
+    // …until turned off.
+    history.replaceState(null, "", "/?scenario-editor=0");
+    expect(canOpenScenarioEditor(entitled)).toBe(false);
+    history.replaceState(null, "", "/");
+    expect(canOpenScenarioEditor(entitled)).toBe(false);
+  });
+
+  test("needs the entitlement in the Steam app", () => {
+    setSteam(true);
+    expect(canOpenScenarioEditor(entitled)).toBe(true);
+    expect(canOpenScenarioEditor(false)).toBe(false);
+    expect(
+      canOpenScenarioEditor({
+        user: {},
+        player: { publicId: "p", scenarioEditor: false },
+      } as UserMeResponse),
+    ).toBe(false);
   });
 });

@@ -31,6 +31,7 @@ import {
   ReplaySpeedChangeEvent,
 } from "./InputHandler";
 import { startSingleplayerHeartbeat } from "./SingleplayerHeartbeat";
+import { analyticsPlatform } from "./tracking/Analytics";
 import {
   defaultReplaySpeedMultiplier,
   ReplaySpeedMultiplier,
@@ -91,27 +92,6 @@ export class LocalServer {
 
   start() {
     console.log("local server starting");
-    this.turnCheckInterval = setInterval(() => {
-      const turnIntervalMs =
-        ClientEnv.turnIntervalMs() * this.replaySpeedMultiplier;
-      const backlog = Math.max(0, this.turns.length - this.turnsExecuted);
-      const allowReplayBacklog =
-        this.replaySpeedMultiplier === ReplaySpeedMultiplier.fastest &&
-        this.lobbyConfig.gameRecord !== undefined;
-      const maxBacklog = allowReplayBacklog ? MAX_REPLAY_BACKLOG_TURNS : 0;
-
-      const canQueueNextTurn =
-        backlog === 0 || (maxBacklog > 0 && backlog < maxBacklog);
-      if (
-        canQueueNextTurn &&
-        Date.now() > this.turnStartTime + turnIntervalMs
-      ) {
-        this.turnStartTime = Date.now();
-        // "Ending" the turn hands it to the client, which starts processing it.
-        this.endTurn();
-      }
-    }, 5);
-
     this.eventBus.on(ReplaySpeedChangeEvent, (event) => {
       this.replaySpeedMultiplier = event.replaySpeedMultiplier;
     });
@@ -137,7 +117,6 @@ export class LocalServer {
     }
 
     this.startedAt = Date.now();
-    this.clientConnect();
     if (this.lobbyConfig.gameRecord) {
       this.replayTurns = decompressGameRecord(
         this.lobbyConfig.gameRecord,
@@ -150,6 +129,7 @@ export class LocalServer {
     if (!this.clientID) {
       throw new Error("missing clientID");
     }
+    this.clientConnect();
     this.clientMessage({
       type: "start",
       gameStartInfo: this.lobbyConfig.gameStartInfo,
@@ -167,6 +147,26 @@ export class LocalServer {
       });
     }
     // Last, so a start() that throws above leaves no interval behind.
+    this.turnCheckInterval = setInterval(() => {
+      const turnIntervalMs =
+        ClientEnv.turnIntervalMs() * this.replaySpeedMultiplier;
+      const backlog = Math.max(0, this.turns.length - this.turnsExecuted);
+      const allowReplayBacklog =
+        this.replaySpeedMultiplier === ReplaySpeedMultiplier.fastest &&
+        this.lobbyConfig.gameRecord !== undefined;
+      const maxBacklog = allowReplayBacklog ? MAX_REPLAY_BACKLOG_TURNS : 0;
+
+      const canQueueNextTurn =
+        backlog === 0 || (maxBacklog > 0 && backlog < maxBacklog);
+      if (
+        canQueueNextTurn &&
+        Date.now() > this.turnStartTime + turnIntervalMs
+      ) {
+        this.turnStartTime = Date.now();
+        // "Ending" the turn hands it to the client, which starts processing it.
+        this.endTurn();
+      }
+    }, 5);
     if (!this.isReplay) {
       this.stopHeartbeat = startSingleplayerHeartbeat(
         this.lobbyConfig.gameStartInfo.gameID,
@@ -339,6 +339,7 @@ export class LocalServer {
         clientID: this.clientID!,
         stats: this.allPlayersStats[this.clientID!],
         cosmetics: startPlayer?.cosmetics,
+        platform: analyticsPlatform(),
       },
     ];
     const record = createPartialGameRecord(

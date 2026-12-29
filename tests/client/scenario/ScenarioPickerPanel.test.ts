@@ -333,6 +333,35 @@ describe("<scenario-picker-panel> Workshop", () => {
     expect(picker.downloadPlayableScenario).toHaveBeenCalledWith(entry(1).id);
   });
 
+  it("leaves out subscribed maps: they play from the Custom maps tab", async () => {
+    workshop.subscribedScenarios.mockResolvedValue([
+      { itemId: "11", scenarioId: entry(1).id },
+    ]);
+    api.getPublishedScenario.mockResolvedValue({
+      id: entry(1).id,
+      name: "Islands",
+      description: "",
+      createdAt: "",
+      versions: [
+        {
+          version: 1,
+          hash: "h",
+          engineCommit: "c",
+          sizeBytes: 1,
+          createdAt: "",
+          kinds: ["map"],
+        },
+      ],
+    });
+    const el = await panel();
+    await click(el, "[data-scenarios-toggle]");
+
+    expect(el.querySelector("[data-scenario-id]")).toBeNull();
+    expect(
+      el.querySelector("[data-workshop-scenarios]")?.textContent,
+    ).toContain("scenario_picker.workshop_empty");
+  });
+
   it("asks again each time the panel is opened", async () => {
     const el = await panel();
     await click(el, "[data-scenarios-toggle]");

@@ -1,44 +1,11 @@
-import * as logsAPI from "@opentelemetry/api-logs";
-import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
-import {
-  LoggerProvider,
-  SimpleLogRecordProcessor,
-} from "@opentelemetry/sdk-logs";
-import { OpenTelemetryTransportV3 } from "@opentelemetry/winston-transport";
 import * as dotenv from "dotenv";
 import winston from "winston";
-import { getOtelResource } from "./OtelResource";
 import { ServerEnv } from "./ServerEnv";
 dotenv.config();
 
-const resource = getOtelResource();
-
-if (ServerEnv.otelEnabled()) {
-  console.log("OTEL enabled");
-  // Configure OpenTelemetry endpoint with basic auth (if provided)
-  const headers: Record<string, string> = {};
-  headers["Authorization"] = "Basic " + ServerEnv.otelAuthHeader();
-  // Add OTLP exporter for logs
-  const logExporter = new OTLPLogExporter({
-    url: `${ServerEnv.otelEndpoint()}/v1/logs`,
-    headers,
-  });
-
-  // Initialize the OpenTelemetry Logger Provider
-  const loggerProvider = new LoggerProvider({
-    resource,
-    processors: [new SimpleLogRecordProcessor(logExporter)],
-  });
-
-  // Set as the global logger provider
-  logsAPI.logs.setGlobalLoggerProvider(loggerProvider);
-} else {
-  console.log(
-    "No OTLP endpoint and credentials provided, remote logging disabled",
-  );
-}
-
-// Custom format to add severity tag based on log level
+// Stdout is the only log sink: the host's Alloy ships each container's stdout to Loki as
+// {service_name="openfront"} and lifts `environment` and `subdomain` from these records
+// into structured metadata (openfront-fleet config.alloy.j2), so keep both in defaultMeta.
 const addSeverityFormat = winston.format((info) => {
   return {
     ...info,
@@ -46,7 +13,6 @@ const addSeverityFormat = winston.format((info) => {
   };
 });
 
-// Define your base/parent logger
 const logger = winston.createLogger({
   level: "info",
   format: winston.format.combine(
@@ -57,12 +23,9 @@ const logger = winston.createLogger({
   defaultMeta: {
     service: "openfront",
     environment: ServerEnv.gameEnvName(),
+    subdomain: ServerEnv.subdomain(),
   },
-  transports: [
-    new winston.transports.Console(),
-    new OpenTelemetryTransportV3(),
-  ],
+  transports: [new winston.transports.Console()],
 });
 
-// Export both the main logger and the child logger factory
 export { logger };

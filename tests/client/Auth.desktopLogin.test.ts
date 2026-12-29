@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   discordLogin,
   googleLogin,
+  googleSignInInPlace,
   linkGoogle,
   logOut,
 } from "../../src/client/Auth";
@@ -276,7 +277,7 @@ describe("provider login on a shell without Steam (Android)", () => {
 
     expect(showInGameAlert).not.toHaveBeenCalled();
     expect(location.href).toBe(
-      `https://api.openfront.dev/auth/login/discord?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
+      `https://api.openfront.dev/auth/login/discord?redirect_uri=${encodeURIComponent(WEB_HREF)}&report_new_account=1`,
     );
   });
 
@@ -335,7 +336,7 @@ describe("provider login on the web", () => {
     void discordLogin();
 
     expect(location.href).toBe(
-      `https://api.openfront.dev/auth/login/discord?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
+      `https://api.openfront.dev/auth/login/discord?redirect_uri=${encodeURIComponent(WEB_HREF)}&report_new_account=1`,
     );
   });
 
@@ -343,7 +344,7 @@ describe("provider login on the web", () => {
     void googleLogin();
 
     expect(location.href).toBe(
-      `https://api.openfront.dev/auth/login/google?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
+      `https://api.openfront.dev/auth/login/google?redirect_uri=${encodeURIComponent(WEB_HREF)}&report_new_account=1`,
     );
   });
 
@@ -530,6 +531,57 @@ describe("Google with the Android shell's native sheet", () => {
       await googleLogin();
 
       expect(alertKey()).toContain("google_sign_in_failed");
+      expect(location.reload).not.toHaveBeenCalled();
+    });
+  });
+
+  // OPE-1228: a guest buying a pack signs in first, and the purchase goes on
+  // in the same page.
+  describe("googleSignInInPlace", () => {
+    it("swaps to the new session in place, without a reload", async () => {
+      signIn.mockResolvedValue({ status: "ok", idToken: "id-token" });
+      const fetchMock = mockApi("/auth/google", () =>
+        json(200, { jwt: sessionJwt(), expiresIn: 900 }),
+      );
+      const signedIn = vi.fn();
+      document.addEventListener("session-signed-in", signedIn);
+
+      try {
+        await expect(googleSignInInPlace()).resolves.toBe(true);
+      } finally {
+        document.removeEventListener("session-signed-in", signedIn);
+      }
+
+      // The sign-in, then the exchange of the cookie it set.
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+        `${API}/auth/google`,
+        `${API}/auth/refresh`,
+      ]);
+      // A purchase waits on the sign-in, so it can't hang.
+      expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+      expect(signedIn).toHaveBeenCalledTimes(1);
+      expect(location.reload).not.toHaveBeenCalled();
+      expect(showInGameAlert).not.toHaveBeenCalled();
+    });
+
+    it("says nothing and signs nothing in when the player dismisses the sheet", async () => {
+      signIn.mockResolvedValue({ status: "cancelled" });
+      const fetchMock = vi.spyOn(globalThis, "fetch");
+
+      await expect(googleSignInInPlace()).resolves.toBe(false);
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(showInGameAlert).not.toHaveBeenCalled();
+    });
+
+    it("explains a refused sign-in and returns false", async () => {
+      signIn.mockResolvedValue({ status: "ok", idToken: "id-token" });
+      mockApi("/auth/google", () => json(409, { reason: "email_exists" }));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await expect(googleSignInInPlace()).resolves.toBe(false);
+
+      expect(alertKey()).toContain("login_email_exists");
       expect(location.reload).not.toHaveBeenCalled();
     });
   });

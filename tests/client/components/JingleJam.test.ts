@@ -32,6 +32,14 @@ vi.mock("../../../src/client/LazyModals", () => ({
   whenModalLoaded: (_tag: string, open: () => void) => open(),
 }));
 
+// Off in the code between events; on here, so the banner stays tested for the next one.
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock("../../../src/client/JingleJamFlag", () => ({
+  get JINGLE_JAM_ENABLED() {
+    return flag.on;
+  },
+}));
+
 const portal = vi.hoisted(() => ({ on: false }));
 vi.mock("../../../src/client/GamePortal", async (importOriginal) => {
   const mod =
@@ -248,6 +256,7 @@ type Lit = HTMLElement & { updateComplete: Promise<boolean> };
 describe("jj-banner and jj-tracker", () => {
   beforeEach(async () => {
     portal.on = false;
+    flag.on = true;
     vi.stubGlobal("matchMedia", () => ({
       matches: false,
       addEventListener: () => {},
@@ -270,7 +279,7 @@ describe("jj-banner and jj-tracker", () => {
     const el = document.createElement(tag) as Lit;
     document.body.appendChild(el);
     await el.updateComplete;
-    if (!portal.on) {
+    if (!portal.on && flag.on) {
       await vi.waitFor(() => expect(getJingleJam).toHaveBeenCalled());
     }
     await new Promise((r) => setTimeout(r, 0));
@@ -282,6 +291,22 @@ describe("jj-banner and jj-tracker", () => {
     const el = await mount("jj-banner", feed({ mode: "off" }));
     expect(el.style.display).toBe("none");
     expect(el.textContent?.trim()).toBe("");
+  });
+
+  it("shows nothing and asks the API nothing while the flag is off", async () => {
+    flag.on = false;
+    const packRewards = {
+      tiers: [{ id: "bundle" as const, amountPence: 1_000 }],
+    };
+    for (const tag of ["jj-banner", "jj-tracker"] as const) {
+      for (const mode of ["live", "ended"] as const) {
+        const el = await mount(tag, feed({ mode, totals, packRewards }));
+        expect(el.style.display).toBe("none");
+        expect(el.textContent?.trim()).toBe("");
+      }
+    }
+    expect(packTiersOf(feed({ totals, packRewards }))).toBe(null);
+    expect(getJingleJam).not.toHaveBeenCalled();
   });
 
   it("shows the total, match bar and Donate while live", async () => {

@@ -23,6 +23,7 @@ uniform vec3  uHBombGlowColor;
 uniform float uHBombGlowStrength;
 uniform float uHBombGlowInner;
 uniform float uUntargetableAlpha;
+uniform int   uPaintedArt;        // 1 = seasonal atlas, whose bombs keep their own colors
 
 in vec2  vQuadPos;
 in vec2  vCellUV;
@@ -136,6 +137,18 @@ void main() {
         : texelFetch(uAffiliation, ivec2(int(vOwnerID), 1), 0).rgb;
     fragColor = vec4(ac, texel.a * alphaMul);
     return;
+  }
+
+  // Seasonal bombs: colored and white pixels are drawn as painted. The band
+  // greys (180/130/70) fall through and flicker like a normal bomb.
+  if (uPaintedArt != 0 && vAtlasCol > float(BOMB_FIRST_COL) - 0.1 &&
+      vAtlasCol < float(BOMB_LAST_COL) + 0.1) {
+    float hi = max(texel.r, max(texel.g, texel.b));
+    float lo = min(texel.r, min(texel.g, texel.b));
+    if (hi - lo > 0.02 || lo > 0.9) {
+      fragColor = vec4(texel.rgb, texel.a * alphaMul);
+      return;
+    }
   }
 
   // Player color lookup from palette

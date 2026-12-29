@@ -84,6 +84,37 @@ describe("fetchPlayerLeaderboard", () => {
     });
   });
 
+  it("keeps the 1v1/2v2 season beside it, and drops only a malformed one", async () => {
+    const ffaSeason = { number: 1, startDate: "2026-11-09" };
+    const rankedSeason = {
+      number: 2,
+      startDate: "2026-12-22",
+      endDate: "2027-03-21",
+    };
+    (global.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(
+        res({ "1v1": [entry(1)], ffaSeason, rankedSeason }),
+      )
+      .mockResolvedValueOnce(
+        res({
+          "1v1": [entry(1)],
+          ffaSeason,
+          rankedSeason: { ...rankedSeason, startDate: "soon" },
+        }),
+      );
+
+    expect(await fetchPlayerLeaderboard(1)).toMatchObject({
+      ffaSeason,
+      rankedSeason,
+    });
+    const bad = await fetchPlayerLeaderboard(1);
+    if (bad === false || bad === "reached_limit") {
+      throw new Error("expected a parsed page");
+    }
+    expect(bad.ffaSeason).toEqual(ffaSeason);
+    expect(bad.rankedSeason).toBeUndefined();
+  });
+
   it("keeps a season's end date, and accepts one with none", async () => {
     for (const endDate of ["2026-12-20", null]) {
       (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(

@@ -1,7 +1,7 @@
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
 import { EventBus } from "@openfront/shared/EventBus";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   BuildPreviewController,
   samThreatensNukePreview,
@@ -149,6 +149,216 @@ describe("BuildPreviewController nuke range warning", () => {
   test("the traitor mark wins when both kinds of ally are hit", () => {
     expect(checkRangeWarning([traitor, loyal])).toBe("traitor");
   });
+});
+
+describe("BuildPreviewController MIRV betrayal confirmation", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Tiles 0-9 start with ally 2, 10-19 with ally 3, 20-29 with an enemy, the
+  // rest with nobody.
+  function makeController() {
+    const mkPlayer = (id: number) => ({
+      smallID: () => id,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    });
+    const players = new Map([
+      [2, mkPlayer(2)],
+      [3, mkPlayer(3)],
+      [4, mkPlayer(4)],
+    ]);
+    const nobody = { isPlayer: () => false };
+    const owners = new Map<number, number>();
+    const ownerID = (tile: number) =>
+      owners.get(tile) ?? (tile < 10 ? 2 : tile < 20 ? 3 : tile < 30 ? 4 : 0);
+    const width = 10;
+    const game = {
+      myPlayer: () => ({
+        smallID: () => 1,
+        isAlive: () => true,
+        gold: () => 100n,
+        units: () => [],
+        alliances: () => [],
+        isAlliedWith: (p: { smallID: () => number }) => p.smallID() !== 4,
+      }),
+      owner: (tile: number) => players.get(ownerID(tile)) ?? nobody,
+      isImpassable: () => false,
+      isValidCoord: (x: number, y: number) =>
+        x >= 0 && y >= 0 && x < width && y < width,
+      ref: (x: number, y: number) => y * width + x,
+      x: (t: number) => t % width,
+      y: (t: number) => Math.floor(t / width),
+    };
+    let world = { x: 0, y: 0 };
+    const eventBus = new EventBus();
+    const emitted: unknown[] = [];
+    vi.spyOn(eventBus, "emit").mockImplementation((e) => {
+      emitted.push(e);
+    });
+    const controller = new BuildPreviewController(
+      game as any,
+      eventBus,
+      { ghostStructure: UnitType.MIRV } as any,
+      { screenToWorldCoordinates: () => world } as any,
+      { updateGhostPreview: () => {}, updateNukeTrajectory: () => {} } as any,
+      { nukeAllianceSafetyDuration: () => 0 } as any,
+    ) as any;
+    let now = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const showWarning = (tile: number, warning = "traitor") =>
+      controller.recordRenderedWarningState(
+        { ghostType: UnitType.MIRV, rangeWarning: warning },
+        tile,
+      );
+    const click = (tile: number) =>
+      controller.computeClickAllowBetrayal(UnitType.MIRV, tile, 0, 0);
+    return {
+      controller,
+      emitted,
+      showWarning,
+      click,
+      advance: (ms: number) => {
+        now += ms;
+      },
+      setFrameMs: (ms: number) => {
+        controller.lastFrameMs = ms;
+      },
+      setOwner: (tile: number, id: number) => owners.set(tile, id),
+      pointAt: (tile: number) => {
+        world = { x: game.x(tile), y: game.y(tile) };
+      },
+    };
+  }
+
+  test("a click with no warning ever shown is not confirmed", () => {
+    const { click } = makeController();
+    expect(click(1)).toBe(false);
+  });
+
+  test("a click right after the warning was shown on the same tile is confirmed", () => {
+    const { showWarning, click } = makeController();
+    showWarning(1);
+    expect(click(1)).toBe(true);
+  });
+
+  test("a click on another tile of the same ally is confirmed, however far the cursor moved", () => {
+    const { showWarning, click } = makeController();
+    showWarning(1);
+    expect(click(8)).toBe(true);
+  });
+
+  test("a cursor drifting off the ally's land keeps the confirmation for a moment", () => {
+    const { showWarning, click, advance } = makeController();
+    showWarning(1);
+    showWarning(35, "none");
+    advance(100);
+    expect(click(2)).toBe(true);
+  });
+
+  test("moving onto an enemy forgets the warning, even if the ally's border reaches the cursor", () => {
+    const { showWarning, click, advance, setOwner } = makeController();
+    showWarning(1);
+    showWarning(21, "none");
+    advance(50);
+    setOwner(21, 2);
+    expect(click(21)).toBe(false);
+  });
+
+  test.each([
+    [21, false],
+    [35, true],
+  ])(
+    "crossing tile %i between two frames keeps the confirmation: %s",
+    (crossed, kept) => {
+      const { controller, showWarning, click, pointAt } = makeController();
+      controller.ghostUnit = {
+        buildableUnit: { type: UnitType.MIRV, canBuild: 5, canUpgrade: false },
+      };
+      controller.renderGhost = () => {};
+      showWarning(1);
+      pointAt(crossed);
+      controller.moveGhost(new MouseMoveEvent(0, 0));
+      pointAt(8);
+      controller.moveGhost(new MouseMoveEvent(0, 0));
+      expect(click(8)).toBe(kept);
+    },
+  );
+
+  test("the confirmation expires", () => {
+    const { showWarning, click, advance } = makeController();
+    showWarning(1);
+    advance(300);
+    expect(click(1)).toBe(false);
+  });
+
+  test("slow frames stretch the window", () => {
+    const { showWarning, click, advance, setFrameMs } = makeController();
+    setFrameMs(200);
+    showWarning(1);
+    advance(500);
+    expect(click(1)).toBe(true);
+    advance(200);
+    expect(click(1)).toBe(false);
+  });
+
+  test("a slow frame after the warning doesn't stretch its window", () => {
+    const { showWarning, click, advance, setFrameMs } = makeController();
+    setFrameMs(16);
+    showWarning(1);
+    advance(500);
+    setFrameMs(250);
+    expect(click(1)).toBe(false);
+  });
+
+  test("a different ally than the one warned is not confirmed", () => {
+    const { showWarning, click } = makeController();
+    showWarning(1);
+    expect(click(11)).toBe(false);
+  });
+
+  test("a warning for one ally never confirms a click on a non-ally", () => {
+    const { showWarning, click } = makeController();
+    showWarning(1);
+    expect(click(21)).toBe(false);
+  });
+
+  test("a warning is not remembered when none was shown", () => {
+    const { showWarning, click } = makeController();
+    showWarning(1, "none");
+    expect(click(1)).toBe(false);
+  });
+
+  test("moving onto an ally and clicking in the same frame is not confirmed", () => {
+    const { showWarning, click } = makeController();
+    showWarning(35, "none");
+    expect(click(1)).toBe(false);
+  });
+
+  test.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "a confirmed click sends the launch with allowBetrayal (warning seen: %s)",
+    (seen, warnedTile) => {
+      const { controller, emitted, showWarning, pointAt } = makeController();
+      controller.ghostUnit = {
+        buildableUnit: { type: UnitType.MIRV, canBuild: 5, canUpgrade: false },
+      };
+      controller.ghostResolved = true;
+      controller.resolvedGhostTile = 8;
+      if (seen) showWarning(warnedTile);
+      pointAt(8);
+      controller.requestConfirmStructure(new MouseUpEvent(0, 0));
+      const intent = emitted.find((e) => e instanceof BuildUnitIntentEvent) as
+        | BuildUnitIntentEvent
+        | undefined;
+      expect(intent?.tile).toBe(8);
+      expect(intent?.allowBetrayal).toBe(seen);
+    },
+  );
 });
 
 describe("BuildPreviewController confirm with the pointer off the map", () => {
@@ -566,6 +776,10 @@ describe("BuildPreviewController idle diffing optimization", () => {
       x: (t: number) => t % 20,
       y: (t: number) => Math.floor(t / 20),
       height: () => 20,
+      manhattanDist: (a: number, b: number) =>
+        Math.abs((a % 20) - (b % 20)) +
+        Math.abs(Math.floor(a / 20) - Math.floor(b / 20)),
+      ticks: () => 0,
       isImpassable: (_tile: number) => false,
       myPlayer: () => mockMyPlayer,
       players: () => mockPlayers,
@@ -576,6 +790,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       },
       config: () => ({
         samRange: (_lvl: number) => 10,
+        nukeSpeed: (_type: UnitType) => 10,
         nukeMagnitudes: (_type: UnitType) => ({ inner: 5, outer: 10 }),
         nukeAllianceBreakThreshold: () => 100,
         trainStationMaxRange: () => 10,
@@ -688,6 +903,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 0,
     });
     // Silo 1: active, at tile 19 (x=19, y=0). Distance is 19 + 5 = 24.
@@ -695,6 +911,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 19,
     });
     // Silo 2: at tile 100 (dist 0), but in cooldown -> must be ignored!
@@ -702,6 +919,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => true,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 100,
     });
     // Silo 3: at tile 100 (dist 0), but inactive -> must be ignored!
@@ -709,6 +927,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => false,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 100,
     });
 
@@ -748,6 +967,33 @@ describe("BuildPreviewController idle diffing optimization", () => {
     expect(traj5).toBe(traj4);
   });
 
+  test("nuke trajectory preview starts at the silo the next nuke launches from", () => {
+    const { controller, mockSilos } = createTestFixture();
+
+    // Silo 0 is 5 tiles from target tile 100 but has 5 launches queued from
+    // tick 0: its next nuke waits 5 ticks, worth 50 tiles at speed 10.
+    mockSilos.push({
+      isActive: () => true,
+      isInCooldown: () => false,
+      isUnderConstruction: () => false,
+      lastDeparture: () => 5,
+      tile: () => 0,
+    });
+    // Silo 1 is idle, 24 tiles away.
+    mockSilos.push({
+      isActive: () => true,
+      isInCooldown: () => false,
+      isUnderConstruction: () => false,
+      lastDeparture: () => 0,
+      tile: () => 19,
+    });
+
+    (controller as any).updateNukeTrajectoryPreview(100);
+    const traj = (controller as any).nukeTrajectoryStatic;
+    expect(traj.srcX).toBe(19);
+    expect(traj.srcY).toBe(0);
+  });
+
   test.each([UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRV])(
     "%s ghost clears when the last missile silo is lost",
     (type) => {
@@ -783,6 +1029,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -831,6 +1078,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -869,6 +1117,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -902,6 +1151,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -950,6 +1200,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -980,6 +1231,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -1015,6 +1267,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       isActive: () => true,
       isInCooldown: () => false,
       isUnderConstruction: () => false,
+      lastDeparture: () => 0,
       tile: () => 0,
     });
 
@@ -1059,6 +1312,10 @@ describe("BuildPreviewController 0-allocation mutable render buffer", () => {
       x: (t: number) => t % 20,
       y: (t: number) => Math.floor(t / 20),
       height: () => 20,
+      manhattanDist: (a: number, b: number) =>
+        Math.abs((a % 20) - (b % 20)) +
+        Math.abs(Math.floor(a / 20) - Math.floor(b / 20)),
+      ticks: () => 0,
       isImpassable: (_tile: number) => false,
       myPlayer: () => mockMyPlayer,
       players: () => [],
@@ -1769,6 +2026,7 @@ describe("BuildPreviewController touch preview", () => {
           isActive: () => true,
           isInCooldown: () => false,
           isUnderConstruction: () => false,
+          lastDeparture: () => 0,
           tile: () => 101,
         },
       ],
@@ -1806,7 +2064,12 @@ describe("BuildPreviewController touch preview", () => {
         ref: (x: number, y: number) => x * 100 + y,
         x: (ref: number) => Math.floor(ref / 100),
         y: (ref: number) => ref % 100,
+        manhattanDist: (a: number, b: number) =>
+          Math.abs(Math.floor(a / 100) - Math.floor(b / 100)) +
+          Math.abs((a % 100) - (b % 100)),
+        ticks: () => 0,
         config: () => ({
+          nukeSpeed: () => 10,
           nukeMagnitudes: () => ({ inner: 5, outer: 10 }),
           nukeAllianceBreakThreshold: () => 100,
         }),
@@ -3822,5 +4085,63 @@ describe("BuildPreviewController synchronous rangeWarning, allowBetrayal, and Nu
       (e): e is BuildUnitIntentEvent => e instanceof BuildUnitIntentEvent,
     );
     expect(intents.map((i) => i.allowBetrayal)).toEqual([false, true]);
+  });
+
+  test("MIRV cursorLoop updates rangeWarning to traitor only over loyal allies", () => {
+    const f = createNukeBetrayalFixture(UnitType.MIRV, 5, 5);
+    const c = f.controller as any;
+    const loyalAlly = {
+      smallID: () => 2,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    const traitorAlly = {
+      smallID: () => 3,
+      isPlayer: () => true,
+      isTraitor: () => true,
+      isDisconnected: () => false,
+    };
+    const disconnectedAlly = {
+      smallID: () => 4,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => true,
+    };
+    const enemy = {
+      smallID: () => 5,
+      isPlayer: () => true,
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
+    f.allies.push(loyalAlly, traitorAlly, disconnectedAlly);
+    c.lastGhostData = c.buildGhostPreviewData(105, "none");
+
+    f.setTileOwner(loyalAlly);
+    c.cursorLoop();
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "traitor" }),
+    );
+
+    f.setTick(11);
+    f.setTileOwner(traitorAlly);
+    c.cursorLoop();
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "none" }),
+    );
+
+    f.setTick(12);
+    f.setTileOwner(disconnectedAlly);
+    c.cursorLoop();
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "none" }),
+    );
+
+    f.setTick(13);
+    f.setTileOwner(enemy);
+    c.cursorLoop();
+    expect(f.updateGhostPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rangeWarning: "none" }),
+    );
   });
 });

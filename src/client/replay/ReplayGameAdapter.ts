@@ -25,7 +25,9 @@ import type {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
+import type { ClientID } from "@openfront/engine-api/Schemas";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import type { PlayerCard } from "@openfront/shared/PlayerCardSchemas";
 import { type Colord, colord } from "colord";
 import { OWNER_MASK } from "../render/gl/utils/TileCodec";
 import type {
@@ -393,6 +395,12 @@ export class ReplayGameView {
   /** The player being followed (the HUD's "you"), if any. */
   myPlayer(): ReplayPlayerView | null {
     return this.focus;
+  }
+  myClientID(): ClientID | null {
+    return this.focus?.clientID() ?? null;
+  }
+  playerCardOf(_clientID: ClientID): { card: PlayerCard | undefined } {
+    return { card: undefined };
   }
   inSpawnPhase(): boolean {
     return this.spawnPhase;

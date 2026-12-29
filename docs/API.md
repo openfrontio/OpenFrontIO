@@ -1,5 +1,38 @@
 # API Usage
 
+## Rate Limits and API Keys
+
+The game-data endpoints share one limit of 60 requests a minute per IP:
+
+- [List Game Metadata](#list-game-metadata) and [Get Game Info](#get-game-info)
+- [Get Player Sessions](#get-player-sessions) and [Get Player Games](#get-player-games)
+- [Clan Sessions](#clan-sessions)
+
+The limit covers all of them together, so spreading requests across endpoints doesn't raise it. A request over the limit gets a 429 with a `Retry-After` header.
+
+Without a key, [Get Game Info](#get-game-info) also has a daily cap of 500 full game records per IP. Requests with `?turns=false` don't count towards it, and IPv6 addresses are counted per /64. The cap resets at midnight UTC; a request over it gets a 429 with a `Retry-After` header set to the reset.
+
+A tool that needs more can apply for an API key at [api.openfront.io/developers](https://api.openfront.io/developers/). You need to log in with Discord or Google. Applications are reviewed by hand; once yours is approved, you create keys on the same page.
+
+| Access  | Limit                                                        |
+| ------- | ------------------------------------------------------------ |
+| No key  | 60 requests a minute per IP, and 500 full game records a day |
+| API key | 250 requests per 10 seconds                                  |
+
+A key's limit is shared by all of your keys, from any IP. Send the key in the `Authorization` header, and your bot name (the one you applied with) as the `User-Agent`:
+
+```bash
+curl "https://api.openfront.io/public/game/ABSgwin6" \
+  -H "Authorization: Bearer ofdata_..." \
+  -H "User-Agent: my-stats-site"
+```
+
+- A key that is unknown, expired or revoked, or whose access is no longer approved, gets a 401.
+- A request whose `User-Agent` isn't your bot name gets a 403.
+- Keys last at most 90 days, and you can have up to 10 at a time. A revoked key stops working within a minute.
+
+With a key, you may store the games you fetch, including in bulk, for use in your own tools. You may not export or share them in bulk with anyone else. Without a key, collecting game data in bulk or compiling it into a dataset needs our written permission. Using game data to train or evaluate AI models needs our written permission, with or without a key. See the [Terms of Service](https://openfront.io/terms-of-service.html).
+
 ## Games
 
 ### List Game Metadata
@@ -79,7 +112,7 @@ GET https://api.openfront.io/public/game/:gameId
 
 **Query Parameters:**
 
-- `turns` (optional): Set to `false` to exclude turn data and reduce response size
+- `turns` (optional): Set to `false` to exclude turn data and reduce response size. Without a key, requests without it count towards the [daily cap](#rate-limits-and-api-keys) of 500 full records.
 
 **Examples:**
 
@@ -263,6 +296,9 @@ curl "https://api.openfront.io/public/players/recently-deleted?since=2026-09-14T
 
 ### Verify Account Ownership (Identity Tokens)
 
+For a new site, use [Log in with OpenFront](#log-in-with-openfront) instead:
+players press a button and don't copy anything.
+
 Third-party sites can let a player prove which OpenFront account they own. The
 player picks your site under **Account settings → Link to a third-party site**,
 generates a token, and pastes it into your site. You check the token, link the
@@ -331,6 +367,87 @@ The player's public ID is the `sub` claim.
   "aud": "ofstats.io"
 }
 ```
+
+## Log in with OpenFront
+
+Your site can let players log in with their OpenFront account. It is standard OpenID Connect (the authorization code flow with PKCE), so an ordinary login library does most of the work. You get the player's public ID and nothing else: no email, no linked accounts and no access to the account. Use the ID with the [player endpoints](#players) to get their username, stats and games.
+
+You need a server, because the client secret can't be in a web page or an app.
+
+### Set up your site
+
+1. Apply for API access at [api.openfront.io/developers](https://api.openfront.io/developers/), as for an [API key](#rate-limits-and-api-keys). Skip this if you're already approved.
+2. On the same page, add your redirect URIs, such as `https://example.com/callback`. They must be `https`, or `http` on `localhost` or `127.0.0.1` for development, and they must match what your site sends exactly. You can have up to 10 and change them at any time.
+3. Create a client secret. It is shown once. Creating a new one replaces the old one right away.
+
+Then give your login library these settings:
+
+| Setting       | Value                                    |
+| ------------- | ---------------------------------------- |
+| Issuer        | `https://api.openfront.io/public/oauth`  |
+| Client ID     | Your bot name (the one you applied with) |
+| Client secret | `ofoauth_...`                            |
+| Scope         | `openid`                                 |
+| PKCE          | Required, `S256`                         |
+
+The library finds the rest at `https://api.openfront.io/public/oauth/.well-known/openid-configuration`.
+
+### Example
+
+With Node.js and [openid-client](https://www.npmjs.com/package/openid-client) version 6:
+
+```js
+import * as client from "openid-client";
+
+const REDIRECT_URI = "https://example.com/callback";
+
+const config = await client.discovery(
+  new URL("https://api.openfront.io/public/oauth"),
+  "my-stats-site", // your bot name
+  process.env.OPENFRONT_CLIENT_SECRET,
+);
+
+// When the player presses "Log in with OpenFront". Keep `checks` in their
+// session on your server, then redirect them to `url`.
+export async function startLogin() {
+  const checks = {
+    pkceCodeVerifier: client.randomPKCECodeVerifier(),
+    expectedState: client.randomState(),
+    expectedNonce: client.randomNonce(),
+  };
+  const url = client.buildAuthorizationUrl(config, {
+    redirect_uri: REDIRECT_URI,
+    scope: "openid",
+    state: checks.expectedState,
+    nonce: checks.expectedNonce,
+    code_challenge: await client.calculatePKCECodeChallenge(
+      checks.pkceCodeVerifier,
+    ),
+    code_challenge_method: "S256",
+  });
+  return { url: url.href, checks };
+}
+
+// When the player comes back to REDIRECT_URI. `currentUrl` is the full URL of
+// that request, as a URL object, and `checks` is what startLogin() returned.
+export async function finishLogin(currentUrl, checks) {
+  const tokens = await client.authorizationCodeGrant(config, currentUrl, {
+    ...checks,
+    idTokenExpected: true,
+  });
+  return tokens.claims().sub; // the player's public ID, e.g. "HabCsQYR"
+}
+```
+
+Store the public ID as the player's account on your site, and start your own session for them.
+
+### Good to know
+
+- The player is asked to confirm on every login. If they press Cancel, they come back with `error=access_denied` in place of a `code`.
+- Players need an OpenFront account with Discord, Google or Steam linked. Guests are asked to log in first.
+- A `code` works once, within 60 seconds. If anything about the exchange is wrong, start the login again.
+- There are no refresh tokens. How long a player stays logged in to your site is up to you.
+- If your API access is revoked, new logins stop working.
 
 ## Leaderboards
 

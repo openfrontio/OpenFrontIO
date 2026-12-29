@@ -1,4 +1,5 @@
 import GUI, { FunctionController } from "lil-gui";
+import { all, type Cleanup, on } from "../../../Lifecycle";
 import type { RenderSettings } from "../RenderSettings";
 import { dumpSettings } from "../RenderSettings";
 import { deepAssign } from "../SettingsUtils";
@@ -8,11 +9,11 @@ import type { ConfigProp } from "./ConfigProp";
 // Draggable title bar
 // ---------------------------------------------------------------------------
 
-export function makeDraggable(gui: GUI): void {
+export function makeDraggable(gui: GUI): Cleanup {
   const titleBar = gui.domElement.querySelector(
     ".title, .lil-title",
   ) as HTMLElement | null;
-  if (!titleBar) return;
+  if (!titleBar) return () => {};
 
   titleBar.style.cursor = "grab";
   let dragging = false;
@@ -36,25 +37,26 @@ export function makeDraggable(gui: GUI): void {
     e.preventDefault();
   });
 
-  window.addEventListener("mousemove", (e) => {
-    if (!dragging) return;
-    didDrag = true;
-    gui.domElement.style.left = startLeft + e.clientX - startX + "px";
-    gui.domElement.style.top = startTop + e.clientY - startY + "px";
-  });
-
-  window.addEventListener("mouseup", () => {
-    if (!dragging) return;
-    dragging = false;
-    titleBar.style.cursor = "grab";
-  });
-
   titleBar.addEventListener(
     "click",
     (e) => {
       if (didDrag) e.stopPropagation();
     },
     { capture: true },
+  );
+
+  return all(
+    on(window, "mousemove", (e) => {
+      if (!dragging) return;
+      didDrag = true;
+      gui.domElement.style.left = startLeft + e.clientX - startX + "px";
+      gui.domElement.style.top = startTop + e.clientY - startY + "px";
+    }),
+    on(window, "mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      titleBar.style.cursor = "grab";
+    }),
   );
 }
 
@@ -68,7 +70,7 @@ export function wireActions(
   props: ConfigProp[],
   resolveDefaults: () => RenderSettings,
   onSettingsChanged?: () => void,
-): void {
+): Cleanup {
   gui.add({ dump: () => dumpSettings(settings) }, "dump").name("Download JSON");
 
   const fileInput = document.createElement("input");
@@ -108,6 +110,8 @@ export function wireActions(
       "reset",
     )
     .name("Reset to Defaults");
+
+  return () => fileInput.remove();
 }
 
 // ---------------------------------------------------------------------------
@@ -147,24 +151,16 @@ function injectModifiedStyles(): void {
   document.head.appendChild(style);
 }
 
-function createContextMenu(): HTMLDivElement {
-  const menu = document.createElement("div");
-  menu.className = "lil-reset-menu";
-  menu.style.display = "none";
-  document.body.appendChild(menu);
-  document.addEventListener("mousedown", (e) => {
-    if (!menu.contains(e.target as Node)) menu.style.display = "none";
-  });
-  return menu;
-}
-
 export function wireModifiedIndicators(
   gui: GUI,
   props: ConfigProp[],
   onSettingsChanged?: () => void,
-): void {
+): Cleanup {
   injectModifiedStyles();
-  const contextMenu = createContextMenu();
+  const contextMenu = document.createElement("div");
+  contextMenu.className = "lil-reset-menu";
+  contextMenu.style.display = "none";
+  document.body.appendChild(contextMenu);
 
   // Map each lil-gui Controller back to its ConfigProp
   const allControllers = gui.controllersRecursive();
@@ -213,4 +209,13 @@ export function wireModifiedIndicators(
   if (onSettingsChanged) {
     allControllers.forEach((c) => c.onFinishChange(onSettingsChanged));
   }
+
+  return all(
+    on(document, "mousedown", (e) => {
+      if (!contextMenu.contains(e.target as Node)) {
+        contextMenu.style.display = "none";
+      }
+    }),
+    () => contextMenu.remove(),
+  );
 }

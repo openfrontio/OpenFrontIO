@@ -34,7 +34,9 @@ describe("donateToClan", () => {
     expect(result).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("http://localhost:3000/clans/tst/donate");
+    expect(url).toBe(
+      "http://localhost:3000/clans/tst/donate?client_platform=web",
+    );
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body as string)).toEqual({
       currencyType: "soft",

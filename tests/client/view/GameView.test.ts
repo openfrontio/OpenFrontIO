@@ -791,6 +791,21 @@ describe("GameView.frameData() — renderer contract", () => {
     expect(game.frameData().structuresDirty).toBe(false);
   });
 
+  it("frame.structuresDirty is true when a structure is marked for deletion", () => {
+    const game = makeGameView();
+    const city = { id: 1, unitType: UnitType.City, pos: 5 };
+    const gu1 = makeEmptyGu(1);
+    gu1.updates[GameUpdateType.Unit] = [makeUnitUpdate(city)];
+    game.update(gu1);
+
+    const gu2 = makeEmptyGu(2);
+    gu2.updates[GameUpdateType.Unit] = [
+      makeUnitUpdate({ ...city, markedForDeletion: 300 }),
+    ];
+    game.update(gu2);
+    expect(game.frameData().structuresDirty).toBe(true);
+  });
+
   it("frame.relationMatrix marks same-team players as friendly (team games)", () => {
     const RELATION_FRIENDLY = 1;
     const RELATION_NEUTRAL = 0;

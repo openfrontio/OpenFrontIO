@@ -14,6 +14,7 @@ import { repeat } from "lit/directives/repeat.js";
 import "../../components/OfIcon";
 import type { OfIconName } from "../../components/OfIcon";
 import { Controller } from "../../Controller";
+import { all, type Cleanup, on } from "../../Lifecycle";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { GoToPlayerEvent } from "../../TransformHandler";
 import {
@@ -195,14 +196,17 @@ export class ActionableEvents extends LitElement implements Controller {
   // click's second click could still come.
   private answeredBy: ClickAt | null = null;
   private guardEnd: ReturnType<typeof setTimeout> | null = null;
+  private stopGuard: Cleanup | null = null;
 
   // Until a double click's time is over, the second click of one that began
   // on a card's answer is taken before anything under it sees it.
   private guardSecondClick(e: MouseEvent) {
     this.endGuard();
     this.answeredBy = clickAt(e);
-    window.addEventListener("pointerdown", this.dropSecondClick, true);
-    window.addEventListener("click", this.dropSecondClick, true);
+    this.stopGuard = all(
+      on(window, "pointerdown", this.dropSecondClick, true),
+      on(window, "click", this.dropSecondClick, true),
+    );
     this.guardEnd = setTimeout(() => this.endGuard(), DOUBLE_CLICK_MS);
   }
 
@@ -216,8 +220,8 @@ export class ActionableEvents extends LitElement implements Controller {
   };
 
   private endGuard() {
-    window.removeEventListener("pointerdown", this.dropSecondClick, true);
-    window.removeEventListener("click", this.dropSecondClick, true);
+    this.stopGuard?.();
+    this.stopGuard = null;
     if (this.guardEnd !== null) clearTimeout(this.guardEnd);
     this.guardEnd = null;
     this.answeredBy = null;

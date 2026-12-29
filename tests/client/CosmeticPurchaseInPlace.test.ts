@@ -57,7 +57,7 @@ const { checkInPlacePurchase, purchaseCosmetic, purchaseCosmeticInPlace } =
 const { invalidateUserMe } = await import("../../src/client/Api");
 const { translateText } = await import("../../src/client/Utils");
 const { clearPendingPurchase, peekPendingPurchase, rememberPendingPurchase } =
-  await import("../../src/client/components/inventory/PendingEquip");
+  await import("../../src/client/components/inventory/PendingPurchase");
 
 const STORM = {
   type: "cardBackground",
@@ -307,6 +307,7 @@ describe("buying on the end screen", () => {
       undefined,
       { expectedAmount: 300, platform: "web" },
       expect.any(Function),
+      "cardBackground:bg_storm_front",
     );
     // Explained with the Store's message, never "couldn't confirm".
     expect(outcome.kind).toBe("handled");

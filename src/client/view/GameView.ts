@@ -23,7 +23,7 @@ import {
   ReadonlyTileSet,
   UnitPredicate,
 } from "@openfront/engine-api/game/ReadViews";
-import { ClientID, GameID } from "@openfront/engine-api/Schemas";
+import { ClientID, GameConfig, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { unpackMotionPlans } from "@openfront/engine-lib/game/MotionPlans";
 import {
@@ -166,6 +166,7 @@ export class GameView implements GameLike {
     humans: WirePlayer[],
     private _resumedFromSave = false,
     private _startedFromScenario = false,
+    private _scenario: NonNullable<GameConfig["customMap"]> | null = null,
   ) {
     this._map = this._mapData.gameMap;
     this.lastUpdate = null;
@@ -434,13 +435,14 @@ export class GameView implements GameLike {
       const isStructure = STRUCTURE_TYPES.has(update.unitType);
       if (unit !== undefined) {
         // Structure changes that affect rendering: owner changed (captured),
-        // level changed, became inactive, or finished construction
-        // (underConstruction → !underConstruction).
+        // level changed, became inactive, marked for deletion, or finished
+        // construction (underConstruction → !underConstruction).
         if (
           isStructure &&
           (unit.state.ownerID !== update.ownerID ||
             unit.state.level !== update.level ||
             unit.state.isActive !== update.isActive ||
+            unit.state.markedForDeletion !== update.markedForDeletion ||
             (unit.state.underConstruction &&
               !(update.underConstruction ?? false)))
         ) {
@@ -1175,6 +1177,11 @@ export class GameView implements GameLike {
   // A scenario lobby's game, started from the scenario's snapshot.
   startedFromScenario(): boolean {
     return this._startedFromScenario;
+  }
+
+  // The published scenario version the game started from, if any.
+  scenario(): NonNullable<GameConfig["customMap"]> | null {
+    return this._scenario;
   }
 
   private _markedPlayers: ReadonlySet<number> | null = null;

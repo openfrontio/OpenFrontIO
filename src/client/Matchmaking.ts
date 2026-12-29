@@ -5,7 +5,7 @@ import {
   isTerminalClose,
 } from "@openfront/shared/CloseCodes";
 import { isCommitLike } from "@openfront/shared/ServerList";
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
 import { responseHasLinkedIdentity } from "./AccountIdentity";
@@ -15,6 +15,7 @@ import { BaseModal } from "./components/BaseModal";
 import "./components/Difficulties";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
+import { broadcastFreshUserMe } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
 import type { JoinLobbyEvent } from "./Main";
 import {
@@ -23,6 +24,7 @@ import {
   redirectToGameVersion,
 } from "./ServerList";
 import { describeSocketClose } from "./SocketClose";
+import { openSignIn } from "./tracking/LoginTracking";
 import type { UsernameInput } from "./UsernameInput";
 import { translateText } from "./Utils";
 
@@ -143,20 +145,30 @@ export class MatchmakingModal extends BaseModal {
       `;
     }
     if (this.limitReached) {
+      // Portals have no checkout, so no subscription offer there.
+      const onGamePortal = gamePortal.isOnGamePortal();
       return html`
         <div class="flex flex-col items-center gap-4 text-center">
           <p class="text-white font-bold">
             ${translateText("matchmaking_modal.limit_reached")}
           </p>
           <p class="text-sm text-white/60">
-            ${translateText("matchmaking_modal.limit_reached_info")}
+            ${translateText(
+              onGamePortal
+                ? "matchmaking_modal.limit_reached_info_portal"
+                : "matchmaking_modal.limit_reached_info",
+            )}
           </p>
-          <button
-            @click=${this.openSubscriptions}
-            class="px-6 py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold uppercase tracking-wider rounded-xl transition-colors"
-          >
-            ${translateText("matchmaking_modal.limit_upsell")}
-          </button>
+          ${
+            onGamePortal
+              ? nothing
+              : html`<button
+                  @click=${this.openSubscriptions}
+                  class="px-6 py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold uppercase tracking-wider rounded-xl transition-colors"
+                >
+                  ${translateText("matchmaking_modal.limit_upsell")}
+                </button>`
+          }
         </div>
       `;
     }
@@ -511,6 +523,15 @@ export class MatchmakingModal extends BaseModal {
         this.showMatchmakingError(CloseReason.QueueClosed);
         return;
       }
+      if (event.code === CloseCode.WarningPending) {
+        // Warned since this page loaded: read the account again, so the
+        // warning opens here to be acknowledged. Do not retry.
+        this.connected = false;
+        this.close();
+        this.showMatchmakingError(CloseReason.WarningPending);
+        void broadcastFreshUserMe();
+        return;
+      }
       if (event.code === CloseCode.ModeRetired) {
         // The queue this client asked for no longer exists. Do not retry.
         this.connected = false;
@@ -578,7 +599,7 @@ export class MatchmakingModal extends BaseModal {
         }),
       );
       this.close();
-      window.showPage?.("page-account");
+      openSignIn("matchmaking");
       return;
     }
 

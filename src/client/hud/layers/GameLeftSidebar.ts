@@ -34,7 +34,7 @@ const PANEL =
 // Below lg it also starts under the warning icons at the top, and on Poki
 // under its pill (--poki-pill-offset, styles.css).
 const PANEL_OPEN =
-  "side-bar:max-w-[calc(100vw/var(--hud-zoom,1)-2.5rem-env(safe-area-inset-right))] max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px)+var(--poki-pill-offset,0px)/var(--hud-zoom,1))] max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px)-var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
+  "side-bar:max-w-[calc(100vw/var(--hud-zoom,1)-2.5rem)] max-lg:mt-[calc(var(--bar-offset)+var(--game-health-offset,0px)+var(--poki-pill-offset,0px)/var(--hud-zoom,1))] max-lg:max-h-[calc(100vh/var(--hud-zoom,1)-80px-var(--game-health-offset,0px)-var(--poki-pill-offset,0px)/var(--hud-zoom,1))]";
 // Below lg the timer bar is fixed over the top end of the panel, so the bar
 // wraps before it instead of running under it.
 const BAR =

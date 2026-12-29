@@ -1,4 +1,5 @@
 import { ColorPalette, Pattern } from "@openfront/shared/CosmeticSchemas";
+import type { PlayerPattern } from "@openfront/shared/WireSchemas";
 import { colord } from "colord";
 import { html, LitElement, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -7,7 +8,9 @@ import {
   ResolvedCosmetic,
   translateCosmetic,
 } from "../Cosmetics";
+import { on, whileConnected } from "../Lifecycle";
 import { translateText } from "../Utils";
+import { teamPattern } from "../view/TeamPattern";
 import {
   cosmeticAiLabelKey,
   cosmeticDisplayName,
@@ -43,7 +46,7 @@ interface PaletteOption {
  * - Real-time WebGL2 rendering of selected skins, structures, trails, and explosions.
  * - Skin colors: only the palette variants authored for that pattern in the catalog.
  * - Team colors: what the cosmetic looks like in a team game, where the fill is the
- *   team color and a pattern keeps its palette's secondary color.
+ *   team color and a pattern keeps one of its palette's colors (see teamPattern).
  * - Backdrop click & Escape key dismissal.
  * - The opener's buy action (e.g. the Store card's purchase button), shown
  *   under the preview so the item can be bought without closing it.
@@ -64,15 +67,28 @@ export class CosmeticPreviewModal extends LitElement {
   private selectedSecondary: string = DEFAULT;
 
   /**
-   * Secondary color of the last chosen skin palette. In a team game the fill
-   * becomes the team color but a pattern keeps its palette's secondary, so
-   * team swatches pair each team color with this.
+   * The last chosen skin palette. A team swatch puts the team color into it,
+   * the way a team game does.
    */
   @state()
-  private paletteSecondary: string | null = null;
+  private skinPalette: PaletteOption | null = null;
+
+  /** Whether the chosen swatch is a team color. */
+  @state()
+  private teamSelected = false;
 
   createRenderRoot() {
     return this;
+  }
+
+  constructor() {
+    super();
+    // Capture phase so this runs before the parent Store/Inventory modal's
+    // own window-level Escape handler (BaseModal), which would otherwise
+    // close the parent along with the preview.
+    whileConnected(this, () =>
+      on(window, "keydown", this.onKeyDown, { capture: true }),
+    );
   }
 
   connectedCallback() {
@@ -82,15 +98,6 @@ export class CosmeticPreviewModal extends LitElement {
     import("./cosmetics/CosmeticRenderCanvas").catch((err) =>
       console.warn("Failed to load the cosmetic preview:", err),
     );
-    // Capture phase so this runs before the parent Store/Inventory modal's
-    // own window-level Escape handler (BaseModal), which would otherwise
-    // close the parent along with the preview.
-    window.addEventListener("keydown", this.onKeyDown, { capture: true });
-  }
-
-  disconnectedCallback() {
-    window.removeEventListener("keydown", this.onKeyDown, { capture: true });
-    super.disconnectedCallback();
   }
 
   /** Palette variants authored for this cosmetic (patterns), or the plain default (PNG skins). */
@@ -134,16 +141,29 @@ export class CosmeticPreviewModal extends LitElement {
     }));
   }
 
+  /** The pattern and its chosen palette as a team game draws them. */
+  private teamSkin(): PlayerPattern | null {
+    if (this.resolved?.type !== "pattern" || !this.skinPalette) return null;
+    const pattern = this.resolved.cosmetic as Pattern | null;
+    if (!pattern) return null;
+    return teamPattern({
+      name: pattern.name,
+      patternData: pattern.pattern,
+      colorPalette: this.skinPalette,
+    });
+  }
+
   private teamPalettes(): PaletteOption[] {
     if (!this.resolved) return [];
     const isPattern = this.resolved.type === "pattern";
     if (!isPattern && this.resolved.type !== "skin") return [];
+    const accent = this.teamSkin()?.colorPalette?.secondaryColor;
     return TEAM_COLORS.map((tc) => ({
       name: tc.name,
       label: translateText(`team_colors.${tc.name.toLowerCase()}`),
       primaryColor: tc.hex,
       secondaryColor: isPattern
-        ? (this.paletteSecondary ?? colord(tc.hex).darken(0.125).toHex())
+        ? (accent ?? colord(tc.hex).darken(0.125).toHex())
         : tc.hex,
     }));
   }
@@ -154,10 +174,9 @@ export class CosmeticPreviewModal extends LitElement {
       const first = this.skinPalettes()[0];
       this.selectedPrimary = first?.primaryColor ?? DEFAULT;
       this.selectedSecondary = first?.secondaryColor ?? DEFAULT;
-      this.paletteSecondary =
-        this.resolved.type === "pattern"
-          ? (first?.secondaryColor ?? null)
-          : null;
+      this.skinPalette =
+        this.resolved.type === "pattern" ? (first ?? null) : null;
+      this.teamSelected = false;
     }
   }
 
@@ -172,8 +191,9 @@ export class CosmeticPreviewModal extends LitElement {
   private selectPalette(option: PaletteOption, isSkinPalette: boolean): void {
     this.selectedPrimary = option.primaryColor;
     this.selectedSecondary = option.secondaryColor;
+    this.teamSelected = !isSkinPalette;
     if (isSkinPalette && this.resolved?.type === "pattern") {
-      this.paletteSecondary = option.secondaryColor;
+      this.skinPalette = option;
     }
   }
 
@@ -391,6 +411,9 @@ export class CosmeticPreviewModal extends LitElement {
           <cosmetic-render-canvas
             .resolved=${this.resolved}
             .customColors=${this.customColors()}
+            .patternData=${
+              this.teamSelected ? (this.teamSkin()?.patternData ?? null) : null
+            }
             class="block h-full w-full"
           ></cosmetic-render-canvas>
         </div>

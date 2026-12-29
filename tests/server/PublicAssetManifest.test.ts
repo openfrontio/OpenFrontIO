@@ -451,7 +451,64 @@ describe("PublicAssetManifest", () => {
     ).toBe("text/plain; charset=utf-8");
     // Android only accepts the App Links file served as JSON.
     expect(index[".well-known/assetlinks.json"].type).toBe("application/json");
+    // So does Apple the Universal Links file, which has no extension.
+    expect(index[".well-known/apple-app-site-association"].type).toBe(
+      "application/json",
+    );
     expect(index["press/"]).toEqual(index["press/index.html"]);
+  });
+
+  test("the Universal Links file claims the login link and lobby invites", async () => {
+    const file = JSON.parse(
+      await fs.readFile(
+        path.resolve("resources/public/.well-known/apple-app-site-association"),
+        "utf8",
+      ),
+    );
+    const [details] = file.applinks.details;
+    expect(details.appIDs).toEqual([
+      "C3R7RQZ69J.io.openfront.app",
+      "C3R7RQZ69J.io.openfront.app.staging",
+    ]);
+    // Apple's component patterns: `*` is any run of characters, `?` one.
+    const glob = (pattern: string) =>
+      new RegExp(
+        `^${pattern
+          .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+          .replace(/\*/g, ".*")
+          .replace(/\?/g, ".")}$`,
+      );
+    const opensApp = (url: string) => {
+      const { pathname, hash } = new URL(url);
+      return details.components.some(
+        (c: { "/": string; "#"?: string }) =>
+          glob(c["/"]).test(pathname) &&
+          (c["#"] === undefined || glob(c["#"]).test(hash.slice(1))),
+      );
+    };
+    // The email login link, and lobby invites (ClientEnv.gamePath(), with
+    // the host's ?lobby&s=… or without).
+    for (const url of [
+      "https://openfront.io/#token-login?token-login=t&email=a%40b.c",
+      "https://openfront.io/w3/game/AbCd1234?lobby&s=xyz12",
+      "https://openfront.io/w0/game/AbCd1234",
+      "https://openfront.io/game/AbCd1234",
+    ]) {
+      expect(opensApp(url), url).toBe(true);
+    }
+    // Everything else finishes in Safari: Steam linking, Stripe's return,
+    // the other root fragments, the bare site and its other pages.
+    for (const url of [
+      "https://openfront.io/",
+      "https://openfront.io/#steam-link=t",
+      "https://openfront.io/#purchase-completed?id=1",
+      "https://openfront.io/#login=t",
+      "https://openfront.io/#modal=account",
+      "https://openfront.io/player/abc",
+      "https://openfront.io/privacy-policy.html",
+    ]) {
+      expect(opensApp(url), url).toBe(false);
+    }
   });
 
   test("hashes exactly OFstats's 30 FFA tier emblems", async () => {

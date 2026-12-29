@@ -711,6 +711,55 @@ export function buildTree(s: RenderSettings, d: RenderSettings): DebugNode[] {
       ),
     ]),
 
+    folder("Betrayal Badge", [
+      slider(
+        s.betrayalBadge,
+        "halfSizePx",
+        d.betrayalBadge,
+        4,
+        40,
+        0.5,
+        "Half Size (px)",
+      ),
+      slider(
+        s.betrayalBadge,
+        "gapXPx",
+        d.betrayalBadge,
+        0,
+        40,
+        1,
+        "Gap X (px)",
+      ),
+      slider(
+        s.betrayalBadge,
+        "gapYPx",
+        d.betrayalBadge,
+        0,
+        40,
+        1,
+        "Gap Y (px)",
+      ),
+      slider(s.betrayalBadge, "alpha", d.betrayalBadge, 0, 1, 0.05, "Opacity"),
+      slider(
+        s.betrayalBadge,
+        "outlineTexels",
+        d.betrayalBadge,
+        0,
+        12,
+        0.5,
+        "Outline Reach (texels)",
+      ),
+      slider(
+        s.betrayalBadge,
+        "outlineAlpha",
+        d.betrayalBadge,
+        0,
+        1,
+        0.05,
+        "Outline Strength",
+      ),
+    ]),
+
     folder("SAM Radius", [
       slider(
         s.samRadius,

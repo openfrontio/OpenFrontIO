@@ -30,6 +30,8 @@ const { cancelledPurchaseKey, reloadCosmetics } =
   await import("../../src/client/Cosmetics");
 const { showColourSetOffer, offerColourSetAfterPurchase } =
   await import("../../src/client/components/ColourSetOfferDialog");
+const { noteServerDate, resetServerClock } =
+  await import("../../src/client/ServerClock");
 
 const pattern = {
   name: "stripes",
@@ -147,6 +149,196 @@ describe("colour-set-offer-dialog", () => {
     buy().click();
     expect(await done).toBe("closed");
     expect(showInGameAlert).toHaveBeenCalledWith("store.colour_set.expired");
+  });
+
+  it("not_available says the pattern left, reloads the catalog and closes", async () => {
+    vi.mocked(purchaseColourSet).mockResolvedValue({
+      ok: false,
+      code: "not_available",
+      refusal: "rotated_out",
+    });
+    const done = showColourSetOffer(offer, pattern, palettes, "p1");
+    await settle();
+    buy().click();
+    expect(await done).toBe("closed");
+    expect(reloadCosmetics).toHaveBeenCalledTimes(1);
+    expect(showInGameAlert).toHaveBeenCalledWith("store.rotated_out");
+  });
+
+  it("a pattern whose window has closed can't be bought from the dialog, nor shown as free", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      expect(buy().disabled).toBe(false);
+      expect(price()).toContain("80");
+      // Still open past the window: the next render has no price for it.
+      vi.setSystemTime(Date.now() + 120_000);
+      tick("Cyan").click();
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-price]")).toBeNull();
+      expect(q("[data-offer-unavailable]").textContent).toContain(
+        "store.colour_set.unavailable",
+      );
+      buy().click();
+      expect(purchaseColourSet).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an idle dialog shows the pattern unavailable once its window ends, with Buy disabled", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      expect(buy().disabled).toBe(false);
+      expect(price()).toContain("80");
+      // Nobody touches it: the window's end redraws it by itself.
+      await vi.advanceTimersByTimeAsync(60_500);
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-price]")).toBeNull();
+      expect(q("[data-offer-unavailable]").textContent).toContain(
+        "store.colour_set.unavailable",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Buy on a lapsed window that hasn't redrawn yet shows it unavailable", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      // The clock jumps past the window before its timer runs.
+      vi.setSystemTime(Date.now() + 120_000);
+      expect(buy().disabled).toBe(false);
+      buy().click();
+      await (dialog() as unknown as { updateComplete: Promise<unknown> })
+        .updateComplete;
+      expect(purchaseColourSet).not.toHaveBeenCalled();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-unavailable]")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a server clock correction past the second's resolution re-times the window's end", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      const state = dialog() as unknown as { priceEndTimer: unknown };
+      const first = state.priceEndTimer;
+      expect(first).not.toBeNull();
+      // A part-second reading keeps the timer.
+      noteServerDate(
+        new Response(null, {
+          headers: { Date: new Date(Date.now() + 800).toUTCString() },
+        }),
+      );
+      expect(state.priceEndTimer).toBe(first);
+      // A later response says the server is 30 s ahead: the window ends
+      // 30 s sooner on this device than the first timer was set for.
+      noteServerDate(
+        new Response(null, {
+          headers: { Date: new Date(Date.now() + 30_000).toUTCString() },
+        }),
+      );
+      expect(state.priceEndTimer).not.toBe(first);
+      await vi.advanceTimersByTimeAsync(31_000);
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-unavailable]")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      resetServerClock();
+    }
+  });
+
+  it("a correction after a fast device clock ended the window early brings the price back until the real end", async () => {
+    // The device clock runs 40 s fast and no Date header has corrected it:
+    // the window, 60 s off in fact, ends 20 s from now on this device.
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 20_000).toISOString(),
+    } as never;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      void showColourSetOffer(offer, leaving, palettes, "p1");
+      await settle();
+      expect(buy().disabled).toBe(false);
+      // Its timer runs early: the dialog shows unavailable, nothing armed.
+      await vi.advanceTimersByTimeAsync(20_500);
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-unavailable]")).not.toBeNull();
+      expect(
+        (dialog() as unknown as { priceEndTimer: unknown }).priceEndTimer,
+      ).toBeNull();
+      // Then a response says the server is 40 s behind this device: the
+      // window is still open, for about 40 s more.
+      noteServerDate(
+        new Response(null, {
+          headers: { Date: new Date(Date.now() - 40_000).toUTCString() },
+        }),
+      );
+      await settle();
+      expect(q("[data-offer-unavailable]")).toBeNull();
+      expect(price()).toContain("80");
+      expect(buy().disabled).toBe(false);
+      // At the real end it is unavailable again.
+      await vi.advanceTimersByTimeAsync(41_000);
+      await settle();
+      expect(buy().disabled).toBe(true);
+      expect(q("[data-offer-unavailable]")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      resetServerClock();
+    }
+  });
+
+  it("closing the dialog clears its window timer", async () => {
+    const leaving = {
+      ...(pattern as object),
+      availability: "rotation",
+      availableUntil: new Date(Date.now() + 60_000).toISOString(),
+    } as never;
+    const cleared = vi.spyOn(globalThis, "clearTimeout");
+    const done = showColourSetOffer(offer, leaving, palettes, "p1");
+    await settle();
+    const timer = (dialog() as unknown as { priceEndTimer: unknown })
+      .priceEndTimer;
+    expect(timer).not.toBeNull();
+    q("[data-offer-dismiss]").click();
+    expect(await done).toBe("closed");
+    expect(cleared).toHaveBeenCalledWith(timer);
+    cleared.mockRestore();
   });
 
   it("price_changed re-prices instead of charging", async () => {

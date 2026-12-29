@@ -10,6 +10,9 @@ import { MAX_USERNAME_LENGTH } from "../src/client/validations/username";
 const fetchCosmetics = vi.fn(async () => null);
 vi.mock("../src/client/Cosmetics", () => ({
   fetchCosmetics: () => fetchCosmetics(),
+  // Every read here stays with the one session.
+  profileReadSession: () => () => true,
+  broadcastFreshUserMe: async () => false,
 }));
 const getUserMe = vi.fn(async (): Promise<UserMeResponse | false> => false);
 const invalidateUserMe = vi.fn();
