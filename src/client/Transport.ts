@@ -47,7 +47,6 @@ import {
 } from "@openfront/shared/ZbinWire";
 import { ZbContext } from "@openfront/zbin";
 import { ClientEnv, NoServerError } from "src/client/ClientEnv";
-import { withClientPlatform } from "./Analytics";
 import { getPlayToken } from "./Auth";
 import { LobbyConfig } from "./ClientGameRunner";
 import { clientDevice, clientPlatform } from "./ClientPlatform";
@@ -64,6 +63,7 @@ import {
 } from "./LobbyEvents";
 import { LocalServer } from "./LocalServer";
 import { describeSocketClose } from "./SocketClose";
+import { withClientPlatform } from "./tracking/Analytics";
 import { TURNSTILE_CANCELLED_CODE, TurnstileError } from "./TurnstileToken";
 import { exitGame, translateText } from "./Utils";
 import { PlayerView } from "./view";
@@ -928,7 +928,9 @@ export class Transport {
         this.socket.readyState,
       );
     }
-    this.killExistingSocket();
+    // Tells the server this is a leave, not a dropped connection: a host
+    // leaving closes their lobby now instead of after the reconnect grace.
+    this.killExistingSocket(CloseCode.Left);
   }
 
   private onSendAllianceRequest(event: SendAllianceRequestIntentEvent) {
@@ -1243,7 +1245,7 @@ export class Transport {
     }
   }
 
-  private killExistingSocket(): void {
+  private killExistingSocket(code?: CloseCode): void {
     this.isSessionReady = false;
     if (this.socket === null) {
       return;
@@ -1260,7 +1262,7 @@ export class Transport {
         this.socket.readyState === WebSocket.OPEN ||
         this.socket.readyState === WebSocket.CONNECTING
       ) {
-        this.socket.close();
+        this.socket.close(code);
       }
     } catch (e) {
       console.warn("Error while closing WebSocket:", e);

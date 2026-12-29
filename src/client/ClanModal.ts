@@ -26,10 +26,10 @@ import "./components/CurrencyDisplay";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { signedOutNotice } from "./components/ui/SignedOutNotice";
 import "./GameStatsModal";
-import { openSignIn } from "./LoginTracking";
-import "./PlayerProfileModal";
 import { modalRouter } from "./ModalRouter";
+import "./PlayerProfileModal";
 import type { ProfileOrigin } from "./PlayerProfileModal";
+import { openSignIn } from "./tracking/LoginTracking";
 import { translateText } from "./Utils";
 
 type View =

@@ -251,13 +251,6 @@ describe("the scenario editor's tabs", () => {
     expect(button(el, "scenario_editor.settings")).toBeUndefined();
     // Erasing territory is a scenario thing.
     expect(button(el, "scenario_editor.paint_erase")).toBeUndefined();
-    // The map's size is the Terrain tab's settings.
-    expect(button(el, "scenario_editor.resize")).toBeUndefined();
-    expect(text(el)).toContain("scenario_editor.map_size");
-    await click(el, button(el, "scenario_editor.change_size"));
-    expect(button(el, "scenario_editor.resize")).toBeDefined();
-    await tab(el, "scenario");
-    expect(button(el, "scenario_editor.resize")).toBeUndefined();
   });
 
   it("picks a tool by its key, and hides its options when picked again", async () => {
@@ -290,37 +283,18 @@ describe("the scenario editor's tabs", () => {
     expect(button(el, "unit_type.city")!.ariaPressed).toBe("true");
   });
 
-  it("shows the Scenario tab's tools and settings, and no map size", async () => {
+  it("shows the Scenario tab's tools and settings", async () => {
     const el = await open();
     await tab(el, "scenario");
     expect(tools(el)).toEqual([
       "scenario_editor.tool_nations",
       "scenario_editor.tool_units",
     ]);
-    expect(text(el)).not.toContain("scenario_editor.map_size");
     expect(button(el, "scenario_editor.settings")).toBeDefined();
     expect(button(el, "scenario_editor.paint_erase")).toBeDefined();
     // Play and Publish are on both.
     expect(button(el, "scenario_editor.test_play")).toBeDefined();
     expect(button(el, "scenario_editor.publish")).toBeDefined();
-  });
-
-  it("shows the size inputs at the foot of the panel until cancelled", async () => {
-    const el = await open();
-    const panel = el.querySelector<HTMLElement>("#scenario-editor-panel")!;
-    const inputs = () => panel.querySelectorAll('input[type="number"]').length;
-    expect(inputs()).toBe(0);
-    await click(el, button(el, "scenario_editor.change_size"));
-    expect(inputs()).toBe(2);
-    const width = () =>
-      panel.querySelector<HTMLInputElement>('input[type="number"]')!;
-    width().value = "400";
-    width().dispatchEvent(new Event("input"));
-    await click(el, button(el, "common.cancel"));
-    expect(inputs()).toBe(0);
-    // What was typed goes too.
-    await click(el, button(el, "scenario_editor.change_size"));
-    expect(width().value).toBe("100");
   });
 
   it("undoes and redoes from the top bar", async () => {

@@ -11,6 +11,7 @@ import "../../src/client/hud/layers/TutorialPanel";
 import type { TutorialPanel } from "../../src/client/hud/layers/TutorialPanel";
 import type { UIState } from "../../src/client/UIState";
 import type { UserSettings } from "../../src/client/UserSettings";
+import { TUTORIAL_VIDEO_WATCH_URL } from "../../src/client/Utils";
 import type { GameView } from "../../src/client/view";
 
 // Every unit and alliances are off and there are no bots or nations, so the
@@ -84,6 +85,16 @@ describe("TutorialPanel card", () => {
     expect(panel.textContent).toContain(counter);
     // Phones hide the visible counter; the progress line still says it.
     expect(progress()?.getAttribute("aria-valuetext")).toBe(counter);
+  });
+
+  it("links to the tutorial video in a new tab", async () => {
+    const { panel } = await mount();
+    const link = panel.querySelector<HTMLAnchorElement>(
+      'a[aria-label="tutorial.watch_video"]',
+    );
+    expect(link?.href).toBe(TUTORIAL_VIDEO_WATCH_URL);
+    // Poki routes outbound <a target="_blank"> links through its SDK.
+    expect(link?.target).toBe("_blank");
   });
 
   it("fills the progress line as steps complete", async () => {

@@ -22,7 +22,6 @@ import {
 } from "@openfront/shared/WireSchemas";
 import { ClientEnv } from "src/client/ClientEnv";
 import { z } from "zod";
-import { analyticsPlatform } from "./Analytics";
 import { getApiBase } from "./Api";
 import { getAuthHeader, getPersistentID } from "./Auth";
 import { LobbyConfig } from "./ClientGameRunner";
@@ -32,6 +31,7 @@ import {
   ReplaySpeedChangeEvent,
 } from "./InputHandler";
 import { startSingleplayerHeartbeat } from "./SingleplayerHeartbeat";
+import { analyticsPlatform } from "./tracking/Analytics";
 import {
   defaultReplaySpeedMultiplier,
   ReplaySpeedMultiplier,

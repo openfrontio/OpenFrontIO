@@ -3,7 +3,7 @@ import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { responseHasLinkedIdentity } from "../AccountIdentity";
 import { on, whileConnected } from "../Lifecycle";
-import { openSignIn } from "../LoginTracking";
+import { openSignIn } from "../tracking/LoginTracking";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
 

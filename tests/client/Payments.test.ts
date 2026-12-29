@@ -39,6 +39,7 @@ import {
   STEAM_OVERLAY_TIMEOUT_MS,
   steamMicroTxn,
 } from "../../src/client/Payments";
+import { analytics } from "../../src/client/tracking/Analytics";
 import { translateText } from "../../src/client/Utils";
 
 const checkoutMock = createPaymentsCheckout as unknown as ReturnType<
@@ -436,6 +437,67 @@ describe("startPurchase — redirect handoff", () => {
   });
 });
 
+describe("startPurchase — checkout_end", () => {
+  const buy = { kind: "currency_pack" } as const;
+
+  async function endOf(packName: string, settle?: boolean) {
+    const track = vi.spyOn(analytics(), "track").mockImplementation(() => {});
+    const shell = installShell();
+    const promise = startPurchase({ ...buy, packName }, { navigate });
+    if (settle !== undefined) {
+      await shell.whenListening();
+      shell.emit({
+        appId: 480,
+        orderId: steamOrderIdFor(1234n),
+        authorized: settle,
+      });
+    }
+    await promise;
+    const ends = track.mock.calls
+      .map((c) => c[0])
+      .filter((e) => e.event === "checkout_end");
+    track.mockRestore();
+    expect(ends).toHaveLength(1);
+    return ends[0];
+  }
+
+  it("says which try it was, and that Steam's window was turned down", async () => {
+    checkoutMock.mockResolvedValue(okOverlay("1234"));
+    for (const attempt of [1, 2]) {
+      expect(await endOf("tried_twice", false)).toEqual({
+        event: "checkout_end",
+        outcome: "cancelled",
+        provider: "steam",
+        reason: "steam_declined",
+        seconds: 0,
+        attempt,
+        order_id: "1234",
+      });
+    }
+  });
+
+  it("gives no reason for one that was paid", async () => {
+    checkoutMock.mockResolvedValue(okOverlay("1234"));
+    finalizeMock.mockResolvedValue({ ok: true, resolution: "settled" });
+    const end = await endOf("paid_once", true);
+    expect(end).toMatchObject({ outcome: "paid", order_id: "1234" });
+    expect(end).not.toHaveProperty("reason");
+  });
+
+  it("gives the refusal's code, short enough for the API to keep", async () => {
+    checkoutMock.mockResolvedValue({
+      ok: false,
+      code: "tier_change_unavailable_on_provider",
+      provider: "steam",
+      message: "",
+    } as PaymentsCheckoutResult);
+    expect(await endOf("refused")).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringMatching(/^tier_change_unavailable[a-z_]{0,9}$/),
+    });
+  });
+});
+
 describe("startPurchase — Steam overlay handoff", () => {
   it("finalizes with the INTERNAL order id once Steam reports authorization", async () => {
     const shell = installShell();
@@ -467,7 +529,10 @@ describe("startPurchase — Steam overlay handoff", () => {
       authorized: false,
     });
 
-    expect(await promise).toEqual({ outcome: "cancelled" });
+    expect(await promise).toEqual({
+      outcome: "cancelled",
+      steamOrder: { item: "pack:starter_pack", orderId: "1234" },
+    });
     expect(finalizeMock).not.toHaveBeenCalled();
   });
 

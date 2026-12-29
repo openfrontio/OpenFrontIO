@@ -44,7 +44,10 @@ import {
 import type { PlayerGameHistoryCache } from "./components/baseComponents/stats/PlayerGameHistoryView";
 import { BaseModal } from "./components/BaseModal";
 import { EDIT_CARD_HASH } from "./components/card/CardLinks";
-import { buildPlayerCardView } from "./components/card/PlayerCardModel";
+import {
+  buildPlayerCardView,
+  type PlayerCardView,
+} from "./components/card/PlayerCardModel";
 import { xpBarTemplate } from "./components/card/ProfileIdentity";
 import type { CreatorChangedDetail } from "./components/CreatorCodePanel";
 import "./components/baseComponents/stats/DiscordUserHeader";
@@ -76,17 +79,10 @@ import { showInGameAlert } from "./InGameModal";
 import { consumeLinkResult } from "./LinkResult";
 import "./GameStatsModal";
 import { consumeLoginResult, LoginResult } from "./LoginResult";
-import {
-  forgetLoginTrigger,
-  trackEmailLoginFail,
-  trackLoginPrompt,
-  trackLoginStart,
-} from "./LoginTracking";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
-import "./PlayerProfileModal";
 import { levelFraction } from "./Progression";
-import { trackProgressionView } from "./ProgressionTracking";
+import "./PlayerProfileModal";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
@@ -99,6 +95,13 @@ import {
   withSaveSince,
 } from "./StaffTagEvents";
 import { steamSDK } from "./SteamSDK";
+import {
+  forgetLoginTrigger,
+  trackEmailLoginFail,
+  trackLoginPrompt,
+  trackLoginStart,
+} from "./tracking/LoginTracking";
+import { trackProgressionView } from "./tracking/ProgressionTracking";
 import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import {
   STREAMER_MODE_KEY,
@@ -498,24 +501,57 @@ export class AccountModal extends BaseModal {
     return this.cardCosmetics;
   }
 
-  private renderAccountHeader(): TemplateResult | typeof nothing {
+  // Your own player card, for the Account and Stats tabs' headers: null
+  // without one, or with none equipped.
+  private ownCardView(
+    progress: { level: number; prestige: number; legend: boolean } | null,
+  ): PlayerCardView | null {
     const player = this.userMeResponse?.player;
-    const ownsCard = ownsPlayerCard(player?.flares ?? []);
-    const cosmetics = ownsCard ? this.headerCosmetics() : null;
+    if (!player || !ownsPlayerCard(player.flares ?? [])) return null;
+    const cosmetics = this.headerCosmetics();
     // Until the catalogue loads nothing can be checked against it, so the
     // saved background stands.
     const background = effectiveCardBackground(
-      player?.card?.background,
-      player?.flares ?? [],
+      player.card?.background,
+      player.flares ?? [],
       (name) =>
         cosmetics === null || cosmetics.cardBackgrounds?.[name] !== undefined,
     );
+    if (background === undefined) return null;
+    return buildPlayerCardView(
+      {
+        username: player.username ?? player.publicId ?? "",
+        clanTag: this.displayClanTag,
+        staff: shownStaffRole(player) ?? undefined,
+        badge: progress
+          ? {
+              level: progress.level,
+              prestige: progress.prestige,
+              legend: progress.legend,
+            }
+          : null,
+        card: { ...(player.card ?? { trackers: [] }), background },
+      },
+      cosmetics,
+    );
+  }
+
+  private renderAccountHeader(): TemplateResult | typeof nothing {
+    const player = this.userMeResponse?.player;
+    // With any XP still waiting to be scored, provisionally, as the profile
+    // card shows it.
+    const provisional =
+      player?.progress && player.publicId
+        ? provisionalProgress(player.publicId, player.progress)
+        : null;
+    const progress = provisional?.progress ?? player?.progress;
+    const view = this.ownCardView(progress ?? null);
     // No card, or an owner with none equipped.
-    if (!player || !ownsCard || background === undefined) {
+    if (view === null) {
       return html`<div class="flex flex-col gap-1.5">
         ${this.renderProfileCard("compact")}
         ${
-          ownsCard
+          ownsPlayerCard(player?.flares ?? [])
             ? this.renderEditCardLink()
             : html`<button
                 type="button"
@@ -528,30 +564,6 @@ export class AccountModal extends BaseModal {
         }
       </div>`;
     }
-    // With any XP still waiting to be scored, provisionally, as the profile
-    // card shows it.
-    const provisional =
-      player.progress && player.publicId
-        ? provisionalProgress(player.publicId, player.progress)
-        : null;
-    const progress = provisional?.progress ?? player.progress;
-    const card = { ...(player.card ?? { trackers: [] }), background };
-    const view = buildPlayerCardView(
-      {
-        username: player.username ?? player.publicId ?? "",
-        clanTag: this.displayClanTag,
-        staff: shownStaffRole(player) ?? undefined,
-        badge: progress
-          ? {
-              level: progress.level,
-              prestige: progress.prestige,
-              legend: progress.legend,
-            }
-          : null,
-        card,
-      },
-      cosmetics,
-    );
     // At level 100 with ranks left, Prestige in the XP bar's place, as on
     // the compact profile card (never on provisional XP: only the confirmed
     // level can prestige).
@@ -912,8 +924,8 @@ export class AccountModal extends BaseModal {
   };
 
   // Your level at a glance, the way a shared profile link shows it: one row
-  // on the account page, the full card heading the Stats tab. Nothing while
-  // progression is off.
+  // on the account page, the full card heading the Stats tab (with your player
+  // card on top when you have one equipped). Nothing while progression is off.
   private renderProfileCard(
     variant: "full" | "compact",
   ): TemplateResult | typeof nothing {
@@ -923,12 +935,23 @@ export class AccountModal extends BaseModal {
       meRating?.kind === "rated"
         ? { ...meRating, globalPosition: this.ffaGlobalPosition }
         : meRating;
-    // No level to show (progression off): the full tab still shows the rating
-    // and past seasons.
+    // No level to show (progression off): the full tab still shows the player
+    // card, the rating and past seasons.
     // Past seasons too, which the card would otherwise carry.
     if (player?.publicId && !player.progress) {
       if (variant !== "full") return nothing;
+      const card = this.ownCardView(null);
       return html`${
+        card === null
+          ? nothing
+          : html`<player-card
+              class="mb-4 block"
+              size="account"
+              animated
+              .view=${card}
+            ></player-card>`
+      }
+      ${
         ffaRating === null
           ? nothing
           : html`<ffa-rating-summary
@@ -951,6 +974,7 @@ export class AccountModal extends BaseModal {
       .progress=${view.progress}
       .provisional=${view.provisional}
       .ffaRating=${ffaRating}
+      .card=${variant === "full" ? this.ownCardView(view.progress) : null}
       .seasonResults=${player?.seasonResults ?? []}
       .openKey=${`account-${this.openCount}`}
       prestigeable

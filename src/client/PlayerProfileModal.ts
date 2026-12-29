@@ -42,13 +42,13 @@ import "./LeaderboardModal";
 import { on, whileConnected } from "./Lifecycle";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
-import { trackProgressionView } from "./ProgressionTracking";
 import {
   isOwnAccount,
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
   scoredGames,
 } from "./ProvisionalProgress";
+import { trackProgressionView } from "./tracking/ProgressionTracking";
 import {
   parsePlayerProfilePath,
   playerProfileUrl,

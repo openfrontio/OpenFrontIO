@@ -24,7 +24,6 @@ import {
   summarizeGameRewards,
   withRefusedHolds,
 } from "../GameRewards";
-import { trackLoginPrompt } from "../LoginTracking";
 import {
   apportionXp,
   ineligibleReasonKey,
@@ -45,6 +44,7 @@ import type {
   XpDifference,
   XpReconciliation,
 } from "../ProvisionalXpAtDeath";
+import { trackLoginPrompt } from "../tracking/LoginTracking";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import "./baseComponents/Button";
 import "./CapIcon";

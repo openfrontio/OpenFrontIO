@@ -3,7 +3,7 @@
 Status: design, 2026-11-19. The engine's editor mode, the document model
 (with undo and local drafts), the editor page, the terrain, territory and
 units tools, the nations lists, the settings panel, bundle export and
-loading and test play are built. PNG import is not.
+loading, test play and PNG import and export are built.
 
 ## What it is
 
@@ -305,7 +305,8 @@ under them. It is as tall as what it holds, so the map shows below it, and
 the map opens centred in the room it leaves. Picking the picked tool again
 hides its options. On a narrow screen, which the panel covers the width of, it
 is at most half as tall as the screen and scrolls. A line at the bottom of the map says what a click or drag
-does (`HintBar`). Undo and redo are in the top bar. The panels are functions
+does (`HintBar`). Undo and redo are in the top bar, and beside them the map
+menu, a map icon: Change size, Import PNG and Export PNG (`MapMenu`). The panels are functions
 in `src/client/scenario/editor/panels/`, not elements: the document changes
 in place, so an element given the same one wouldn't render again. A new tool
 is one more button and one more case in `ToolPanel`. A
@@ -326,8 +327,7 @@ the Terrain tab's Nations moves it too.
   name, the picked one highlighted, and a click on a marker picks it.
   Territory, structures and warships are hidden (the renderer's
   `passEnabled` switches, which it reads each frame), so the view looks
-  like the published map. The foot of the panel sets the map's width and
-  height.
+  like the published map.
 - **Scenario**: Nations and the units tool. Nations lists the scenario's
   nations and edits their name, flag, team, troops, gold, playable and
   allies, under the picked one's row. Each row has the colour the map draws
@@ -394,8 +394,9 @@ puts each nation without a team the settings have on the team with the
 fewest nations, in list order, and ends the alliances between nations it
 makes teammates. Turning teams off takes every nation off its team.
 
-Changing the map's width or height is the one edit the engine cannot take
-live. It rebuilds the engine from the document.
+Changing the map's width or height, from the map menu's Change size, is the
+one edit the engine cannot take live. It rebuilds the engine from the
+document, so undo can't go back past it.
 
 A terrain edit that takes structures, warships or spawns with it says how many
 above the tool's options, until the next edit or undo: the Terrain tab hides
@@ -512,6 +513,19 @@ generator's optional removal of tiny islands and lakes is a later tool, not
 part of import. The image is cropped from the top left to the limits below,
 as the generator crops it, and the draft takes the cropped size; an image
 with a side under 100 is refused.
+
+The map menu has Import PNG and Export PNG, on both tabs. Export PNG downloads the terrain as `<name>.png` (`HeightmapExport.ts`). It
+has one pixel per tile: water transparent, impassable black, land grey at
+140 + 2 x its elevation. Import reads that back to the same terrain, tile
+for tile, so an author can edit it in an image editor or give it to the map
+generator. Nations, territory and units are not in it.
+
+Import PNG replaces the open scenario's terrain (`TerrainFile.ts`). It is
+one terrain edit over the tiles that differ, so it is undone in one step and
+takes territory and units with it as any terrain edit does, with the same
+note (see "Editor runtime"). An image of another size, once cropped, asks
+first: the map is resized to it, which starts a new engine that undo can't go
+back past, and the terrain is then replaced.
 
 Limits: width and height are multiples of 4, each from 100 to 5000, so a
 map is at most 25 million tiles. The engine, renderer and snapshot all
@@ -977,7 +991,8 @@ is a convenience, not a gate: the client is open source, so anyone can open
 the editor in their own build. What they cannot do is create or publish on
 the API.
 
-The editor has no way to export a scenario to a file. It can import one: a
+The editor has no way to export a scenario to a file, only its terrain as a
+heightmap PNG (see "Terrain"). It can import one: a
 document in its stored form (a `scenario.json` built outside the editor)
 becomes a new draft on the account, so importing needs the entitlement too.
 Drafts and published versions go through the API, so the entitlement covers

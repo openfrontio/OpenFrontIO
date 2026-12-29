@@ -79,6 +79,13 @@ describe("PlayerCard wire schema", () => {
       "peak_elo_2v2",
       "cases_reviewed",
       "players_banned",
+      "betrayals",
+      "cities_built",
+      "gold_earned",
+      "trade_ships_captured",
+      "warships_sunk",
+      "nukes_shot_down",
+      "maps_won",
     ]);
     expect(FREE_TRACKER_STATS).toEqual(["wins", "games_played", "win_rate"]);
     expect(isFreeTrackerStat("cases_reviewed")).toBe(false);
@@ -87,6 +94,23 @@ describe("PlayerCard wire schema", () => {
     expect(isFreeTrackerStat("best_elo")).toBe(false);
     expect(isFreeTrackerStat("peak_elo_1v1")).toBe(false);
     expect(isFreeTrackerStat("peak_elo_2v2")).toBe(false);
+    expect(isFreeTrackerStat("gold_earned")).toBe(false);
+  });
+
+  it("a gold total past 32 bits round-trips", () => {
+    const Wire = zb.object(WirePlayerSchema.shape);
+    const card: PlayerCard = {
+      trackers: [{ stat: "gold_earned", value: 8_849_496_377 }],
+    };
+    const decoded = Wire.parseBytes(
+      Wire.serialize({
+        clientID: "aB3dEf7h",
+        username: "Volt",
+        clanTag: null,
+        card,
+      }),
+    );
+    expect(decoded.card).toEqual(card);
   });
 
   it("a tracker with no value (win rate under 10 games) round-trips with none", () => {

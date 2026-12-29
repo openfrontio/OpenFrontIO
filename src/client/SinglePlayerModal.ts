@@ -83,8 +83,8 @@ import {
   toOptionalNumber,
 } from "./utilities/GameConfigHelpers";
 
-import { openSignIn } from "./LoginTracking";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
+import { openSignIn } from "./tracking/LoginTracking";
 
 /**
  * Ceiling on how long a Start Game click will wait for the player's name and

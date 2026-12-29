@@ -19,7 +19,6 @@ import { FEEDBACK_POLL_RETIRED, openFeedbackPoll } from "../FeedbackPollApi";
 import { gamePortal, type PortalUser } from "../GamePortal";
 import { showInGameConfirm } from "../InGameModal";
 import { all, on, whileConnected } from "../Lifecycle";
-import { openSignIn, trackLoginPrompt } from "../LoginTracking";
 import {
   latestUserMeResponse,
   updateAccountNavButton,
@@ -31,6 +30,7 @@ import {
   provisionalProgress,
 } from "../ProvisionalProgress";
 import { steamSDK } from "../SteamSDK";
+import { openSignIn, trackLoginPrompt } from "../tracking/LoginTracking";
 import {
   STREAMER_MODE_KEY,
   USER_SETTINGS_CHANGED_EVENT,

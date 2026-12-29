@@ -7,6 +7,7 @@ import {
   Trios,
 } from "@openfront/engine-api/game/GameTypes";
 import { LOBBY_LABEL_MAX } from "@openfront/engine-lib/Util";
+import { CloseCode } from "@openfront/shared/CloseCodes";
 import { GameEnv } from "@openfront/shared/configuration/Env";
 import { sanitizeLobbyLabel } from "@openfront/shared/SharedUtil";
 import {
@@ -24,6 +25,7 @@ import {
   GamePhase,
   GameServer,
   hashPersistentID,
+  HOST_RECONNECT_GRACE_MS,
 } from "../../src/server/GameServer";
 import {
   InternalGameInfo,
@@ -875,15 +877,123 @@ describe("host-left lobby teardown", () => {
       "joined",
     );
 
-    await hostWs.trigger("close");
+    await hostWs.trigger("close", CloseCode.Left);
 
     // Remaining players are kicked...
     expect(guestWs.close).toHaveBeenCalled();
+    expect(guestWs.sent()).toContainEqual({
+      type: "error",
+      error: "kick_reason.host_left",
+    });
     expect(game.phase()).toBe(GamePhase.Finished);
 
     // ...and the next manager tick prunes the game entirely.
     gm.tick();
     expect(gm.game("g-host-leaves")).toBeNull();
+  });
+
+  // Lets time pass the way it does for connected clients: each still pings
+  // every 5s, so only the host's absence is being tested, not the stale-ping
+  // prune.
+  async function passTime(ms: number, ...live: MockWs[]) {
+    for (let left = ms; left > 0; left -= 5000) {
+      vi.advanceTimersByTime(Math.min(5000, left));
+      for (const ws of live) await ws.emit({ type: "ping", sentAt: 0 });
+    }
+  }
+
+  // OPE-1113: a host on a phone switches to another app to share the link,
+  // the OS suspends theirs and the connection drops (1006, no close frame).
+  it("holds an unlisted lobby for a host whose connection drops", async () => {
+    const gm = new GameManager(mockLogger);
+    const game = gm.createGame("g-host-drops", undefined, CREATOR)!;
+
+    const hostWs = fakeWs();
+    const guestWs = fakeWs();
+    game.joinClient(makeClient("host", CREATOR, hostWs));
+    game.joinClient(makeClient("guest", OTHER_CREATOR, guestWs));
+
+    await hostWs.trigger("close", 1006);
+    expect(guestWs.close).not.toHaveBeenCalled();
+    expect(game.phase()).toBe(GamePhase.Lobby);
+
+    // A friend follows the invite link while the host is away...
+    await passTime(20_000, guestWs);
+    const friendWs = fakeWs();
+    expect(
+      game.joinClient(
+        makeClient("friend", "33333333-3333-4333-8333-333333333333", friendWs),
+      ),
+    ).toBe("joined");
+
+    // ...and the host's client reconnects when the app comes back. Its
+    // reconnect mapping went with the drop, so it joins afresh.
+    await passTime(30_000, guestWs, friendWs);
+    const hostBackWs = fakeWs();
+    expect(game.joinClient(makeClient("hostback", CREATOR, hostBackWs))).toBe(
+      "joined",
+    );
+
+    // Long past the grace, the lobby is still open, everyone is still in it,
+    // and the host is still its host.
+    await passTime(HOST_RECONNECT_GRACE_MS, guestWs, friendWs, hostBackWs);
+    gm.tick();
+    expect(gm.game("g-host-drops")).toBe(game);
+    expect(game.phase()).toBe(GamePhase.Lobby);
+    expect(game.activeClients().map((c) => c.clientID)).toEqual([
+      "guest",
+      "friend",
+      "hostback",
+    ]);
+    expect(game.gameInfo().lobbyCreatorClientID).toBe("hostback");
+  });
+
+  it("closes the lobby when a dropped host does not come back", async () => {
+    const gm = new GameManager(mockLogger);
+    const game = gm.createGame("g-host-gone", undefined, CREATOR)!;
+
+    const hostWs = fakeWs();
+    const guestWs = fakeWs();
+    game.joinClient(makeClient("host", CREATOR, hostWs));
+    game.joinClient(makeClient("guest", OTHER_CREATOR, guestWs));
+
+    await hostWs.trigger("close", 1006);
+    await passTime(HOST_RECONNECT_GRACE_MS - 5000, guestWs);
+    gm.tick();
+    expect(guestWs.close).not.toHaveBeenCalled();
+    expect(gm.game("g-host-gone")).toBe(game);
+
+    await passTime(5000, guestWs);
+    gm.tick();
+    expect(guestWs.sent()).toContainEqual({
+      type: "error",
+      error: "kick_reason.host_left",
+    });
+    expect(guestWs.close).toHaveBeenCalled();
+    expect(gm.game("g-host-gone")).toBeNull();
+  });
+
+  it("gives a host who drops again a fresh grace period", async () => {
+    const gm = new GameManager(mockLogger);
+    const game = gm.createGame("g-host-twice", undefined, CREATOR)!;
+
+    const hostWs = fakeWs();
+    const guestWs = fakeWs();
+    game.joinClient(makeClient("host", CREATOR, hostWs));
+    game.joinClient(makeClient("guest", OTHER_CREATOR, guestWs));
+
+    await hostWs.trigger("close", 1006);
+    await passTime(HOST_RECONNECT_GRACE_MS - 10_000, guestWs);
+    const hostBackWs = fakeWs();
+    game.joinClient(makeClient("hostback", CREATOR, hostBackWs));
+    await hostBackWs.trigger("close", 1006);
+
+    await passTime(HOST_RECONNECT_GRACE_MS - 10_000, guestWs);
+    gm.tick();
+    expect(guestWs.close).not.toHaveBeenCalled();
+    await passTime(10_000, guestWs);
+    gm.tick();
+    expect(guestWs.close).toHaveBeenCalled();
   });
 
   it("keeps a listed lobby going when the host leaves", async () => {
@@ -906,6 +1016,61 @@ describe("host-left lobby teardown", () => {
     expect(game.autoStartAt()).toBeDefined();
   });
 
+  it("closes the lobby at once when a dropped host is kicked", async () => {
+    const gm = new GameManager(mockLogger);
+    const game = gm.createGame("g-kicked-while-away", undefined, CREATOR)!;
+
+    const hostWs = fakeWs();
+    const guestWs = fakeWs();
+    game.joinClient(makeClient("host", CREATOR, hostWs));
+    game.joinClient(makeClient("guest", OTHER_CREATOR, guestWs));
+
+    await hostWs.trigger("close", 1006);
+    expect(game.phase()).toBe(GamePhase.Lobby);
+    game.kickClient("host", "kick_reason.admin");
+
+    expect(guestWs.close).toHaveBeenCalled();
+    expect(game.phase()).toBe(GamePhase.Finished);
+  });
+
+  it("stops the start countdown when the host drops", async () => {
+    const gm = new GameManager(mockLogger);
+    const game = gm.createGame("g-countdown-drop", undefined, CREATOR)!;
+
+    const hostWs = fakeWs();
+    const guestWs = fakeWs();
+    game.joinClient(makeClient("host", CREATOR, hostWs));
+    game.joinClient(makeClient("guest", OTHER_CREATOR, guestWs));
+    game.setStartsAt(Date.now() + 10_000);
+
+    await hostWs.trigger("close", 1006);
+    await passTime(20_000, guestWs);
+    gm.tick();
+    expect(game.phase()).toBe(GamePhase.Lobby);
+    expect(game.gameInfo().startsAt).toBeUndefined();
+  });
+
+  it("keeps a lobby listed after its host dropped going past the grace", async () => {
+    const gm = new GameManager(mockLogger);
+    const game = gm.createGame("g-listed-after-drop", undefined, CREATOR)!;
+
+    const hostWs = fakeWs();
+    const guestWs = fakeWs();
+    game.joinClient(makeClient("host", CREATOR, hostWs));
+    game.joinClient(makeClient("guest", OTHER_CREATOR, guestWs));
+
+    // The host drops while their Public request is still in flight, and the
+    // listing lands afterwards.
+    await hostWs.trigger("close", 1006);
+    game.setListed(true);
+
+    await passTime(HOST_RECONNECT_GRACE_MS + 5000, guestWs);
+    gm.tick();
+    expect(guestWs.close).not.toHaveBeenCalled();
+    expect(game.phase()).toBe(GamePhase.Lobby);
+    expect(gm.listedLobbies()).toEqual([game]);
+  });
+
   it("tears down even when the host socket was already dead on join", () => {
     const gm = new GameManager(mockLogger);
     const game = gm.createGame("g-dead-socket", undefined, CREATOR)!;
@@ -914,6 +1079,10 @@ describe("host-left lobby teardown", () => {
     hostWs.readyState = WebSocket.CLOSED;
     game.joinClient(makeClient("host", CREATOR, hostWs));
 
+    // No close frame to read, so it counts as a drop.
+    expect(game.phase()).toBe(GamePhase.Lobby);
+    vi.advanceTimersByTime(HOST_RECONNECT_GRACE_MS);
+    gm.tick();
     expect(game.phase()).toBe(GamePhase.Finished);
   });
 

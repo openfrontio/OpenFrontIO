@@ -14,7 +14,7 @@ import {
 import { noteServerDate, resetServerClock } from "../../src/client/ServerClock";
 import "../../src/client/Store";
 import type { StoreModal } from "../../src/client/Store";
-import { StoreTracker } from "../../src/client/StoreTracking";
+import { StoreTracker } from "../../src/client/tracking/StoreTracking";
 
 // The weekly swap in the store (UX§3, §4, §5.4, §7): the merged New view with
 // its New, Back and Classic bands, Leaving soon (the Cosmetics sub-tab and

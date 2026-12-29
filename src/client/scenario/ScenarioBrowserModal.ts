@@ -1,7 +1,6 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { analytics } from "../Analytics";
 import {
   invalidateUserMe,
   refreshSteamEntitlements,
@@ -11,12 +10,12 @@ import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
 import { SCENARIO_EDITOR_FEATURE } from "../components/deluxe/DeluxeOffer";
 import { FeatureSeenController, newBadge } from "../components/NewBadge";
-import "../components/OfIcon";
 import {
   CTA_BUTTON_SIZE,
   steamLogo,
   STEAM_CTA_BUTTON,
 } from "../components/SteamLogo";
+import "../components/OfIcon";
 import {
   STEAM_DELUXE_APP_ID,
   steamStoreUrl,
@@ -30,6 +29,7 @@ import {
 } from "../DesktopShell";
 import { all, type Cleanup, on, whileConnected } from "../Lifecycle";
 import { featureSeen, markFeatureSeen } from "../NewFeatures";
+import { analytics } from "../tracking/Analytics";
 import { lastUserMeResponse, whenUserMeKnown } from "../UserMeBroadcast";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";

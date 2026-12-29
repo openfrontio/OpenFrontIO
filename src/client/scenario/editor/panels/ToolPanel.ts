@@ -25,7 +25,6 @@ import {
 } from "../EditorTools";
 import { elevationTrack, HIGHLAND, MOUNTAIN } from "../TerrainColors";
 import { renderMapNations } from "./MapNationsPanel";
-import { renderMapSize } from "./MapSizePanel";
 import { renderNations } from "./NationsPanel";
 import { renderUnitTool } from "./UnitsPanel";
 
@@ -55,12 +54,7 @@ export function renderTools(ed: ScenarioEditor) {
     >
       <div class="flex gap-2">${TAB_TOOLS[ed.tab].map(tool)}</div>
       ${renderTerrainRemoved(ed)}
-      ${
-        ed.toolOptionsOpen
-          ? html`${renderToolOptions(ed)}
-            ${ed.tab === "terrain" ? renderMapSize(ed) : nothing}`
-          : nothing
-      }
+      ${ed.toolOptionsOpen ? renderToolOptions(ed) : nothing}
     </div>
   `;
 }

@@ -23,6 +23,14 @@ export const TRACKER_STATS = [
   // Players a Lead Mod or Admin has banned. The API decides what counts; the
   // card shows its number.
   "players_banned",
+  // Public games only; the API decides what counts.
+  "betrayals",
+  "cities_built",
+  "gold_earned",
+  "trade_ships_captured",
+  "warships_sunk",
+  "nukes_shot_down",
+  "maps_won",
 ] as const;
 
 export const TrackerStatSchema = z.enum(TRACKER_STATS);

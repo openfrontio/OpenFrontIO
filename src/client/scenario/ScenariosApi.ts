@@ -48,6 +48,11 @@ export type ScenarioApiError =
   // A version was published, so the scenario can't be renamed or deleted.
   | "published"
   | "not_found"
+  // Too many requests in a short time.
+  | "rate_limited"
+  // The API answered, but failed (5xx).
+  | "server_error"
+  // No answer, or one this build doesn't know.
   | "request_failed";
 
 /** A scenario as its owner sees it. */
@@ -242,6 +247,8 @@ async function errorFor(
   }
   if (res.status === 400) return "rejected";
   if (res.status === 404) return "not_found";
+  if (res.status === 429) return "rate_limited";
+  if (res.status >= 500) return "server_error";
   return "request_failed";
 }
 

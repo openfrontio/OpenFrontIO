@@ -25,7 +25,6 @@ import { responseHasLinkedIdentity } from "./AccountIdentity";
 import { adGatekeeper } from "./AdGatekeeper";
 import { loadAdmiral, onAdmiralMeasured } from "./Admiral";
 import { wasAdmitted } from "./AdmittedLobbies";
-import { analyticsSession, startAnalyticsSession } from "./AnalyticsSession";
 import {
   getUserMe,
   invalidateUserMe,
@@ -83,12 +82,12 @@ import {
   isSteamShell,
   type DesktopUpdateState,
 } from "./DesktopShell";
-import "./FeaturedStream";
 import {
   claimGameClientReload,
   loadGameClient,
   prefetchGameClient,
 } from "./GameClientLoader";
+import "./FeaturedStream";
 import {
   GameModeSelector,
   joinIsGateable,
@@ -100,12 +99,16 @@ import { GameStartingModal } from "./GameStartingModal";
 import { reportStalePages } from "./GraphicsCrashMarker";
 import { syncHashedEmail } from "./HashedEmail";
 import type { HelpModal } from "./HelpModal";
-import "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import "./HomepagePromos";
 import { applyHudOpacity } from "./HudOpacity";
 import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
+import {
+  analyticsSession,
+  startAnalyticsSession,
+} from "./tracking/AnalyticsSession";
 // The LangSelector class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./LangSelector";
@@ -117,7 +120,6 @@ import {
   SendToggleGameStartTimer,
   SendUpdateGameConfigIntentEvent,
 } from "./LobbyEvents";
-import { resolveLoginReturn } from "./LoginTracking";
 import type { MatchmakingModal, MatchmakingMode } from "./Matchmaking";
 import {
   hideMenuChrome,
@@ -180,6 +182,7 @@ import type { SteamSkinDropModal } from "./SteamSkinDropModal";
 import type { StoreModal } from "./Store";
 import { initTelemetry } from "./Telemetry";
 import type { TokenLoginModal } from "./TokenLoginModal";
+import { resolveLoginReturn } from "./tracking/LoginTracking";
 import {
   clearTurnstilePass,
   hasValidTurnstilePass,
@@ -322,6 +325,7 @@ declare global {
     "matchmaking-requeue": CustomEvent<{ mode?: MatchmakingMode } | undefined>;
     userMeResponse: CustomEvent<UserMeResponse | false>;
     "session-cleared": CustomEvent;
+    "session-signed-in": CustomEvent;
     "leave-lobby": CustomEvent;
     "game-starting": CustomEvent;
     "menu-restored": CustomEvent;
@@ -1359,6 +1363,16 @@ class Client {
           ? applyUserMe(generation)(false)
           : getUserMe().then(applyUserMe(generation)),
       );
+    });
+
+    // The Android app's in-place Google sign-in before a Play purchase
+    // (Auth's googleSignInInPlace) has replaced the session: the same
+    // re-read, for the new account.
+    document.addEventListener("session-signed-in", () => {
+      invalidateUserMe();
+      snapshotLapseMarker();
+      const generation = ++authGeneration;
+      void getUserMe().then(applyUserMe(generation));
     });
 
     // Subscribe to the bridge directly rather than to the status bar's

@@ -56,7 +56,7 @@ const TROOPS = `text-xs font-bold text-white lg:text-base ${BAR_TEXT_SHADOW}`;
 const MAX_TROOPS = "lg:w-14";
 // In the middle of the bar below lg; from lg a chip in the grid's empty
 // first column.
-const RATE = `text-[11px] transition-colors duration-700 ${BAR_TEXT_SHADOW} lg:absolute lg:inset-y-0 lg:end-full lg:me-2 lg:w-[6.5rem] lg:justify-center lg:text-[13px] lg:drop-shadow-none`;
+const RATE = `max-lg:relative text-[11px] transition-colors duration-700 ${BAR_TEXT_SHADOW} lg:absolute lg:inset-y-0 lg:end-full lg:me-2 lg:w-[6.5rem] lg:justify-center lg:text-[13px] lg:drop-shadow-none`;
 const RATE_TREND = {
   up: "text-green-400 lg:bg-green-400/12",
   down: "text-orange-400 lg:bg-orange-400/14",
@@ -903,7 +903,7 @@ export class ControlPanel extends LitElement implements Controller {
         aria-label=${translateText("control_panel.attack_ratio_button", {
           percent: (this.attackRatio * 100).toFixed(0),
         })}
-        class="hidden items-center side-bar:flex ${RATIO_BUTTON} ${
+        class="relative hidden items-center side-bar:flex ${RATIO_BUTTON} ${
           RATIO_BUTTON_STATE[this._ratioPopupOpen ? "open" : "closed"]
         } ${this.tutorialHighlightClass("attack_ratio")}"
         translate="no"

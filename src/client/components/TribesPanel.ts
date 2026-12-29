@@ -17,7 +17,7 @@ import {
 } from "../Api";
 import { fetchCosmetics, InsufficientCurrency } from "../Cosmetics";
 import { showInGameConfirm } from "../InGameModal";
-import { openSignIn } from "../LoginTracking";
+import { openSignIn } from "../tracking/LoginTracking";
 import { translateText } from "../Utils";
 import "./InsufficientCurrencyDialog";
 import "./PlutoniumIcon";

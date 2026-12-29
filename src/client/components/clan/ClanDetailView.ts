@@ -19,7 +19,7 @@ import {
   refreshStaleCosmetics,
 } from "../../Cosmetics";
 import { on, whileConnected } from "../../Lifecycle";
-import { openSignIn } from "../../LoginTracking";
+import { openSignIn } from "../../tracking/LoginTracking";
 import "../ConfirmDialog";
 import "../CopyButton";
 import "./ClanBoostDialog";

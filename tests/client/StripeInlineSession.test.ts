@@ -11,8 +11,10 @@ vi.mock("../../src/client/Utils", async (importOriginal) => ({
 }));
 
 const tracked = vi.hoisted(() => [] as unknown[]);
-vi.mock("../../src/client/Analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/Analytics")>()),
+vi.mock("../../src/client/tracking/Analytics", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/client/tracking/Analytics")
+  >()),
   analytics: () => ({ track: (e: unknown) => tracked.push(e) }),
 }));
 

@@ -8,10 +8,10 @@ import {
   trackAdCreatives,
 } from "./AdForensics";
 import { adGatekeeper } from "./AdGatekeeper";
-import { startAdSlotTracking } from "./AdSlotTracking";
 import { all, on, whileConnected } from "./Lifecycle";
 import { menuChromeIsTornDown } from "./MenuChrome";
 import { reportEvent } from "./Telemetry";
+import { startAdSlotTracking } from "./tracking/AdSlotTracking";
 import { getGamesPlayed } from "./Utils";
 
 const STRAY_FRAME_SCAN_MS = 1000;
