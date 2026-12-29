@@ -25,6 +25,8 @@ const API_ERRORS: Record<ScenarioApiError, string> = {
   unpublished: "scenario_editor.error_unpublished",
   published: "scenario_editor.error_published",
   not_found: "scenario_editor.draft_not_found",
+  rate_limited: "scenario_editor.error_rate_limited",
+  server_error: "scenario_editor.error_server_error",
   request_failed: "scenario_editor.error_request_failed",
 };
 

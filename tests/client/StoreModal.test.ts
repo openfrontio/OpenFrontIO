@@ -25,7 +25,7 @@ import {
 import { modalRouter } from "../../src/client/ModalRouter";
 import { initNavigation } from "../../src/client/Navigation";
 import { saleCoversEverything, type StoreModal } from "../../src/client/Store";
-import type { StoreTracker } from "../../src/client/StoreTracking";
+import type { StoreTracker } from "../../src/client/tracking/StoreTracking";
 import {
   EFFECTS_KEY,
   PATTERN_KEY,
@@ -2478,6 +2478,22 @@ describe("StoreModal on the Play rail", () => {
     expect(modal.querySelector("cosmetic-card")).toBeNull();
     expect(modal.querySelector("custom-currency-card")).toBeNull();
     expect(modal.querySelector("[data-store-play-unavailable]")).toBeTruthy();
+  });
+
+  it("says iOS, not Google Play, in the iOS app", async () => {
+    (window as any).openfrontDesktop = { shell: { platform: "ios" } };
+    (window as any).Capacitor = {};
+    try {
+      const modal = await openPacks();
+
+      expect(modal.querySelector("cosmetic-card")).toBeNull();
+      expect(modal.querySelector("custom-currency-card")).toBeNull();
+      expect(
+        modal.querySelector("[data-store-play-unavailable]")?.textContent,
+      ).toContain("store.ios_unavailable");
+    } finally {
+      delete (window as any).Capacitor;
+    }
   });
 
   // A purchase updates the balance by sending the account afresh, and every

@@ -174,6 +174,48 @@ describe("PackedUnitUpdates", () => {
     }
   });
 
+  it("packs a silo's last departure and leaves it out for other units", () => {
+    const silo: UnitUpdate = {
+      type: GameUpdateType.Unit,
+      unitType: UnitType.MissileSilo,
+      troops: 0,
+      id: 7,
+      ownerID: 2,
+      lastOwnerID: undefined,
+      pos: 200,
+      lastPos: 200,
+      isActive: true,
+      reachedTarget: false,
+      targetable: true,
+      markedForDeletion: false,
+      health: 500,
+      underConstruction: false,
+      level: 3,
+      hasTrainStation: false,
+      missileTimerQueue: [1200, 1200, 1200],
+      lastDeparture: 1203,
+    };
+    const city: UnitUpdate = {
+      ...silo,
+      unitType: UnitType.City,
+      id: 8,
+      missileTimerQueue: [],
+      lastDeparture: undefined,
+    };
+
+    const { packedUnitUpdates, packedMissileTimers } = packUnitUpdatesFn([
+      silo,
+      city,
+    ]);
+    const [unpackedSilo, unpackedCity] = unpackUnitUpdatesFn(
+      packedUnitUpdates,
+      packedMissileTimers,
+    );
+
+    expect(unpackedSilo.lastDeparture).toBe(1203);
+    expect(unpackedCity.lastDeparture).toBeUndefined();
+  });
+
   it("unpacks multiple units with variable-length timer queues, train types, and transport states", () => {
     const units: UnitUpdate[] = [
       {

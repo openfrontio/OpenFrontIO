@@ -41,7 +41,7 @@ describe("TokenLoginModal — retry loop", () => {
   });
 
   afterEach(() => {
-    document.body.removeChild(modal);
+    modal.remove();
     vi.useRealTimers();
   });
 
@@ -94,6 +94,25 @@ describe("TokenLoginModal — retry loop", () => {
     await vi.advanceTimersByTimeAsync(15000);
     expect(tempTokenLoginMock).toHaveBeenCalledOnce();
     expect(showInGameAlertMock).not.toHaveBeenCalled();
+  });
+
+  it("cancels retries when the modal leaves the page while open", async () => {
+    tempTokenLoginMock.mockResolvedValue({ status: "retry" });
+
+    modal.openWithToken("tok");
+    expect(tempTokenLoginMock).toHaveBeenCalledOnce();
+    modal.remove();
+
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(tempTokenLoginMock).toHaveBeenCalledOnce();
+    expect(showInGameAlertMock).not.toHaveBeenCalled();
+
+    document.body.appendChild(modal);
+    await modal.updateComplete;
+    expect(modal.isOpen()).toBe(false);
+    expect(document.body.style.overflow).toBe("");
+    modal.open();
+    expect(modal.isOpen()).toBe(false);
   });
 
   it.each([

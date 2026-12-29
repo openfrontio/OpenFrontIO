@@ -5,6 +5,7 @@ import type {
   UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
 import { z } from "zod";
+import { all, on } from "./Lifecycle";
 import type { GameXpFetchResult } from "./ProgressionApi";
 import { projectProgress } from "./ProgressProjection";
 import { applyMultipliers } from "./XpMultipliers";
@@ -645,16 +646,12 @@ export function startProvisionalProgress(d: ProvisionalDeps): () => void {
     emitChanged();
     syncPolling();
   };
-  document.addEventListener("userMeResponse", onUserMe);
-  document.addEventListener("session-cleared", onSessionCleared);
-  document.addEventListener("visibilitychange", onVisible);
-  window.addEventListener("storage", onStorage);
-  removeListeners = () => {
-    document.removeEventListener("userMeResponse", onUserMe);
-    document.removeEventListener("session-cleared", onSessionCleared);
-    document.removeEventListener("visibilitychange", onVisible);
-    window.removeEventListener("storage", onStorage);
-  };
+  removeListeners = all(
+    on(document, "userMeResponse", onUserMe),
+    on(document, "session-cleared", onSessionCleared),
+    on(document, "visibilitychange", onVisible),
+    on(window, "storage", onStorage),
+  );
   return stopProvisionalProgress;
 }
 

@@ -37,6 +37,10 @@ export class OModal extends LitElement {
   @property({ type: Boolean })
   public hideCloseButton = false;
 
+  /** Clicking outside doesn't close it: the content has its own way out. */
+  @property({ type: Boolean })
+  public persistent = false;
+
   @property({ type: String })
   public title = "";
 
@@ -305,7 +309,8 @@ export class OModal extends LitElement {
           this.inline ? "compact:pb-[env(safe-area-inset-bottom)]" : ""
         }`;
 
-    const dismissOnBackdrop = !this.inline && !this.sidePanel;
+    const dismissOnBackdrop =
+      !this.inline && !this.sidePanel && !this.persistent;
 
     return html`
       <aside

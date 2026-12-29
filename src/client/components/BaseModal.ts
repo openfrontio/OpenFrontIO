@@ -1,5 +1,6 @@
 import { html, LitElement, type PropertyValues, TemplateResult } from "lit";
 import { property, query, state } from "lit/decorators.js";
+import { type Cleanup, on } from "../Lifecycle";
 import { modalRouter } from "../ModalRouter";
 import "./baseComponents/Modal";
 import type { OModal, OModalTab } from "./baseComponents/Modal";
@@ -182,6 +183,14 @@ export abstract class BaseModal extends LitElement {
     return this.isModalOpen;
   }
 
+  /** Open, and the last opened of the modals still open: Escape's to close. */
+  protected isTopModal(): boolean {
+    return (
+      this.isModalOpen &&
+      BaseModal.escapeStack[BaseModal.escapeStack.length - 1] === this
+    );
+  }
+
   /**
    * Open the modal. `args` is a loose bag forwarded to onOpen(). The router
    * passes parsed URL params; direct callers can pass whatever they want.
@@ -303,6 +312,7 @@ export abstract class BaseModal extends LitElement {
   }
 
   private static escapeStack: BaseModal[] = [];
+  private stopEscapeKey: Cleanup | null = null;
 
   private handleKeyDown = async (e: KeyboardEvent) => {
     if (
@@ -324,13 +334,15 @@ export abstract class BaseModal extends LitElement {
     this.isModalOpen = true;
     BaseModal.escapeStack = BaseModal.escapeStack.filter((m) => m !== this);
     BaseModal.escapeStack.push(this);
-    window.addEventListener("keydown", this.handleKeyDown);
+    this.stopEscapeKey?.();
+    this.stopEscapeKey = on(window, "keydown", this.handleKeyDown);
   }
 
   protected unregisterEscapeHandler() {
     this.isModalOpen = false;
     BaseModal.escapeStack = BaseModal.escapeStack.filter((m) => m !== this);
-    window.removeEventListener("keydown", this.handleKeyDown);
+    this.stopEscapeKey?.();
+    this.stopEscapeKey = null;
   }
 
   protected renderLoadingSpinner(

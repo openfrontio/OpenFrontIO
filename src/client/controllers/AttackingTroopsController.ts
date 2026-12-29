@@ -86,9 +86,10 @@ export class AttackingTroopsController implements Controller {
 
     const drive = () => {
       this.pushLabels();
-      requestAnimationFrame(drive);
+      frame = requestAnimationFrame(drive);
     };
-    requestAnimationFrame(drive);
+    let frame = requestAnimationFrame(drive);
+    return () => cancelAnimationFrame(frame);
   }
 
   getTickIntervalMs() {

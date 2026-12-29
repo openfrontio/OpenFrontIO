@@ -7,8 +7,10 @@ vi.mock("../../src/client/Auth", async (importOriginal) => ({
 }));
 
 const tracked = vi.hoisted(() => [] as unknown[]);
-vi.mock("../../src/client/Analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/Analytics")>()),
+vi.mock("../../src/client/tracking/Analytics", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/client/tracking/Analytics")
+  >()),
   analytics: () => ({ track: (e: unknown) => tracked.push(e) }),
 }));
 
@@ -81,7 +83,7 @@ describe("purchaseCosmeticPack", () => {
     const result = await purchaseCosmeticPack("starter");
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toMatch(/\/shop\/purchase\/pack$/);
+    expect(url).toMatch(/\/shop\/purchase\/pack\?client_platform=web$/);
     expect(init.method).toBe("POST");
     expect((init.headers as Record<string, string>).Authorization).toBe(
       "Bearer test",
@@ -283,7 +285,7 @@ describe("purchaseWithCurrency", () => {
     const result = await purchaseWithCurrency("flag", "pirate", "hard");
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toMatch(/\/shop\/purchase$/);
+    expect(url).toMatch(/\/shop\/purchase\?client_platform=web$/);
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({
       cosmeticType: "flag",

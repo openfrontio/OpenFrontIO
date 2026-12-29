@@ -35,3 +35,8 @@ export class SendSetLobbyScenarioEvent implements GameEvent {
 export class SendSetLobbyMapEvent implements GameEvent {
   constructor(public readonly customMap: SetLobbyMapIntent["customMap"]) {}
 }
+
+// The server refused a kick: the target outranks the lead mod who sent it.
+export class KickRefusedEvent implements GameEvent {
+  constructor(public readonly target: string) {}
+}

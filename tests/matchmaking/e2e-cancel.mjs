@@ -70,14 +70,40 @@ const dumpConsoles = () => {
   });
 };
 
-const fetchGameInfo = async (gameId) => {
+// GET /api/game/:id no longer lists the players, so who joined comes from the
+// admin-bot roster. start:server-dev fixes the dev server's key to this one.
+const ADMIN_BOT_KEY = "WARNING_DEV_ADMIN_BOT_KEY_DO_NOT_USE_IN_PRODUCTION";
+const fetchRoster = async (gameId) => {
   for (const worker of ["w0", "w1"]) {
     const res = await fetch(
-      `http://localhost:9000/${worker}/api/game/${gameId}`,
+      `http://localhost:9000/${worker}/api/adminbot/game/${gameId}/roster`,
+      { headers: { "x-admin-bot-key": ADMIN_BOT_KEY } },
     );
-    if (res.ok) return res.json();
+    if (res.status === 401) throw new Error("admin-bot key rejected");
+    if (res.ok) {
+      // One entry per person: a reconnect adds a second record for the same
+      // player, which must not count as another player joining.
+      const byPlayer = new Map();
+      for (const p of (await res.json()).players) {
+        byPlayer.set(p.publicId ?? p.clientID, p);
+      }
+      return [...byPlayer.values()];
+    }
   }
   return null;
+};
+
+// Whether any worker still holds the game. A failed read throws instead of
+// reading as "gone", so a refused request can't pass the pruned check.
+const gameExists = async (gameId) => {
+  for (const worker of ["w0", "w1"]) {
+    const res = await fetch(
+      `http://localhost:9000/${worker}/api/game/${gameId}/exists`,
+    );
+    if (!res.ok) throw new Error(`exists check failed (${res.status})`);
+    if ((await res.json()).exists === true) return true;
+  }
+  return false;
 };
 
 const c = makeChecker();
@@ -137,20 +163,21 @@ try {
     gameIds.every((id) => id === gameId),
   );
 
-  // The three live players join the game; the no-show must not.
+  // The three live players join the game; the no-show must not. The roster
+  // lists everyone who joined, including anyone who has since left.
   try {
     await waitFor(
       async () => {
-        const info = await fetchGameInfo(gameId);
-        return (info?.clients?.length ?? 0) === PLAYER_COUNT - 1;
+        const players = await fetchRoster(gameId);
+        return (players?.length ?? 0) === PLAYER_COUNT - 1;
       },
       {
         timeoutMs: 20000,
         intervalMs: 500,
-        label: "the three live players to join the game",
+        label: "three players to have joined the game",
       },
     );
-    c.check("three live players joined the game", true);
+    c.check("three players joined the game", true);
   } catch (err) {
     dumpConsoles();
     throw err;
@@ -226,10 +253,7 @@ try {
   // The cancelled game must be gone from the game server (pruned, never
   // started, nothing archived).
   await new Promise((r) => setTimeout(r, 2000));
-  c.check(
-    "cancelled game pruned from the server",
-    (await fetchGameInfo(gameId)) === null,
-  );
+  c.check("cancelled game pruned from the server", !(await gameExists(gameId)));
 
   const devLog = readFileSync("/tmp/dev.log", "utf8");
   c.check(

@@ -39,48 +39,46 @@ export class PrivilegeRefresher {
     return this.privilegeChecker ?? this.failOpenPrivilegeChecker;
   }
 
-  private async loadPrivilegeChecker(): Promise<void> {
+  // Never rejects: a failed refresh keeps the previous checker, so it is
+  // logged here once (warn while a checker is retained, error while none has
+  // ever loaded and get() is failing open) rather than again by PollingLoop.
+  async loadPrivilegeChecker(): Promise<void> {
     this.log.info(`Loading privilege checker`);
     try {
-      const fetchWithTimeout = async (url: string) => {
+      // Each request gets its own 5s budget covering both the response and
+      // its body, so a slow endpoint cannot use up the other one's timeout.
+      const fetchJson = async (url: string, label: string) => {
+        let response: Response;
+        let data: unknown;
         try {
-          return await fetch(url, {
+          response = await fetch(url, {
             signal: AbortSignal.timeout(5000),
             headers: { "x-api-key": this.apiKey },
           });
+          if (response.ok) data = await response.json();
         } catch (error) {
-          this.log.warn(`Failed to fetch ${url}: ${error}`);
-          return null;
+          throw new Error(`${label} request failed: ${error}`);
         }
+        if (!response.ok) {
+          throw new Error(`${label} HTTP error! status: ${response.status}`);
+        }
+        return data;
       };
 
-      const [cosmeticsResponse, reservedClanTagsResponse] = await Promise.all([
-        fetchWithTimeout(this.cosmeticsEndpoint),
-        fetchWithTimeout(this.reservedClanTagsEndpoint),
+      const [cosmeticsData, reservedClanTagsData] = await Promise.all([
+        fetchJson(this.cosmeticsEndpoint, "Cosmetics"),
+        // Reserved clan tags are critical: a missing or malformed list would
+        // make every non-member tag look fictional and let impersonation
+        // through. Fail the refresh so the previous (good) checker is
+        // retained instead.
+        fetchJson(this.reservedClanTagsEndpoint, "Reserved clan tags"),
       ]);
 
-      if (!cosmeticsResponse || !cosmeticsResponse.ok) {
-        throw new Error(
-          `Cosmetics HTTP error! status: ${cosmeticsResponse?.status ?? "network error"}`,
-        );
-      }
-
-      const cosmeticsData = await cosmeticsResponse.json();
       const result = CosmeticsSchema.safeParse(cosmeticsData);
-
       if (!result.success) {
         throw new Error(`Invalid cosmetics data: ${result.error.message}`);
       }
 
-      // Reserved clan tags are critical: a missing or malformed list would
-      // make every non-member tag look fictional and let impersonation
-      // through. Throw so the previous (good) checker is retained instead.
-      if (!reservedClanTagsResponse || !reservedClanTagsResponse.ok) {
-        throw new Error(
-          `Reserved clan tags HTTP error! status: ${reservedClanTagsResponse?.status ?? "network error"}`,
-        );
-      }
-      const reservedClanTagsData = await reservedClanTagsResponse.json();
       const reservedClanTagsResult =
         ReservedClanTagsResponseSchema.safeParse(reservedClanTagsData);
       if (!reservedClanTagsResult.success) {
@@ -101,8 +99,14 @@ export class PrivilegeRefresher {
         `Privilege checker loaded successfully (${reservedClanTags.size} reserved clan tags)`,
       );
     } catch (error) {
-      this.log.error(`Failed to load privilege checker:`, error);
-      throw error;
+      if (this.privilegeChecker !== null) {
+        this.log.warn(
+          `Failed to refresh privilege checker, keeping the previous one:`,
+          error,
+        );
+      } else {
+        this.log.error(`Failed to load privilege checker:`, error);
+      }
     }
   }
 }

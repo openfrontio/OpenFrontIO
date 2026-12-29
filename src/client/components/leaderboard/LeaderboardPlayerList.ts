@@ -1,11 +1,13 @@
 import { RankedType } from "@openfront/engine-api/game/GameTypes";
 import {
+  LeaderboardSeason,
   PlayerLeaderboardEntry,
   RankedLeaderboardEntry,
-  RankedLeaderboardResponse,
   SeasonStandingsResponse,
+  type UserMeResponse,
 } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
+import { shownStaffRole, type StaffRole } from "@openfront/shared/StaffTag";
 import { html, LitElement, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import {
@@ -17,7 +19,14 @@ import {
   getUserMe,
 } from "../../Api";
 import { loadModal } from "../../LazyModals";
+import { all, on, whileConnected } from "../../Lifecycle";
 import { isRealAccount } from "../../ProgressionAccount";
+import {
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+  withLatestStaffTag,
+} from "../../StaffTagEvents";
+import { lastUserMeResponse } from "../../UserMeBroadcast";
 import { translateText } from "../../Utils";
 import "../ffaRating/FfaTierBadge";
 import { formatSeasonDate, seasonTiming } from "../ffaRating/FfaSeason";
@@ -31,6 +40,7 @@ import {
 import "../ffaRating/OfstatsCredit";
 import { isPrestigedOrLegend, levelBadgeSlot } from "../LevelBadgeSlot";
 import "../PlayerName";
+import { seasonName } from "../SeasonName";
 
 /**
  * A ladder row. `uncertainty` and `tier` are present only once the API serves
@@ -46,6 +56,8 @@ type LadderRow = PlayerLeaderboardEntry & {
 interface FfaCalibration {
   publicId: string;
   username: string | null;
+  // The staff tag the player shows (null for none or hidden).
+  staffRole: StaffRole | null;
   calibrationGames: number;
   games: number;
   wins: number;
@@ -90,6 +102,7 @@ const toPlayerEntry = (entry: RankedLeaderboardEntry): LadderRow => ({
   rank: entry.rank,
   playerId: entry.public_id,
   accountUsername: entry.accountUsername,
+  staffRole: entry.staffRole,
   elo: entry.elo,
   games: entry.total,
   wins: entry.wins,
@@ -127,12 +140,11 @@ export class LeaderboardPlayerList extends LitElement {
   @state() private ffaCalibration: FfaCalibration | null = null;
   // The signed-in player's rating while the board's ± rule keeps them off it.
   @state() private ffaHidden: LadderRow | null = null;
-  @state() private ffaSeason: NonNullable<
-    RankedLeaderboardResponse["ffaSeason"]
-  > | null = null;
+  // The FFA rating's season, and the one 1v1 and 2v2 share.
+  @state() private ffaSeason: LeaderboardSeason | null = null;
+  @state() private rankedSeason: LeaderboardSeason | null = null;
   // The last season's frozen standings for this tab's ladder, while the
-  // banner's "last season" toggle is on. Every ladder shares one season
-  // calendar, so the banner's season is the 1v1/2v2 one too.
+  // banner's "last season" toggle is on.
   @state() private pastSeasonOpen = false;
   @state() private pastSeason: SeasonStandingsResponse | null = null;
   @state() private pastSeasonLoading = false;
@@ -167,6 +179,117 @@ export class LeaderboardPlayerList extends LitElement {
   private ffaRankGeneration = 0;
 
   @query(".scroll-container") private scrollContainer?: HTMLElement;
+
+  constructor() {
+    super();
+    // Your own rows follow "Show staff tag": from the profile already known
+    // when the list connects (it loads after Main's first broadcast), each
+    // later one, and each save Settings confirms.
+    whileConnected(this, () => {
+      const last = lastUserMeResponse();
+      if (last) this.followProfile(withLatestStaffTag(last.response));
+      return all(
+        on(document, "userMeResponse", (event: Event) =>
+          this.followProfile(
+            (event as CustomEvent<UserMeResponse | false>).detail,
+          ),
+        ),
+        on(document, STAFF_TAG_SAVED_EVENT, (event: Event) => {
+          const saved = (event as CustomEvent<StaffTagSaved>).detail;
+          const own = this.ownProfile;
+          if (own === null || own.publicId !== saved.publicId) return;
+          this.ownProfile = { ...own, show: saved.showStaffTag };
+          this.applyOwnStaffTag();
+        }),
+      );
+    });
+  }
+
+  // The signed-in player as their own rows need them: the real role and
+  // whether it may show (not hidden by the switch, not banned).
+  @state() private ownProfile: {
+    publicId: string;
+    role: StaffRole | null;
+    show: boolean;
+    banned: boolean;
+  } | null = null;
+
+  // Accounts that hid their tag while this list was open, until they show
+  // it again. Checked when rows are drawn, so a page that was loading, or
+  // the board's cached rows, can't bring the tag back, even after signing
+  // out. It only ever hides: a tag the board leaves off stays off.
+  @state() private tagHiddenFor: ReadonlySet<string> = new Set();
+
+  private followProfile(me: UserMeResponse | false): void {
+    this.ownProfile =
+      me === false
+        ? null
+        : {
+            publicId: me.player.publicId,
+            role: me.player.staffRole ?? null,
+            show: me.player.showStaffTag !== false,
+            banned: me.ban !== null && me.ban !== undefined,
+          };
+    this.applyOwnStaffTag();
+  }
+
+  private applyOwnStaffTag(): void {
+    const own = this.ownProfile;
+    // Signed out: an account that hid its tag stays hidden here.
+    if (own === null) return;
+    const shown = own.show && !own.banned ? own.role : null;
+    const hidden = new Set(this.tagHiddenFor);
+    if (shown === null) hidden.add(own.publicId);
+    else hidden.delete(own.publicId);
+    this.tagHiddenFor = hidden;
+    // Rows taken from the board: hiding clears their tag, so it can't come
+    // back once the mask lifts; showing waits for the board. Rows built from
+    // your own profile take the shown tag either way.
+    const fromBoard = <T extends LadderRow | null>(r: T): T =>
+      shown === null && r !== null && r.playerId === own.publicId
+        ? { ...r, staffRole: null }
+        : r;
+    const fromProfile = <T extends LadderRow | null>(r: T): T =>
+      r !== null && r.playerId === own.publicId
+        ? { ...r, staffRole: shown }
+        : r;
+    const ladder = <T extends LadderState>(l: T): T => ({
+      ...l,
+      entries: l.entries.map((r) => fromBoard(r)),
+      userEntry: fromBoard(l.userEntry),
+    });
+    if (shown === null) {
+      this.ladders = {
+        [RankedType.OneVOne]: ladder(this.ladders[RankedType.OneVOne]),
+        [RankedType.TwoVTwo]: ladder(this.ladders[RankedType.TwoVTwo]),
+        [RankedType.FreeForAll]: ladder(this.ladders[RankedType.FreeForAll]),
+      };
+      this.ffaRankLadders = Object.fromEntries(
+        Object.entries(this.ffaRankLadders).map(([rank, l]) => [
+          rank,
+          l === undefined ? l : ladder(l),
+        ]),
+      ) as typeof this.ffaRankLadders;
+      this.ffaAllRows = this.ffaAllRows.map((r) => fromBoard(r));
+    }
+    this.ffaHidden = fromProfile(this.ffaHidden);
+    this.ffaOwnRow = fromProfile(this.ffaOwnRow);
+    this.ffaPositionRow = fromProfile(this.ffaPositionRow);
+    if (this.ffaCalibration?.publicId === own.publicId) {
+      this.ffaCalibration = { ...this.ffaCalibration, staffRole: shown };
+    }
+    // ffaOwnRow is a plain field; the FFA board can draw from it directly.
+    this.requestUpdate();
+  }
+
+  // The staff tag to draw for a row of `publicId`.
+  private staffRoleOf(
+    publicId: string,
+    staffRole: StaffRole | null | undefined,
+  ): StaffRole | null {
+    if (this.tagHiddenFor.has(publicId)) return null;
+    return staffRole ?? null;
+  }
 
   // The FFA board is split by rank once the API serves ratings.
   private get ffaRankActive(): boolean {
@@ -276,8 +399,15 @@ export class LeaderboardPlayerList extends LitElement {
         : "1v1";
   }
 
+  // The selected tab's season.
+  private get season(): LeaderboardSeason | null {
+    return this.rankedType === RankedType.FreeForAll
+      ? this.ffaSeason
+      : this.rankedSeason;
+  }
+
   private togglePastSeason() {
-    if (this.pastSeasonOpen || this.ffaSeason === null) {
+    if (this.pastSeasonOpen || this.season === null) {
       this.pastSeasonOpen = false;
       this.pastSeasonLoading = false;
       this.pastSeasonRequest++;
@@ -288,11 +418,12 @@ export class LeaderboardPlayerList extends LitElement {
   }
 
   private async loadPastSeason() {
-    if (this.ffaSeason === null) return;
+    const { season } = this;
+    if (season === null) return;
     const request = ++this.pastSeasonRequest;
     this.pastSeasonLoading = true;
     const standings = await fetchSeasonStandings(
-      this.ffaSeason.number - 1,
+      season.number - 1,
       this.ladderKey(),
     );
     if (request !== this.pastSeasonRequest) return;
@@ -330,8 +461,8 @@ export class LeaderboardPlayerList extends LitElement {
         data-past-season-title
         class="px-4 py-3 text-sm font-bold uppercase tracking-wider text-orange-300"
       >
-        ${translateText("leaderboard_modal.past_season_title", {
-          n: this.pastSeason.season,
+        ${translateText("leaderboard_modal.past_season_standings", {
+          season: seasonName(this.ladderKey(), this.pastSeason.season),
         })}
       </h3>
       <table class="w-full text-sm border-collapse">
@@ -467,8 +598,10 @@ export class LeaderboardPlayerList extends LitElement {
         return;
       }
 
-      // A fresh load replaces it: between seasons the API sends none.
+      // A fresh load replaces them: between seasons the API sends none.
       this.ffaSeason = result.ffaSeason ?? (reset ? null : this.ffaSeason);
+      this.rankedSeason =
+        result.rankedSeason ?? (reset ? null : this.rankedSeason);
 
       const userJustLoaded = !this.currentUserIdLoaded;
       if (!this.currentUserIdLoaded) {
@@ -490,6 +623,7 @@ export class LeaderboardPlayerList extends LitElement {
             ? {
                 publicId: userMe.player.publicId,
                 username: userMe.player.username ?? null,
+                staffRole: shownStaffRole(userMe.player),
                 calibrationGames: ffa.calibrationGames,
                 games: ffa.games ?? 0,
                 wins: ffa.wins ?? 0,
@@ -508,6 +642,7 @@ export class LeaderboardPlayerList extends LitElement {
             rank: 0,
             playerId: userMe.player.publicId,
             accountUsername: userMe.player.username ?? null,
+            staffRole: shownStaffRole(userMe.player),
             elo: ffa.elo,
             games,
             wins,
@@ -527,6 +662,7 @@ export class LeaderboardPlayerList extends LitElement {
                 rank: 0,
                 playerId: userMe.player.publicId,
                 accountUsername: userMe.player.username ?? null,
+                staffRole: shownStaffRole(userMe.player),
                 elo: ffa.elo,
                 games: ffa.games ?? 0,
                 wins: ffa.wins ?? 0,
@@ -911,6 +1047,7 @@ export class LeaderboardPlayerList extends LitElement {
                   class="min-w-0 flex-1"
                   .username=${entry.accountUsername}
                   .publicId=${entry.playerId}
+                  .staffRole=${this.staffRoleOf(entry.playerId, entry.staffRole)}
                   .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                   .onNameClick=${() => this.openProfile(entry.playerId)}
                 ></player-name>
@@ -982,6 +1119,7 @@ export class LeaderboardPlayerList extends LitElement {
                 class="min-w-0"
                 .username=${me.username}
                 .publicId=${me.publicId}
+                .staffRole=${this.staffRoleOf(me.publicId, me.staffRole)}
                 .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                 .onNameClick=${() => this.openProfile(me.publicId)}
               ></player-name>
@@ -1033,6 +1171,7 @@ export class LeaderboardPlayerList extends LitElement {
                 class="min-w-0"
                 .username=${me.accountUsername}
                 .publicId=${me.playerId}
+                .staffRole=${this.staffRoleOf(me.playerId, me.staffRole)}
                 .nameClass=${"font-bold text-white truncate text-base hover:underline"}
                 .onNameClick=${() => this.openProfile(me.playerId)}
               ></player-name>
@@ -1068,11 +1207,11 @@ export class LeaderboardPlayerList extends LitElement {
     `;
   }
 
-  // Which season the live FFA board is in. The API sends it, so a new season
+  // Which season the selected board is in. The API sends it, so a new season
   // needs no client release.
   private renderSeasonLabel() {
-    if (this.ffaSeason === null) return nothing;
-    const { number, startDate, endDate } = this.ffaSeason;
+    if (this.season === null) return nothing;
+    const { number, startDate, endDate } = this.season;
     // The API refuses these, so this only guards against a bad response.
     if (endDate && endDate < startDate) return nothing;
     const timing = endDate
@@ -1105,7 +1244,7 @@ export class LeaderboardPlayerList extends LitElement {
             <h2
               class="text-2xl font-black uppercase italic leading-none tracking-wide sm:text-4xl"
             >
-              ${translateText("ffa_rating.season", { n: number })}
+              ${seasonName(this.ladderKey(), number)}
             </h2>
             ${
               number >= 2
@@ -1117,9 +1256,12 @@ export class LeaderboardPlayerList extends LitElement {
                     ${
                       this.pastSeasonOpen
                         ? translateText("leaderboard_modal.current_season")
-                        : translateText("leaderboard_modal.past_season", {
-                            n: number - 1,
-                          })
+                        : translateText(
+                            "leaderboard_modal.past_season_results",
+                            {
+                              season: seasonName(this.ladderKey(), number - 1),
+                            },
+                          )
                     }
                   </button>`
                 : nothing
@@ -1369,6 +1511,7 @@ export class LeaderboardPlayerList extends LitElement {
               class="min-w-0 flex-1"
               .username=${player.accountUsername}
               .publicId=${player.playerId}
+              .staffRole=${this.staffRoleOf(player.playerId, player.staffRole)}
               .nameClass=${"font-bold text-blue-300 truncate text-base hover:underline"}
               .onNameClick=${() => this.openProfile(player.playerId)}
             ></player-name>
@@ -1563,10 +1706,9 @@ export class LeaderboardPlayerList extends LitElement {
       this.rankedType === RankedType.FreeForAll &&
       (this.ffaCalibration !== null || this.ffaHidden !== null);
     const ratingLive = this.ffaRatingLive;
-    // The season banner: on the live FFA board, and on 1v1/2v2, which share
-    // its calendar.
+    // The season banner: on 1v1 and 2v2, and on the FFA board once it's live.
     const showSeason =
-      this.ffaSeason !== null &&
+      this.season !== null &&
       (ratingLive || this.rankedType !== RankedType.FreeForAll);
     if (
       this.hasLoadedPlayers &&

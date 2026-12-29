@@ -45,6 +45,7 @@ function makeUnit(
     targetTile: null,
     troops: 0,
     missileTimerQueue: [],
+    lastDeparture: 0,
     level: 1,
     veterancy: 0,
     hasTrainStation: false,

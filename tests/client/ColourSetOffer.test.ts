@@ -171,7 +171,9 @@ describe("Api colour-set calls", () => {
     );
     expect(result).toEqual({ ok: true, amount: 120 });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(String(url)).toMatch(/\/shop\/purchase\/colour-set$/);
+    expect(String(url)).toMatch(
+      /\/shop\/purchase\/colour-set\?client_platform=web$/,
+    );
     expect(JSON.parse(init.body)).toEqual({
       patternName: "stripes",
       colorPaletteNames: ["Blue", "Cyan"],

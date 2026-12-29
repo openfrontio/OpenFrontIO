@@ -48,6 +48,11 @@ export type ScenarioApiError =
   // A version was published, so the scenario can't be renamed or deleted.
   | "published"
   | "not_found"
+  // Too many requests in a short time.
+  | "rate_limited"
+  // The API answered, but failed (5xx).
+  | "server_error"
+  // No answer, or one this build doesn't know.
   | "request_failed";
 
 /** A scenario as its owner sees it. */
@@ -125,6 +130,8 @@ const ScenarioDetailSchema = z.object({
   name: z.string(),
   description: z.string(),
   createdAt: z.string(),
+  /** The author's name; absent from older APIs, and null when unknown. */
+  author: z.string().nullable().optional(),
   versions: z.array(ScenarioVersionSchema).min(1),
   /** Players' votes; absent from older APIs. */
   upvotes: z.int().optional(),
@@ -134,6 +141,8 @@ const ScenarioDetailSchema = z.object({
     .object({ id: ID, version: z.int().positive(), name: z.string() })
     .nullable()
     .optional(),
+  /** Its Steam Workshop item; null for none, absent from older APIs. */
+  workshopItemId: z.string().nullable().optional(),
 });
 export type ScenarioDetail = z.infer<typeof ScenarioDetailSchema>;
 
@@ -238,6 +247,8 @@ async function errorFor(
   }
   if (res.status === 400) return "rejected";
   if (res.status === 404) return "not_found";
+  if (res.status === 429) return "rate_limited";
+  if (res.status >= 500) return "server_error";
   return "request_failed";
 }
 
@@ -558,6 +569,7 @@ export async function createScenarioDraft(
 export async function renameScenarioDraft(
   scenario: MyScenario,
   name: string,
+  save: typeof saveScenarioDocument = saveScenarioDocument,
 ): Promise<OwnScenario | ScenarioApiError> {
   const loaded = await loadScenarioDocument(scenario.id);
   if (typeof loaded === "string") return loaded;
@@ -569,7 +581,7 @@ export async function renameScenarioDraft(
       meta: { ...blank.meta, description: scenario.description },
     };
     const doc = { ...base, meta: { ...base.meta, name } };
-    const saved = await saveScenarioDocument(scenario.id, doc);
+    const saved = await save(scenario.id, doc);
     // The editor opens it with that document, unless it took it meanwhile:
     // under the new name too.
     if (
@@ -581,7 +593,7 @@ export async function renameScenarioDraft(
     }
     return saved;
   }
-  return saveScenarioDocument(scenario.id, {
+  return save(scenario.id, {
     ...loaded,
     meta: { ...loaded.meta, name },
   });

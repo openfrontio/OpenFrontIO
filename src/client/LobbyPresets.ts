@@ -49,6 +49,8 @@ export const LobbyPresetConfigSchema = z.object({
   overtimeStartMinutes: z.number().int().min(1).max(120).optional(),
 
   // Host-specific options
+  winThreshold: z.boolean().optional(),
+  winThresholdValue: z.number().min(10).max(99.9).optional(),
   spawnImmunity: z.boolean().optional(),
   spawnImmunityDurationMinutes: z.number().int().min(0).max(120).optional(),
   playerLimit: z.boolean().optional(),

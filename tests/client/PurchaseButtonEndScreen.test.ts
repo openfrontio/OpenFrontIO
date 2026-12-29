@@ -22,6 +22,7 @@ const { InsufficientCurrencyDialog } =
   await import("../../src/client/components/InsufficientCurrencyDialog");
 const { clearPendingPurchase, peekPendingPurchase } =
   await import("../../src/client/components/inventory/PendingPurchase");
+const { gamePortal } = await import("../../src/client/GamePortal");
 void PurchaseButton;
 
 type Button = InstanceType<typeof PurchaseButton>;
@@ -403,6 +404,25 @@ describe("end-screen shortfall box", () => {
     expect(window.location.hash).toBe(
       "#modal=store&tab=packs&from=insufficient_currency",
     );
+  });
+
+  // Game portals have no checkout: the shortfall is told, with no top-up.
+  it("on a game portal, short of Plutonium: no top-up, close only", async () => {
+    const portal = vi.spyOn(gamePortal, "isOnGamePortal").mockReturnValue(true);
+    try {
+      const box = await show(PLUTONIUM);
+      expect(box.textContent).toContain('"amount":220');
+      expect(action(box, "top-up")).toBeNull();
+      expect(action(box, "close")).not.toBeNull();
+      dialog.remove();
+      const confirm = (await showPlain({
+        ...PLUTONIUM,
+        leavesGame: false,
+      })) as HTMLElement & { buttons: string };
+      expect(confirm.buttons).toBe("none");
+    } finally {
+      portal.mockRestore();
+    }
   });
 
   it("the Store's box is as today", async () => {

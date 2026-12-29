@@ -349,6 +349,19 @@ export class ServerEnv {
   static adminBotHeader(): string {
     return "x-admin-bot-key";
   }
+  // Shared secret the site Worker sends to read GET /api/game/:id for link
+  // previews. Undefined when unset: the route then answers anyone with the
+  // trimmed preview (no roster), instead of only the Worker and the people in
+  // the game. An empty value (an unset deploy secret reaches the container as
+  // `LOBBY_PREVIEW_KEY=`) counts as unset. Set it on a deployment once its
+  // Worker sends the header.
+  static lobbyPreviewKey(): string | undefined {
+    const v = process.env.LOBBY_PREVIEW_KEY;
+    return v && v.length > 0 ? v : undefined;
+  }
+  static lobbyPreviewHeader(): string {
+    return "x-lobby-preview-key";
+  }
   static allowedFlares(): string[] | undefined {
     const raw = process.env.ALLOWED_FLARES;
     if (!raw) return undefined;

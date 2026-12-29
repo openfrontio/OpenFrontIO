@@ -3,6 +3,7 @@ import { html, LitElement, nothing, render, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { desktopQuit, requestDesktopQuit } from "../DesktopShell";
 import { whenModalLoaded } from "../LazyModals";
+import { all, on, whileConnected } from "../Lifecycle";
 import type { JoinLobbyEvent } from "../Main";
 import { closeMobileSidebar } from "../Navigation";
 import { getCurrentLanguage, translateText } from "../Utils";
@@ -48,23 +49,22 @@ export class NavUtilityIcons extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener("showPage", this._onShowPage);
-    document.addEventListener("click", this.handleDocumentClick);
-    // The panel hangs off document.body, so the in-game rule that hides the
-    // nav never reaches it: close it when a game starts.
-    document.addEventListener("game-starting", this.closeNotifications);
-    window.addEventListener("keydown", this.handleKeyDown);
-    window.addEventListener("resize", this.closeNotifications);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "showPage", this._onShowPage),
+        on(document, "click", this.handleDocumentClick),
+        // The panel hangs off document.body, so the in-game rule that hides the
+        // nav never reaches it: close it when a game starts.
+        on(document, "game-starting", this.closeNotifications),
+        on(window, "keydown", this.handleKeyDown),
+        on(window, "resize", this.closeNotifications),
+      ),
+    );
   }
 
   disconnectedCallback() {
-    window.removeEventListener("showPage", this._onShowPage);
-    document.removeEventListener("click", this.handleDocumentClick);
-    document.removeEventListener("game-starting", this.closeNotifications);
-    window.removeEventListener("keydown", this.handleKeyDown);
-    window.removeEventListener("resize", this.closeNotifications);
     this.removeNotificationsPanel();
     super.disconnectedCallback();
   }
@@ -94,8 +94,19 @@ export class NavUtilityIcons extends LitElement {
 
     const rect = trigger.getBoundingClientRect();
     panel.style.top = `${rect.bottom + 8}px`;
-    panel.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
     render(this.renderNotificationsMenu(), panel);
+    const shouldCenter =
+      window.innerWidth < window.innerHeight ||
+      rect.right - panel.offsetWidth < 8;
+    if (shouldCenter) {
+      panel.style.left = "50%";
+      panel.style.right = "auto";
+      panel.style.transform = "translateX(-50%)";
+    } else {
+      panel.style.left = "";
+      panel.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+      panel.style.transform = "";
+    }
     if (createdPanel) {
       panel.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     }

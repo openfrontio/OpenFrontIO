@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchPublicPlayerProgressMock = vi.hoisted(() => vi.fn());
+const trackProgressionViewMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../src/client/Api", () => ({
   fetchPublicPlayerProfile: vi.fn(async () => ({
@@ -22,6 +23,16 @@ vi.mock("../../src/client/ProgressionApi", () => ({
   fetchPublicPlayerProgress: fetchPublicPlayerProgressMock,
   fetchProgressionConfig: vi.fn(async () => false),
 }));
+
+vi.mock(
+  "../../src/client/tracking/ProgressionTracking",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../src/client/tracking/ProgressionTracking")
+    >()),
+    trackProgressionView: trackProgressionViewMock,
+  }),
+);
 
 vi.mock("../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn(async () => {}),
@@ -186,6 +197,61 @@ describe("Player profile Progression tab", () => {
     // A fresh opening of the profile pops in again.
     modal.open({ publicID: "abcd1234", tab: "progression" });
     expect((await shown()).classList.contains("pp-anim")).toBe(true);
+  });
+
+  it("sends a progression_view each time the tab shows, without the player", async () => {
+    fetchPublicPlayerProgressMock.mockResolvedValue(withProgress);
+    modal.open({ publicID: "abcd1234" });
+    await settle(() => {
+      expect(tabText()).toContain("account_modal.tab_progression");
+    });
+    expect(trackProgressionViewMock).not.toHaveBeenCalled();
+
+    modal.setActiveTab("progression");
+    await settle(() => {
+      expect(trackProgressionViewMock).toHaveBeenCalledTimes(1);
+    });
+    expect(trackProgressionViewMock).toHaveBeenCalledWith({
+      source: "profile",
+      own: false,
+      level: 30,
+      prestige: 2,
+    });
+
+    modal.setActiveTab("stats");
+    modal.setActiveTab("progression");
+    await settle(() => {
+      expect(trackProgressionViewMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("sends the link as the source of a profile opened on the tab", async () => {
+    fetchPublicPlayerProgressMock.mockResolvedValue(withProgress);
+    await openOnProgression();
+    expect(trackProgressionViewMock).toHaveBeenCalledTimes(1);
+    expect(trackProgressionViewMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "link", own: false }),
+    );
+
+    // Picked again by hand: the profile's own tab.
+    modal.setActiveTab("stats");
+    modal.setActiveTab("progression");
+    await settle(() => {
+      expect(trackProgressionViewMock).toHaveBeenCalledTimes(2);
+    });
+    expect(trackProgressionViewMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "profile" }),
+    );
+  });
+
+  it("sends no progression_view for a player without progress", async () => {
+    fetchPublicPlayerProgressMock.mockResolvedValue(false);
+    modal.open({ publicID: "abcd1234", tab: "progression" });
+    await settle(() => {
+      expect(fetchPublicPlayerProgressMock).toHaveBeenCalled();
+      expect(modal.querySelector("player-stats-tree-view")).not.toBeNull();
+    });
+    expect(trackProgressionViewMock).not.toHaveBeenCalled();
   });
 
   it("has no tab for a player without progress", async () => {
@@ -391,6 +457,20 @@ describe("Player profile Progression tab", () => {
           HTMLElement & { confirmedLevel: number | null }
         >("profile-progression");
         expect(el?.confirmedLevel).toBe(30);
+      });
+    });
+
+    it("sends the viewer's own profile as theirs, at the level shown", async () => {
+      await runCheck();
+      modal.open({ publicID: "abcd1234", tab: "progression" });
+      await settle(() => {
+        expect(trackProgressionViewMock).toHaveBeenCalledTimes(1);
+      });
+      expect(trackProgressionViewMock).toHaveBeenCalledWith({
+        source: "link",
+        own: true,
+        level: 32,
+        prestige: 2,
       });
     });
 

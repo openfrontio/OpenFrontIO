@@ -18,6 +18,7 @@ import {
   unpackLevelBadge,
 } from "@openfront/shared/LevelBadgeWire";
 import { createRandomName } from "@openfront/shared/SharedUtil";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 import { ClientInfo } from "@openfront/shared/WireSchemas";
 import { LitElement, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -41,6 +42,7 @@ import {
   stillBackdropStyle,
 } from "./card/StillCardBackdrop";
 import "./LevelBadge";
+import { staffTagTemplate, staffTagText } from "./StaffTag";
 
 function sameBadge(
   a: LevelBadge | undefined,
@@ -71,7 +73,10 @@ export class LobbyTeamView extends LitElement {
   @property({ type: String }) lobbyCreatorClientID: string = "";
   @property({ type: String }) currentClientID: string = "";
   @property({ attribute: "team-count" }) teamCount: TeamCountConfig = 2;
-  @property({ type: Function }) onKickPlayer?: (clientID: string) => void;
+  @property({ type: Function }) onKickPlayer?: (
+    clientID: string,
+    displayName?: string,
+  ) => void;
   @property({ type: Function }) onToggleNameReveal?: (clientID: string) => void;
   @property({ type: Array }) nameReveals: string[] = [];
   @property({ type: Boolean }) anonymizeNames: boolean = false;
@@ -258,10 +263,10 @@ export class LobbyTeamView extends LitElement {
         ? html`<span class="ml-2 text-[11px] text-green-300"
             >(${translateText("host_modal.host_badge")})</span
           >`
-        : this.onKickPlayer
+        : this.onKickPlayer && client.clientID !== this.currentClientID
           ? html`<button
               class="remove-player-btn ml-2"
-              @click=${() => this.onKickPlayer?.(client.clientID)}
+              @click=${() => this.onKickPlayer?.(client.clientID, displayName)}
               aria-label=${translateText("host_modal.remove_player", {
                 username: displayName,
               })}
@@ -296,7 +301,7 @@ export class LobbyTeamView extends LitElement {
         class="px-2 py-1 rounded-sm mb-1 text-xs text-white border break-words ${activeClass}"
         style=${ifDefined(this.tagBackdrop(client))}
       >
-        ${this.renderLevelBadge(client, badgeSlot)}${displayName}
+        ${this.renderLevelBadge(client, badgeSlot)}${this.renderClientName(client)}
         ${this.renderVerifiedBadge(client)} ${this.renderFriendBadge(client)}
       </div>`;
     }
@@ -307,7 +312,7 @@ export class LobbyTeamView extends LitElement {
       <span class="flex items-center gap-1 min-w-0">
         ${this.renderLevelBadge(client, badgeSlot)}<span
           class="truncate text-white"
-          >${displayName}</span
+          >${this.renderClientName(client)}</span
         >
         ${this.renderVerifiedBadge(client)} ${this.renderFriendBadge(client)}
       </span>
@@ -414,7 +419,7 @@ export class LobbyTeamView extends LitElement {
       style=${ifDefined(this.tagBackdrop(client))}
     >
       <span class="text-white"
-        >${this.renderLevelBadge(client, false)}${displayName}
+        >${this.renderLevelBadge(client, false)}${this.renderClientName(client)}
         ${this.renderVerifiedBadge(client)}
         ${this.renderFriendBadge(client)}</span
       >
@@ -424,10 +429,10 @@ export class LobbyTeamView extends LitElement {
           ? html`<span class="host-badge"
               >(${translateText("host_modal.host_badge")})</span
             >`
-          : this.onKickPlayer
+          : this.onKickPlayer && client.clientID !== this.currentClientID
             ? html`<button
                 class="remove-player-btn"
-                @click=${() => this.onKickPlayer?.(client.clientID)}
+                @click=${() => this.onKickPlayer?.(client.clientID, displayName)}
                 aria-label=${translateText("host_modal.remove_player", {
                   username: displayName,
                 })}
@@ -521,7 +526,9 @@ export class LobbyTeamView extends LitElement {
                     >
                       <span class="flex items-center gap-1 min-w-0">
                         ${this.renderLevelBadge(p, badgeSlot)}
-                        <span class="truncate text-white">${displayName}</span>
+                        <span class="truncate text-white"
+                          >${this.renderClientName(p)}</span
+                        >
                         ${this.renderVerifiedBadge(p)}
                         ${this.renderFriendBadge(p)}
                       </span>
@@ -715,7 +722,29 @@ export class LobbyTeamView extends LitElement {
     return preview.players.some((p) => this.isCurrentPlayer(p));
   }
 
+  // The staff tag this viewer may see for `client`: the server leaves it off
+  // anonymized entries, and it is withheld while the viewer anonymizes other
+  // players' names locally, like the verified check.
+  private visibleStaff(client: ClientInfo): StaffRole | undefined {
+    if (this.userSettings.anonymousNames() && !this.isCurrentPlayer(client)) {
+      return undefined;
+    }
+    return client.staff;
+  }
+
+  // The name as shown: the staff tag, coloured, in place of the clan tag;
+  // otherwise getClientDisplayName's text.
+  private renderClientName(client: ClientInfo) {
+    const staff = this.visibleStaff(client);
+    if (staff === undefined) return this.getClientDisplayName(client);
+    return html`${staffTagTemplate(staff, true, "")} ${client.username}`;
+  }
+
   private getClientDisplayName(client: ClientInfo): string {
+    const staff = this.visibleStaff(client);
+    if (staff !== undefined) {
+      return `${staffTagText(staff)} ${client.username}`;
+    }
     const full = formatPlayerDisplayName(client.username, client.clanTag);
     if (!this.userSettings.anonymousNames()) {
       return full;

@@ -1,6 +1,7 @@
 import { MAX_USERNAME_LENGTH } from "@openfront/engine-api/Schemas";
 import { describe, expect, it } from "vitest";
 import type { JoinVerifyResponse } from "../../src/server/JoinVerify";
+import { needsPreStartStaffRecheck } from "../../src/server/StaffRecheck";
 import {
   AdmissionTarget,
   clampApprovedUsername,
@@ -320,6 +321,32 @@ describe("createAdmissionGuard", () => {
     guard.rollback();
     expect(target.wasAdmitted(pid)).toBe(false);
     expect(guard.wasAdmittedThisAttempt()).toBe(false);
+  });
+});
+
+describe("needsPreStartStaffRecheck", () => {
+  it("looks a staff player's pre-start reconnect up again", () => {
+    expect(
+      needsPreStartStaffRecheck({
+        startMessageBuilt: false,
+        storedWearsStaff: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("skips the lookup for everyone else, and once the start message is built", () => {
+    expect(
+      needsPreStartStaffRecheck({
+        startMessageBuilt: false,
+        storedWearsStaff: false,
+      }),
+    ).toBe(false);
+    expect(
+      needsPreStartStaffRecheck({
+        startMessageBuilt: true,
+        storedWearsStaff: true,
+      }),
+    ).toBe(false);
   });
 });
 

@@ -15,8 +15,18 @@ export type Group = readonly ResolvedCosmetic[];
 export interface FeaturedSections {
   /** The running flash sale's item, while the player can buy it. */
   deal: Group | undefined;
-  /** New items, newest first, without the deal item. */
+  /**
+   * New items, newest first, without the deal item or anything the
+   * seasonal row shows.
+   */
   new: Group[];
+  /**
+   * The calendar season's row (Christmas, say), shown after New: first
+   * what New would show (a swap's Back and Classic arrivals included), in
+   * New's order, then the rest in the API's order. It keeps an item that
+   * is both new and seasonal: New skips every seasonal item.
+   */
+  seasonal: Group[];
   /** The swap's announced leavers (the store's Today tab only). */
   leaving: Group[];
   /** Items in their last chance (the store's Today tab only). */
@@ -130,13 +140,17 @@ export function storeGroups(items: readonly ResolvedCosmetic[]): Group[] {
 
 /**
  * The Featured sections from the purchasable items, `rowLength` a row. The
- * store's Today tab passes its own lists (`today`); each item shows once, in
- * the first section it fits: deal, new, leaving, last chance, sale.
+ * store's Today tab passes its own lists (`today`) and the calendar season's
+ * cards (`seasonal`). Each item shows once, in the first section it fits:
+ * deal, seasonal, new, leaving, last chance, sale. Seasonal is shown after
+ * New but picked before it, and New skips every seasonal item, so the
+ * season's row keeps an item that is both.
  */
 export function featuredSections(
   items: readonly ResolvedCosmetic[],
   rowLength: number,
   today?: TodayLists,
+  seasonal: readonly Group[] = [],
 ): FeaturedSections {
   const onSale = newOrSaleGroups(items, "sale");
   const deal = flashGroup(onSale);
@@ -153,8 +167,46 @@ export function featuredSections(
     for (const group of shown) for (const item of group) taken.add(item.key);
     return shown;
   };
-  const fresh = row(today?.new ?? newOrSaleGroups(items, "new"));
+  // What New would show: the merged New view while a swap runs (new items
+  // plus the week's Back and Classic arrivals), else the new items. Read
+  // once, so the row and New agree and no group is split twice.
+  const newList = today?.new ?? newOrSaleGroups(items, "new");
+  // The season's row leads with what New would show, in New's order, then
+  // the rest in the API's order. New skips every seasonal item, shown in
+  // the row or not: the season's row keeps them, and leads with them, so a
+  // seasonal item New would have shown still shows.
+  const newRank = new Map<string, number>();
+  newList.forEach((group, index) => {
+    for (const item of group)
+      if (!newRank.has(item.key)) newRank.set(item.key, index);
+  });
+  const ranked = seasonal.map((group) => ({
+    group,
+    rank: Math.min(...group.map((item) => newRank.get(item.key) ?? Infinity)),
+  }));
+  const season = row([
+    ...ranked
+      .filter(({ rank }) => rank !== Infinity)
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ group }) => group),
+    ...ranked.filter(({ rank }) => rank === Infinity).map(({ group }) => group),
+  ]);
+  const seasonalKeys = new Set(
+    seasonal.flatMap((group) => group.map((item) => item.key)),
+  );
+  const fresh = row(
+    newList.filter(
+      (group) => !group.some((item) => seasonalKeys.has(item.key)),
+    ),
+  );
   const leaving = row(today?.leaving ?? []);
   const lastChance = row(today?.lastChance ?? []);
-  return { deal, new: fresh, leaving, lastChance, sale: row(onSale) };
+  return {
+    deal,
+    new: fresh,
+    seasonal: season,
+    leaving,
+    lastChance,
+    sale: row(onSale),
+  };
 }

@@ -56,6 +56,8 @@ const ERROR_KEYS: Record<ScenarioPlayError, string> = {
   unpublished: "scenario_picker.error.request_failed",
   published: "scenario_picker.error.request_failed",
   not_found: "scenario_picker.error.not_found",
+  rate_limited: "scenario_picker.error.rate_limited",
+  server_error: "scenario_picker.error.server_error",
   request_failed: "scenario_picker.error.request_failed",
   too_large: "scenario_picker.error.too_large",
   format: "scenario_picker.error.incompatible",

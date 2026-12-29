@@ -179,7 +179,8 @@ describe("AccountModal — after a prestige", () => {
     // The player card replaces the compact profile card for an owner; the
     // Prestige press must not go with it.
     const me = userMe(AT_100, [REWARD]);
-    me.player.flares = ["playerCard:standard"];
+    me.player.flares = ["cardBackground:bg_pacific"];
+    me.player.card = { background: "bg_pacific", trackers: [] };
     (modal as unknown as { userMeResponse: UserMeResponse }).userMeResponse =
       me;
     await settle();
@@ -198,7 +199,8 @@ describe("AccountModal — after a prestige", () => {
 
   it("a card owner who can't prestige sees the XP bar, no Prestige", async () => {
     const me = userMe({ ...AT_100, canPrestige: false });
-    me.player.flares = ["playerCard:standard"];
+    me.player.flares = ["cardBackground:bg_pacific"];
+    me.player.card = { background: "bg_pacific", trackers: [] };
     (modal as unknown as { userMeResponse: UserMeResponse }).userMeResponse =
       me;
     await settle();

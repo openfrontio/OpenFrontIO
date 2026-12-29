@@ -1,6 +1,7 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, LitElement } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
+import { on, whileConnected } from "../Lifecycle";
 import { getCurrentLanguage, translateText } from "../Utils";
 import "./baseComponents/Modal";
 import type { OModal } from "./baseComponents/Modal";
@@ -41,14 +42,11 @@ export class BannedModal extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMeResponse);
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.onUserMeResponse);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, "userMeResponse", this.onUserMeResponse),
+    );
   }
 
   updated() {

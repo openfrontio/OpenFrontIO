@@ -15,6 +15,7 @@ import { z } from "zod";
 import { getApiBase } from "./ApiBase";
 import { ClientEnv } from "./ClientEnv";
 import { isDesktopShell } from "./DesktopShell";
+import { type Cleanup, on } from "./Lifecycle";
 import { pagePin } from "./PagePin";
 import { isReplayShellHost } from "./VersionedReplay";
 
@@ -124,6 +125,7 @@ let lastAttempt: { at: number; failed: boolean } | null = null;
 let pickedLetter: string | null = null;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let polling = false;
+let stopListening: Cleanup | null = null;
 // A match is running (setServerListInGame). See scheduleNextPoll.
 let inGame = false;
 // A beat came due while the heartbeat was paused (hidden tab, or in a match)
@@ -446,7 +448,7 @@ export function startServerListPolling(): void {
     return;
   }
   polling = true;
-  document.addEventListener("visibilitychange", onVisibilityChange);
+  stopListening = on(document, "visibilitychange", onVisibilityChange);
   runPoll();
 }
 
@@ -454,7 +456,8 @@ export function startServerListPolling(): void {
 export function stopServerListPolling(): void {
   polling = false;
   beatSkipped = false;
-  document.removeEventListener("visibilitychange", onVisibilityChange);
+  stopListening?.();
+  stopListening = null;
   if (pollTimer !== null) {
     clearTimeout(pollTimer);
     pollTimer = null;

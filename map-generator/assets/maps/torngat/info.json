@@ -4,7 +4,7 @@
   "name": "Torngat",
   "display_name": "Torngat Mountains",
   "translation_key": "map.torngat",
-  "categories": ["north_america", "new"],
+  "categories": ["north_america"],
   "author": "Tristar, nikas",
   "location": { "lat": 59.2, "lon": -64.3 },
   "description": "OpenFront's Christmas 2026 map, chosen because the land formation looks like a Christmas tree. A rugged Arctic Cordillera range with deep fjords, jagged peaks, and ancient Precambrian rock that form a peninsula, located at the northern tip of Labrador and Quebec. Credit to Nikas for making the star decoration",
@@ -59,13 +59,13 @@
     {
       "id": "background",
       "placement": "water",
-      "alpha": 0.6,
+      "alpha": 0,
       "nukeable": false
     },
     {
       "id": "star",
       "placement": "water",
-      "alpha": 1,
+      "alpha": 0,
       "nukeable": true
     }
   ],

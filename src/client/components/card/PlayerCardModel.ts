@@ -5,6 +5,7 @@ import type {
   PlayerCardRefs,
   TrackerStat,
 } from "@openfront/shared/PlayerCardSchemas";
+import type { StaffRole } from "@openfront/shared/StaffTag";
 
 // Everything one player card shows, resolved: equipped items looked up in
 // the catalogue (an item the catalogue doesn't have is null, so the card
@@ -14,6 +15,8 @@ import type {
 export interface PlayerCardView {
   username: string;
   clanTag: string | null;
+  // The staff tag, shown in place of the clan tag. Display only.
+  staff?: StaffRole;
   // Null for a player without a level (progression off, level hidden).
   badge: LevelBadge | null;
   background: {
@@ -29,6 +32,7 @@ export interface PlayerCardView {
 interface PlayerCardInput {
   username: string;
   clanTag: string | null;
+  staff?: StaffRole;
   badge: LevelBadge | null;
   card?: PlayerCard | PlayerCardRefs | null;
 }
@@ -47,6 +51,7 @@ export function buildPlayerCardView(
   return {
     username: input.username,
     clanTag: input.clanTag,
+    ...(input.staff === undefined ? {} : { staff: input.staff }),
     badge: input.badge,
     background:
       bg === undefined
@@ -86,7 +91,8 @@ export function defaultPlayerCardView(
 }
 
 // A tracker's value as the card shows it: win rate as a whole percent
-// ("57%"), the rest through formatTracker.
+// ("57%"), the rest through formatTracker. Gold runs to billions, so it is
+// short everywhere ("8.8B").
 export function formatTrackerValue(
   stat: TrackerStat,
   value: number,
@@ -95,17 +101,22 @@ export function formatTrackerValue(
   if (stat === "win_rate" && Number.isFinite(value)) {
     return `${Math.round(value)}%`;
   }
-  return formatTracker(value, compact);
+  return formatTracker(value, compact || stat === "gold_earned");
 }
 
-// A tracker's value: "38,912", or "38.9k" / "1.2M" where space is short.
+// A tracker's value: "38,912", or "38.9k" / "1.2M" / "8.8B" where space is
+// short.
 // "—" for a value that isn't known (NaN: the Inventory's preview of a stat
 // the server hasn't sent).
 export function formatTracker(value: number, compact: boolean): string {
   if (!Number.isFinite(value)) return "—";
   if (!compact || Math.abs(value) < 1000) return value.toLocaleString();
   const [divisor, suffix] =
-    Math.abs(value) >= 1_000_000 ? [1_000_000, "M"] : [1000, "k"];
+    Math.abs(value) >= 1_000_000_000
+      ? [1_000_000_000, "B"]
+      : Math.abs(value) >= 1_000_000
+        ? [1_000_000, "M"]
+        : [1000, "k"];
   const shown = Math.floor((value / divisor) * 10) / 10;
   return `${shown % 1 === 0 ? shown.toFixed(0) : shown.toFixed(1)}${suffix}`;
 }

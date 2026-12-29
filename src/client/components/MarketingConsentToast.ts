@@ -2,6 +2,7 @@ import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { setMarketingConsent } from "../Api";
+import { on, whileConnected } from "../Lifecycle";
 import { translateText } from "../Utils";
 
 /**
@@ -40,14 +41,11 @@ export class MarketingConsentToast extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMeResponse);
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.onUserMeResponse);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, "userMeResponse", this.onUserMeResponse),
+    );
   }
 
   // Record an explicit decision ("Yes please" -> approved, "No thanks" ->

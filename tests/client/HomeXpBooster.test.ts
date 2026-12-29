@@ -136,6 +136,20 @@ afterEach(() => {
 });
 
 describe("<home-xp-booster>", () => {
+  it("calls only a 2x booster Double XP", async () => {
+    const el = await mount("column");
+    setPlacement("column");
+    const small = { ...booster("f", 10, "active"), multiplierPermille: 1100 };
+    sendProfile([small]);
+    await settle(el);
+    expect(el.textContent).toContain("1.1x");
+    expect(el.textContent).toContain("xp_booster.heading_one");
+    expect(el.textContent).not.toContain("xp_booster.home_title");
+    sendProfile([booster("a", 2, "active")]);
+    await settle(el);
+    expect(el.textContent).toContain("xp_booster.home_title");
+  });
+
   it("renders nothing without an unused or running booster", async () => {
     const el = await mount();
     for (const list of [undefined, [], [booster("q", 5, "queued")]]) {
@@ -508,6 +522,95 @@ describe("<home-xp-booster>", () => {
       side: "right",
     });
     expect(localStorage.getItem("xpBoosterCardExpanded")).toBeNull();
+  });
+
+  describe("with the footer", () => {
+    let footer: HTMLElement;
+    let top: number;
+
+    const scrollTo = (y: number) => {
+      top = y;
+      window.dispatchEvent(new Event("scroll"));
+    };
+    const footerAway = () => scrollTo(HEIGHT + 50);
+    const footerShown = () => scrollTo(HEIGHT - 100);
+    const dragBy = (el: HTMLElement, dx: number, dy: number) => {
+      pointer("pointerdown", 1200, 400, el);
+      pointer("pointermove", 1200 + dx, 400 + dy, window);
+      pointer("pointerup", 1200 + dx, 400 + dy, window);
+    };
+    const savedBottom = () =>
+      JSON.parse(localStorage.getItem("xpBoosterCardPosition")!).bottom;
+
+    beforeEach(() => {
+      const wrapper = document.createElement("page-footer");
+      footer = document.createElement("footer");
+      wrapper.append(footer);
+      document.body.append(wrapper);
+      top = HEIGHT + 50;
+      footer.getBoundingClientRect = () => new DOMRect(0, top, WIDTH, 100);
+    });
+
+    afterEach(() => {
+      document.body.className = "";
+    });
+
+    async function card() {
+      const el = await mount();
+      sendProfile(READY);
+      await el.updateComplete;
+      return el;
+    }
+
+    it("rises above it as it scrolls into view, then goes back", async () => {
+      const el = await card();
+      expect(el.style.bottom).toBe("80px");
+      footerShown();
+      expect(el.style.bottom).toBe("108px");
+      footerAway();
+      expect(el.style.bottom).toBe("80px");
+
+      dragBy(el, 0, 300);
+      expect(el.style.bottom).toBe("8px");
+      footerShown();
+      expect(el.style.bottom).toBe("108px");
+      footerAway();
+      expect(el.style.bottom).toBe("8px");
+    });
+
+    it("moves when a theme's overhang comes with a body class", async () => {
+      const el = await card();
+      footerShown();
+      footer.style.setProperty("--footer-overhang", "24px");
+      document.body.classList.add("christmas-theme");
+      await settle(el);
+      expect(el.style.bottom).toBe("132px");
+    });
+
+    it("a drag along or onto it keeps the card's own lower spot", async () => {
+      const el = await card();
+      footerShown();
+      // Sideways, with a little upwards drift.
+      dragBy(el, -100, -3);
+      expect(el.style.bottom).toBe("108px");
+      expect(savedBottom()).toBe(80);
+      dragBy(el, 0, 60);
+      expect(el.style.bottom).toBe("108px");
+      expect(savedBottom()).toBe(80);
+      footerAway();
+      expect(el.style.bottom).toBe("80px");
+    });
+
+    it("a drag clear of it, or down to it from above, saves where it lands", async () => {
+      const el = await card();
+      footerShown();
+      dragBy(el, 0, -100);
+      expect(savedBottom()).toBe(208);
+      dragBy(el, 0, 300);
+      expect(savedBottom()).toBe(108);
+      footerAway();
+      expect(el.style.bottom).toBe("108px");
+    });
   });
 
   it("a drag ending off the card doesn't eat the next click", async () => {

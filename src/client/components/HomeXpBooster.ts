@@ -2,6 +2,7 @@ import type { UserMeResponse, XpBooster } from "@openfront/shared/ApiSchemas";
 import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { isDesktopShell } from "../DesktopShell";
+import { all, type Cleanup, on, whileConnected } from "../Lifecycle";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { translateText } from "../Utils";
@@ -16,6 +17,7 @@ import {
   adCovers,
   clampOffset,
   currentPlacement,
+  footerInset,
   onPlacement,
   type Placement,
   type Position,
@@ -45,6 +47,8 @@ const DRAG_THRESHOLD_PX = 5;
 // Wide enough to float over the page (Tailwind's sm); narrower, it's in the
 // page under the name and doesn't move.
 const FLOATING_QUERY = "(min-width: 640px)";
+// Its distance from the bottom until it's dragged (PlayPage's sm:bottom-20).
+const DEFAULT_BOTTOM_PX = 80;
 // How often to look for an ad over the card: ads load and swap on their own
 // schedule, with nothing to listen for.
 const AD_CHECK_MS = 1000;
@@ -181,6 +185,8 @@ export class HomeXpBooster extends LitElement {
     startY: number;
     fromLeft: number;
     fromBottom: number;
+    // Its own spot before the drag, which the footer may have raised it from.
+    ownBottom: number;
     moved: boolean;
   } | null = null;
   // Set by a drag, so the click that ends it doesn't also open or close.
@@ -195,6 +201,7 @@ export class HomeXpBooster extends LitElement {
   };
 
   private stopPlacement: (() => void) | null = null;
+  private stopFollowingPointer: Cleanup | null = null;
 
   private readonly onPlacement = (next: Placement) => {
     this.placement = next;
@@ -221,12 +228,32 @@ export class HomeXpBooster extends LitElement {
     this.checkAds();
   };
 
+  // The footer scrolls with the page and the card doesn't: keep the card
+  // above it as it comes into view, and let it back down after.
+  private readonly onFooterMoved = () => {
+    if (!this.floating()) return;
+    this.place();
+    if (this.pickingKind !== null) this.placePicker();
+  };
+
+  // The footer also moves when the page above it grows or shrinks.
+  private readonly pageSize =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(this.onFooterMoved);
+
+  // As do a theme's snow and opening or closing a page: both are body classes.
+  private readonly bodyClass = new MutationObserver(this.onFooterMoved);
+
   private floating(): boolean {
     // No matchMedia (an old embed, a test DOM): treat it as a phone.
     return window.matchMedia?.(FLOATING_QUERY).matches ?? false;
   }
 
-  /** Puts it where the player dragged it, kept inside the window. */
+  /**
+   * Puts it where the player dragged it, kept inside the window and above
+   * the footer.
+   */
   private place(): void {
     if (this.variant !== "floating") return;
     // While an ad covers it, it keeps its spot (so it can tell when the ad
@@ -234,18 +261,29 @@ export class HomeXpBooster extends LitElement {
     const covered = this.floating() && this.placement === "column";
     this.style.visibility = covered ? "hidden" : "";
     this.style.pointerEvents = covered ? "none" : "";
-    if (this.position === null || !this.floating()) {
+    if (!this.floating()) {
       this.style.removeProperty("left");
       this.style.removeProperty("right");
       this.style.removeProperty("bottom");
       return;
     }
     const { width, height } = this.getBoundingClientRect();
+    const bottom = clampOffset(
+      this.position?.bottom ?? DEFAULT_BOTTOM_PX,
+      height,
+      window.innerHeight,
+      footerInset(),
+    );
+    this.style.bottom = `${bottom}px`;
+    if (this.position === null) {
+      this.style.removeProperty("left");
+      this.style.removeProperty("right");
+      return;
+    }
     const x = `${clampOffset(this.position.x, width, window.innerWidth)}px`;
     // One side set, the other let go, so the card grows inwards.
     this.style.left = this.position.side === "left" ? x : "auto";
     this.style.right = this.position.side === "right" ? x : "auto";
-    this.style.bottom = `${clampOffset(this.position.bottom, height, window.innerHeight)}px`;
   }
 
   /** The half of the window it's in: on the left it's drawn mirrored. */
@@ -285,13 +323,17 @@ export class HomeXpBooster extends LitElement {
       startY: e.clientY,
       fromLeft: rect.left,
       fromBottom: window.innerHeight - rect.bottom,
+      ownBottom: this.position?.bottom ?? DEFAULT_BOTTOM_PX,
       moved: false,
     };
     // Followed on the window: a quick flick leaves the card before the
     // drag has started, and it would hear nothing after that.
-    window.addEventListener("pointermove", this.onPointerMove);
-    window.addEventListener("pointerup", this.onPointerUp);
-    window.addEventListener("pointercancel", this.onPointerUp);
+    this.stopFollowing();
+    this.stopFollowingPointer = all(
+      on(window, "pointermove", this.onPointerMove),
+      on(window, "pointerup", this.onPointerUp),
+      on(window, "pointercancel", this.onPointerUp),
+    );
   };
 
   private readonly onPointerMove = (e: PointerEvent) => {
@@ -337,20 +379,26 @@ export class HomeXpBooster extends LitElement {
     // Save where it actually ended up, after keeping it on screen.
     const rect = this.getBoundingClientRect();
     const side = this.position?.side ?? "right";
+    const bottom = Math.round(window.innerHeight - rect.bottom);
+    // Left resting on the footer, that height is the footer's doing: keep its
+    // own spot if that's lower, to go back to once the footer has gone.
+    const footer = footerInset();
+    const lowest = clampOffset(0, rect.height, window.innerHeight, footer);
+    const onFooter = footer > 0 && bottom <= lowest + DRAG_THRESHOLD_PX;
     this.position = {
       side,
       x: Math.round(
         side === "left" ? rect.left : window.innerWidth - rect.right,
       ),
-      bottom: Math.round(window.innerHeight - rect.bottom),
+      bottom: onFooter ? Math.min(drag.ownBottom, bottom) : bottom,
     };
     savePosition(this.position);
+    this.place();
   };
 
   private stopFollowing(): void {
-    window.removeEventListener("pointermove", this.onPointerMove);
-    window.removeEventListener("pointerup", this.onPointerUp);
-    window.removeEventListener("pointercancel", this.onPointerUp);
+    this.stopFollowingPointer?.();
+    this.stopFollowingPointer = null;
   }
 
   private readonly onClickCapture = (e: MouseEvent) => {
@@ -359,15 +407,30 @@ export class HomeXpBooster extends LitElement {
     e.stopPropagation();
     e.preventDefault();
   };
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this.onUserMe),
+        ...(this.variant === "floating"
+          ? [
+              on(window, "resize", this.onResize),
+              on(window, "scroll", this.onFooterMoved, { passive: true }),
+              on(this, "pointerdown", this.onPointerDown),
+              on(this, "click", this.onClickCapture, true),
+            ]
+          : []),
+      ),
+    );
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
-    document.addEventListener("userMeResponse", this.onUserMe);
     this.stopPlacement = onPlacement(this.onPlacement);
     this.placement = currentPlacement();
     if (this.variant === "floating") {
-      window.addEventListener("resize", this.onResize);
-      this.addEventListener("pointerdown", this.onPointerDown);
-      this.addEventListener("click", this.onClickCapture, true);
+      this.pageSize?.observe(document.body);
+      this.bodyClass.observe(document.body, { attributeFilter: ["class"] });
       if (!isDesktopShell()) {
         this.adTimer = setInterval(this.checkAds, AD_CHECK_MS);
       }
@@ -378,15 +441,13 @@ export class HomeXpBooster extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.onUserMe);
     this.stopPlacement?.();
     this.stopPlacement = null;
-    window.removeEventListener("resize", this.onResize);
+    this.pageSize?.disconnect();
+    this.bodyClass.disconnect();
     if (this.adTimer !== null) clearInterval(this.adTimer);
     this.adTimer = null;
-    this.removeEventListener("pointerdown", this.onPointerDown);
     this.stopFollowing();
-    this.removeEventListener("click", this.onClickCapture, true);
   }
 
   // Opening or closing the card changes its size: keep it on screen.
@@ -459,7 +520,7 @@ export class HomeXpBooster extends LitElement {
   /** Picks the picker's side of the card, and how tall it can be there. */
   private placePicker(): void {
     const { top, bottom } = this.getBoundingClientRect();
-    const below = window.innerHeight - bottom;
+    const below = window.innerHeight - bottom - footerInset();
     this.pickerBelow = top < PICKER_ROOM_PX && below > top;
     this.pickerMaxHeight = Math.max(
       0,
@@ -617,7 +678,12 @@ export class HomeXpBooster extends LitElement {
         >
         <span
           class="whitespace-nowrap text-lg font-black uppercase italic leading-tight tracking-wide text-bright-white"
-          >${translateText(text.title)}</span
+          >${translateText(
+            // Not every XP booster is 2x: the feedback poll's is 1.1x.
+            kind === "xp" && (active ?? unused[0]).multiplierPermille !== 2000
+              ? "xp_booster.heading_one"
+              : text.title,
+          )}</span
         >
         <span class="text-xs text-dawn-blue"
           >${

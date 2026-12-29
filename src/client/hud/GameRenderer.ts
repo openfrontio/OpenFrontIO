@@ -11,7 +11,7 @@ import { StructureHighlightController } from "../controllers/StructureHighlightC
 import { ViewModeController } from "../controllers/ViewModeController";
 import { WarshipSelectionController } from "../controllers/WarshipSelectionController";
 import { GameStartingModal } from "../GameStartingModal";
-import { migrateLegacyGraphicsSettings } from "../GraphicsPresets";
+import { type Cleanup, on } from "../Lifecycle";
 import { MapRenderer } from "../render/gl";
 import { TransformHandler } from "../TransformHandler";
 import { UIState } from "../UIState";
@@ -226,12 +226,6 @@ export function createRenderer(
     };
   }
 
-  // Ran from the graphics modal's init() before that modal was folded into the
-  // settings modal's Graphics tab. Still game start, so a player who tuned
-  // their graphics before presets existed keeps that snapshot whether or not
-  // they ever open settings.
-  migrateLegacyGraphicsSettings(userSettings);
-
   const unitDisplay = document.querySelector("unit-display") as UnitDisplay;
   if (!(unitDisplay instanceof UnitDisplay)) {
     console.error("unit display not found");
@@ -324,6 +318,7 @@ export function createRenderer(
   tutorialPanel.eventBus = eventBus;
   tutorialPanel.userSettings = userSettings;
   tutorialPanel.uiState = uiState;
+  inGamePromo.tutorialPanel = tutorialPanel;
 
   const onboardingOverlay = document.querySelector(
     "onboarding-overlay",
@@ -383,8 +378,10 @@ export function createRenderer(
     playerPanel,
     headsUpMessage,
     multiTabModal,
-    inGamePromo,
+    // Before inGamePromo: the panel decides on its first tick whether it's
+    // up, and the promo keeps its ad away while it is.
     tutorialPanel,
+    inGamePromo,
     onboardingOverlay,
     alertFrame,
     performanceOverlay,
@@ -439,6 +436,7 @@ export class GameRenderer {
   ) {}
 
   private canvasSizeObserver: ResizeObserver | null = null;
+  private stopResize: Cleanup | null = null;
 
   private onResize = () => {
     this.transformHandler.updateCanvasBoundingRect();
@@ -457,7 +455,8 @@ export class GameRenderer {
       }
     }
 
-    window.addEventListener("resize", this.onResize);
+    this.stopResize?.();
+    this.stopResize = on(window, "resize", this.onResize);
     this.canvasSizeObserver = this.transformHandler.observeCanvasSize();
 
     //show whole map on startup
@@ -465,7 +464,8 @@ export class GameRenderer {
   }
 
   dispose() {
-    window.removeEventListener("resize", this.onResize);
+    this.stopResize?.();
+    this.stopResize = null;
     this.canvasSizeObserver?.disconnect();
     this.canvasSizeObserver = null;
     for (const layer of this.layers) {
