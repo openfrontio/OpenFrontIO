@@ -24,6 +24,7 @@ import {
   updateAccountNavButton,
 } from "../NavAccountButton";
 import { closeMobileSidebar } from "../Navigation";
+import { updatePortalNavButton } from "../PortalAccountButton";
 import { levelFraction } from "../Progression";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
@@ -150,6 +151,7 @@ export class NavAccountMenu extends LitElement {
           () => {
             const cached = latestUserMeResponse();
             if (cached !== null) updateAccountNavButton(cached);
+            void updatePortalNavButton();
           },
         ),
         on(document, "click", this.handleDocumentClick),

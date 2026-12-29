@@ -4,7 +4,9 @@ import "../../src/client/components/baseComponents/stats/DiscordUserHeader";
 import type { DiscordUserHeader } from "../../src/client/components/baseComponents/stats/DiscordUserHeader";
 import "../../src/client/components/baseComponents/stats/SteamUserHeader";
 import type { SteamUserHeader } from "../../src/client/components/baseComponents/stats/SteamUserHeader";
+import { gamePortal } from "../../src/client/GamePortal";
 import { updateAccountNavButton } from "../../src/client/NavAccountButton";
+import { updatePortalNavButton } from "../../src/client/PortalAccountButton";
 import {
   STREAMER_MODE_KEY,
   STREAMER_MODE_MASK,
@@ -138,5 +140,45 @@ describe("Streamer Mode", () => {
 
     updateAccountNavButton(steamMe);
     expect(avatar.classList.contains("hidden")).toBe(true);
+  });
+
+  it("hides portal avatars on the nav account button when enabled", async () => {
+    document.body.innerHTML = `
+      <button data-account-trigger>
+        <img data-account-avatar class="hidden" />
+        <span data-account-person-icon></span>
+        <span data-account-email-badge class="hidden"></span>
+        <span data-account-signin-text></span>
+      </button>
+    `;
+    const onPortalSpy = vi
+      .spyOn(gamePortal, "isOnGamePortal")
+      .mockReturnValue(true);
+    const profileSpy = vi
+      .spyOn(gamePortal, "getUserProfile")
+      .mockResolvedValue({
+        username: "portal_player",
+        profilePictureUrl: "https://example.com/portal-avatar.png",
+      });
+    try {
+      await updatePortalNavButton();
+      const avatar = document.querySelector<HTMLImageElement>(
+        "[data-account-avatar]",
+      )!;
+      const personIcon = document.querySelector<HTMLElement>(
+        "[data-account-person-icon]",
+      )!;
+      expect(avatar.classList.contains("hidden")).toBe(false);
+      expect(personIcon.classList.contains("hidden")).toBe(true);
+
+      new UserSettings().toggleStreamerMode();
+      await updatePortalNavButton();
+      expect(avatar.classList.contains("hidden")).toBe(true);
+      expect(avatar.hasAttribute("src")).toBe(false);
+      expect(personIcon.classList.contains("hidden")).toBe(false);
+    } finally {
+      onPortalSpy.mockRestore();
+      profileSpy.mockRestore();
+    }
   });
 });

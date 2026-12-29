@@ -662,7 +662,8 @@ export class AccountModal extends BaseModal {
             </div>
             <div class="flex flex-col items-center gap-3">
               ${
-                user.profilePictureUrl !== null
+                user.profilePictureUrl !== null &&
+                !this.userSettings.streamerMode()
                   ? html`<img
                       src=${user.profilePictureUrl}
                       alt=${user.username}
