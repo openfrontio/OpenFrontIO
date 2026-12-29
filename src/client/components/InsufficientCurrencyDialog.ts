@@ -1,9 +1,16 @@
 import { html, LitElement, nothing, render as litRender } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { InsufficientCurrency } from "../Cosmetics";
+import { gamePortal } from "../GamePortal";
 import { translateText } from "../Utils";
 import "./ConfirmDialog";
 import { rememberPendingPurchase } from "./inventory/PendingPurchase";
+
+// Game portals have no checkout: a Plutonium shortfall there is told, with
+// no way to the Store.
+function canTopUp(info: InsufficientCurrency): boolean {
+  return info.canTopUp && !gamePortal.isOnGamePortal();
+}
 
 /**
  * Shown when the player can't afford a cosmetic. Set `.info` to display it and
@@ -154,6 +161,7 @@ export class InsufficientCurrencyDialog extends LitElement {
 
   private renderBox(info: InsufficientCurrency) {
     const leaving = this.leaving;
+    const topUp = canTopUp(info);
     const heading = leaving
       ? translateText("store.top_up_leaves_game_title")
       : translateText("store.insufficient_currency_title", {
@@ -181,7 +189,7 @@ export class InsufficientCurrencyDialog extends LitElement {
             true,
           ),
         ]
-      : info.canTopUp
+      : topUp
         ? [
             info.capsPrice === undefined
               ? nothing
@@ -246,6 +254,7 @@ export class InsufficientCurrencyDialog extends LitElement {
   render() {
     const info = this.info;
     if (!info || info.leavesGame) return nothing;
+    const topUp = canTopUp(info);
     return html`<confirm-dialog
       .heading=${translateText("store.insufficient_currency_title", {
         currency: info.currency,
@@ -258,9 +267,9 @@ export class InsufficientCurrencyDialog extends LitElement {
       variant="warning"
       .wide=${true}
       .showClose=${true}
-      .buttons=${info.canTopUp ? "confirmOnly" : "none"}
+      .buttons=${topUp ? "confirmOnly" : "none"}
       .confirmText=${
-        info.canTopUp
+        topUp
           ? translateText("store.purchase_currency", {
               currency: info.currency,
             })

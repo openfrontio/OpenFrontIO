@@ -19,6 +19,13 @@ export const CloseCode = {
   ModeRetired: 4104,
   // A casual queue outside its opening hours. Terminal.
   QueueClosed: 4105,
+  // A staff warning waits to be acknowledged. Terminal. Both the matchmaking
+  // service and the game server send it.
+  WarningPending: 4106,
+  // Sent by the client, never the server: the player chose to leave. Any
+  // other close may be a dropped connection the client will come back from,
+  // which the server treats differently (see GameServer.handleClientDisconnect).
+  Left: 4200,
 } as const;
 
 export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
@@ -50,6 +57,7 @@ export const CloseReason = {
   NotTrusted: "close_reason.not_trusted",
   ModeRetired: "close_reason.mode_retired",
   QueueClosed: "close_reason.queue_closed",
+  WarningPending: "close_reason.warning_pending",
   LobbyFull: "close_reason.lobby_full",
   WrongWorker: "close_reason.wrong_worker",
   InternalError: "close_reason.internal_error",

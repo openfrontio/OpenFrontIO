@@ -47,6 +47,7 @@ import {
   ServerNewLobbyMessage,
   ServerPongMessage,
   ServerPrestartMessageSchema,
+  ServerKickRefusedMessage,
   ServerRedirectMessage,
   ServerStartGameMessage,
   ServerTurnMessage,
@@ -89,8 +90,10 @@ import { BOOST_HOLD_MS } from "./LobbyBoost";
 import { nationCountForConfig, resolveTeamIndices } from "./LobbyTeams";
 import {
   friendsLookup,
+  hasStaffTrackers,
   NameVisibility,
   withoutPublicId,
+  withoutStaffTrackers,
 } from "./NameVisibility";
 import { poolTargetFor } from "./PoolRouting";
 import { Roster } from "./Roster";
@@ -158,6 +161,11 @@ const KICK_REASON_LOBBY_CREATOR = "kick_reason.lobby_creator";
 const KICK_REASON_ADMIN = "kick_reason.admin";
 const KICK_REASON_HOST_LEFT = "kick_reason.host_left";
 const KICK_REASON_MATCH_CANCELLED = "kick_reason.match_cancelled";
+
+// How long an unstarted private lobby waits for a host whose connection
+// dropped. A phone suspends the app as soon as its player switches away (to
+// paste the invite link, say), and the connection goes with it.
+export const HOST_RECONNECT_GRACE_MS = 60 * 1000;
 
 export interface GameServerOptions {
   id: string;
@@ -346,6 +354,9 @@ export class GameServer {
   public readonly createdAt: number;
   public gameConfig: GameConfig;
   private creatorPersistentID?: string;
+  // When the host's connection dropped, while the lobby waits for them to
+  // come back (see handleClientDisconnect). Cleared when they rejoin.
+  private hostDroppedAt?: number;
   private startsAt?: number;
   private publicGameType?: PublicGameType;
   // Scheduled public lobbies only: when a player paid to boost the lobby to
@@ -404,7 +415,7 @@ export class GameServer {
         zbinCtx: () => this.zbinCtx,
         serverTick: () => this.turns.length,
         onMessage: (client, msg) => this.handleClientMessage(client, msg),
-        onClose: (client) => this.handleClientDisconnect(client),
+        onClose: (client, code) => this.handleClientDisconnect(client, code),
         kick: (clientID, reasonKey) => this.kickClient(clientID, reasonKey),
       },
       undefined,
@@ -599,14 +610,37 @@ export class GameServer {
         if (stamped.clientID === target) {
           return finish({ status: 400, error: "cannot kick yourself" });
         }
+        // A host kicks anyone from their own unlisted lobby. A lead mod who
+        // is kicking as staff cannot remove an admin.
+        const asHost = actor.isLobbyCreator && !this.isListed();
+        if (
+          actor.isLeadMod === true &&
+          !asHost &&
+          isAdminRole(this.clients.get(target)?.role)
+        ) {
+          const kicker = this.clients.get(actor.clientID);
+          if (kicker?.ws.readyState === WebSocket.OPEN) {
+            kicker.ws.send(
+              encodeServerMessage(
+                {
+                  type: "kick_refused",
+                  target,
+                } satisfies ServerKickRefusedMessage,
+                this.zbinCtx,
+              ),
+            );
+          }
+          return finish({ status: 403, error: "cannot kick an admin" });
+        }
         const reason =
-          actor.isAdmin && !actor.isLobbyCreator
+          (actor.isAdmin || actor.isLeadMod === true) && !asHost
             ? KICK_REASON_ADMIN
             : KICK_REASON_LOBBY_CREATOR;
         this.log.info("player kicked", {
           kicker: stamped.clientID,
           target,
           isAdmin: actor.isAdmin,
+          isLeadMod: actor.isLeadMod === true,
           isAdminBot: actor.isAdminBot,
           gameID: this.id,
         });
@@ -738,6 +772,40 @@ export class GameServer {
     const client = this.clients.get(clientID);
     if (client === undefined) return null;
     return { username: client.username, clanTag: client.clanTag };
+  }
+
+  // The client record a reconnect for this persistentID attaches to, or
+  // undefined if there is none (never joined, left before the start, kicked).
+  public clientRecord(persistentID: string): Client | undefined {
+    if (this.clients.isKicked(persistentID)) return undefined;
+    return this.clients.byPersistentId(persistentID);
+  }
+
+  // Whether this player's client record shows them as staff: the tag, or a
+  // staff-only card tracker. A pre-start reconnect of such a player looks the
+  // account up again, so turning "Show staff tag" off and refreshing hides
+  // both (hideStaffFor, or rejoinClient's hideStaff).
+  public storedWearsStaff(persistentID: string): boolean {
+    const client = this.clientRecord(persistentID);
+    return client !== undefined && wearsStaff(client);
+  }
+
+  // Whether the start message has been built (start()). Until then every
+  // player's tag and card can still change; prestart has not built it yet.
+  public startMessageBuilt(): boolean {
+    return this.stage === "started";
+  }
+
+  // Takes the staff tag and the staff-only trackers off this exact client
+  // record, after a background account lookup, and re-sends the lobby.
+  // Nothing happens if the record has since been replaced or has left, the
+  // game has ended, or the start message has been built.
+  public hideStaffFor(record: Client): boolean {
+    if (this.ended || this.startMessageBuilt()) return false;
+    if (this.clientRecord(record.persistentID) !== record) return false;
+    if (!removeStaff(record)) return false;
+    this.broadcastLobbyInfo();
+    return true;
   }
 
   public joinClient(client: Client): JoinResult {
@@ -929,6 +997,9 @@ export class GameServer {
       now,
     });
     this.clients.add(client);
+    if (client.persistentID === this.creatorPersistentID) {
+      this.hostDroppedAt = undefined;
+    }
     client.lastPing = now;
     const overflowChanged = !this.hasStarted()
       ? this.reconcileClanOverflow({
@@ -961,12 +1032,15 @@ export class GameServer {
   // Attempt to reconnect a client by persistentID. Returns true if successful.
   // WebSocket is always updated. Identity updates — already screened by the
   // caller (join_verify, or the local fallback censor) — are applied only
-  // before the game has started.
+  // before the game has started. hideStaff takes the staff tag and the
+  // staff-only card trackers away (never adds them), and applies until the
+  // start message is built.
   public rejoinClient(
     ws: WebSocket,
     persistentID: string,
     lastTurn: number = 0,
     identityUpdate?: { username: string; clanTag: string | null },
+    hideStaff: boolean = false,
   ): boolean {
     // As in joinClient: an ended game may still be in GameManager until its
     // next tick, and the roster still holds the reconnect mapping.
@@ -1006,6 +1080,9 @@ export class GameServer {
       clanTagChanged = identityUpdate.clanTag !== client.clanTag;
       client.username = identityUpdate.username;
       client.clanTag = identityUpdate.clanTag;
+    }
+    if (hideStaff && !this.startMessageBuilt()) {
+      removeStaff(client);
     }
     const now = Date.now();
     this.seatOrderGrace.assignOnRejoin(client, {
@@ -1064,6 +1141,7 @@ export class GameServer {
           isLobbyCreator: client.clientID === this.lobbyCreatorID,
           isAdmin: isAdminRole(client.role),
           isAdminBot: false,
+          isLeadMod: client.role === "mod",
         });
         if (outcome.status !== 200) {
           this.log.warn(`intent rejected`, {
@@ -1120,7 +1198,7 @@ export class GameServer {
     }
   }
 
-  private handleClientDisconnect(client: Client) {
+  private handleClientDisconnect(client: Client, code?: number) {
     this.clients.markLeft(client);
     this.checkWinnerAfterElectorateShrink();
     this.startBoostGrace(client);
@@ -1134,28 +1212,65 @@ export class GameServer {
     this.seatOrderGrace.recordDisconnect(client, Date.now());
     // Remove persistentId if the game has not started to prevent going over max players
     this.clients.forgetReconnect(client);
-    // Close lobby when host leaves before game starts: without a host it can
-    // never start. phase() reports Finished once ended, so GameManager's next
-    // tick prunes it. A listed lobby carries on without its host: it starts
-    // on its listing deadline (or the queue's countdown), and the players who
-    // joined it from the lobby browser keep their game.
+    // Without a host the lobby can never start. A host who chose to leave
+    // (or was kicked) closes it now. Any other close may be a phone that
+    // suspended the app while its player switched away, so the lobby waits
+    // HOST_RECONNECT_GRACE_MS for them to rejoin (closeIfHostGone). A listed
+    // lobby carries on without its host: it starts on its listing deadline
+    // (or the queue's countdown), and the players who joined it from the
+    // lobby browser keep their game.
     if (
       !this.isPublic() &&
       !this.isListed() &&
       client.persistentID === this.creatorPersistentID
     ) {
-      this.log.info("Host left, closing lobby", {
+      if (
+        code === CloseCode.Left ||
+        this.clients.isKicked(client.persistentID)
+      ) {
+        this.closeForHostLeft();
+        return;
+      }
+      this.log.info("Host disconnected, holding lobby for them", {
         gameID: this.id,
       });
-      this.ended = true;
-      for (const c of [...this.clients.active()]) {
-        this.kickClient(c.clientID, KICK_REASON_HOST_LEFT);
-      }
-      return;
+      this.hostDroppedAt = Date.now();
+      // Stop a countdown the host armed: the game must not start without
+      // them, and their seat went with forgetReconnect above.
+      this.startsAt = undefined;
     }
     if (!this.ended) {
       this.reconcileClanOverflow();
       this.markFullIfAutoStarting();
+    }
+  }
+
+  // Closes the lobby once a dropped host has been gone for
+  // HOST_RECONNECT_GRACE_MS. GameManager calls this once per tick. A lobby
+  // listed in the meantime carries on without its host, as in
+  // handleClientDisconnect.
+  public closeIfHostGone(): void {
+    if (
+      this.hostDroppedAt === undefined ||
+      this.isListed() ||
+      this.ended ||
+      this.hasStarted() ||
+      Date.now() - this.hostDroppedAt < HOST_RECONNECT_GRACE_MS
+    ) {
+      return;
+    }
+    this.closeForHostLeft();
+  }
+
+  // phase() reports Finished once ended, so GameManager's next tick prunes
+  // the lobby.
+  private closeForHostLeft(): void {
+    this.log.info("Host left, closing lobby", {
+      gameID: this.id,
+    });
+    this.ended = true;
+    for (const c of [...this.clients.active()]) {
+      this.kickClient(c.clientID, KICK_REASON_HOST_LEFT);
     }
   }
 
@@ -2145,9 +2260,10 @@ export class GameServer {
   }
 
   // Drops the clients that have not pinged for 60s. GameManager calls this
-  // once per tick, just before phase(); it is the one lifecycle step with a
-  // side effect, and keeping it out of phase() lets the lobby browser read
-  // the phase as often as it likes without closing anyone's socket.
+  // once per tick, just before phase(); it and closeIfHostGone are the
+  // lifecycle steps with side effects, and keeping them out of phase() lets the
+  // lobby browser read the phase as often as it likes without closing anyone's
+  // socket.
   public pruneStaleClients(): void {
     if (this.ended) {
       return;
@@ -2275,8 +2391,10 @@ export class GameServer {
     viewer?: ClientID,
     friendsFor?: (client: Client) => ClientID[] | undefined,
   ): GameInfo {
-    // Goes out over the unauthenticated /api/game/:id route and the per-second
-    // lobby_info broadcast, so strip secrets (see sanitizeConfigForWire).
+    // Goes out over the per-second lobby_info broadcast (and to the admin
+    // bot), so strip secrets (see sanitizeConfigForWire). The roster in here
+    // is for people in the lobby: the HTTP /api/game/:id route sends
+    // previewInfo() instead.
     const gameConfig = sanitizeConfigForWire(this.gameConfig);
     const active = this.clients.active();
     const previewTeams =
@@ -2303,6 +2421,45 @@ export class GameServer {
         version: this.scenario.lobby.version,
         hash: this.scenario.lobby.hash,
       },
+    };
+  }
+
+  /**
+   * The slice of gameInfo() that leaves the lobby over HTTP (GET
+   * /api/game/:id): what a link preview and the in-game host panel read, and
+   * no roster. A public lobby's seated players (names, clan tags, who hides
+   * their level) would otherwise let anyone enumerate the lobbies and look
+   * for a streamer.
+   *
+   * The one person named is the host of a private lobby that shows names, as
+   * the preview card does ("Host: …"); a username and clan tag only, none of
+   * the badge, verified or card fields.
+   */
+  public previewInfo(): GameInfo {
+    const info = this.gameInfo();
+    const hostVisible =
+      this.gameConfig.gameType === GameType.Private &&
+      !this.gameConfig.anonymizeNames;
+    const host = hostVisible
+      ? info.clients?.find((c) => c.clientID === info.lobbyCreatorClientID)
+      : undefined;
+    return {
+      gameID: info.gameID,
+      serverTime: info.serverTime,
+      gameConfig: info.gameConfig,
+      listed: info.listed,
+      ...(host !== undefined
+        ? {
+            lobbyCreatorClientID: host.clientID,
+            clients: [
+              {
+                clientID: host.clientID,
+                username: host.username,
+                clanTag: host.clanTag,
+              },
+            ],
+          }
+        : {}),
     };
   }
 
@@ -2565,6 +2722,17 @@ export class GameServer {
     // duplicate session admitted alongside this record must still go.
     const alreadyKicked = this.isKicked(clientID);
     const dropped = this.clients.kick(client);
+    // A host kicked while their lobby waits for them can't come back, so
+    // close it now rather than when the grace runs out.
+    if (
+      this.hostDroppedAt !== undefined &&
+      client.persistentID === this.creatorPersistentID &&
+      !this.isListed() &&
+      !this.ended &&
+      !this.hasStarted()
+    ) {
+      this.closeForHostLeft();
+    }
     if (dropped.length === 0) {
       this.log.warn(
         alreadyKicked
@@ -2805,6 +2973,7 @@ export class GameServer {
     const playerRecords: PlayerRecord[] = this.gameStartInfo.players.map(
       (player) => {
         const stats = winner?.allPlayersStats[player.clientID];
+        const platform = this.clients.get(player.clientID)?.analyticsPlatform;
         if (stats === undefined) {
           this.log.debug(
             `Unable to find stats for clientID ${player.clientID}`,
@@ -2815,6 +2984,8 @@ export class GameServer {
           username: player.username,
           clanTag: player.clanTag,
           persistentID: this.clients.get(player.clientID)?.persistentID ?? "",
+          // Absent for an older client, so its record is unchanged.
+          ...(platform !== undefined && { platform }),
           stats,
           cosmetics: player.cosmetics,
           // Simulation inputs: teamIndex pins teams (both matchmade and
@@ -3042,4 +3213,19 @@ export class GameServer {
       }),
     };
   }
+}
+
+// The staff tag, or a staff-only card tracker.
+function wearsStaff(client: Client): boolean {
+  return client.cosmetics?.staff !== undefined || hasStaffTrackers(client.card);
+}
+
+// Takes both off a client record; true if it had either.
+function removeStaff(client: Client): boolean {
+  const had = wearsStaff(client);
+  if (client.cosmetics?.staff !== undefined) {
+    delete client.cosmetics.staff;
+  }
+  client.card = withoutStaffTrackers(client.card);
+  return had;
 }

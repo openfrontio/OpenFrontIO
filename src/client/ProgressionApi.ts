@@ -13,6 +13,7 @@ import {
 // whose tests stub Api wholesale.
 import { getApiBase } from "./ApiBase";
 import { getAuthHeader } from "./Auth";
+import { on } from "./Lifecycle";
 
 // Player levels / XP. Every helper here fails closed: progression is purely
 // cosmetic, so any error hides the UI rather than surfacing a failure.
@@ -117,10 +118,10 @@ export async function pollUntilSettled<T>(
         resolve();
       };
       const timer = setTimeout(() => {
-        signal?.removeEventListener("abort", onAbort);
+        stopAbort();
         resolve();
       }, intervalMs);
-      signal?.addEventListener("abort", onAbort, { once: true });
+      const stopAbort = on(signal, "abort", onAbort, { once: true });
     });
   }
 }

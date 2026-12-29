@@ -2,6 +2,7 @@ import { PlayerPattern, PlayerSkin } from "@openfront/shared/WireSchemas";
 import { html, LitElement, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { getPlayerCosmetics } from "../Cosmetics";
+import { on, whileConnected } from "../Lifecycle";
 import { PATTERN_KEY, USER_SETTINGS_CHANGED_EVENT } from "../UserSettings";
 import { generatePreviewDataUrl } from "./PatternPreview";
 
@@ -13,29 +14,24 @@ import { generatePreviewDataUrl } from "./PatternPreview";
 export class CosmeticBackground extends LitElement {
   @state() private pattern: PlayerPattern | null = null;
   @state() private skin: PlayerSkin | null = null;
-  private abort: AbortController | null = null;
   private loadGen = 0;
+
+  constructor() {
+    super();
+    whileConnected(this, () => {
+      // Listener before the initial load, so a change fired mid-request isn't missed.
+      const stopListening = on(
+        window,
+        `${USER_SETTINGS_CHANGED_EVENT}:${PATTERN_KEY}`,
+        () => void this.load(),
+      );
+      void this.load();
+      return stopListening;
+    });
+  }
 
   createRenderRoot() {
     return this;
-  }
-
-  connectedCallback() {
-    super.connectedCallback();
-    this.abort = new AbortController();
-    // Listener before the initial load, so a change fired mid-request isn't missed.
-    window.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${PATTERN_KEY}`,
-      () => void this.load(),
-      { signal: this.abort.signal },
-    );
-    void this.load();
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    this.abort?.abort();
-    this.abort = null;
   }
 
   private async load() {

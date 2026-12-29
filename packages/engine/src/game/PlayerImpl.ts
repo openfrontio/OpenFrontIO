@@ -37,7 +37,6 @@ import { andFN, manhattanDistFN } from "@openfront/engine-lib/game/GameMapImpl";
 import {
   LaunchCandidate,
   pickLaunchSilo,
-  siloLastDeparture,
 } from "@openfront/engine-lib/game/SiloLaunch";
 import {
   isSpawnImmune,
@@ -1725,9 +1724,7 @@ export class PlayerImpl implements Player {
         candidates.push({
           silo,
           tile: silo.tile(),
-          lastDeparture: waitsForSilo
-            ? siloLastDeparture(silo.missileTimerQueue())
-            : 0,
+          lastDeparture: waitsForSilo ? silo.lastDeparture() : 0,
         });
       }
     }

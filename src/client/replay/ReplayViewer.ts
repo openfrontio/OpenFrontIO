@@ -37,6 +37,7 @@ import {
   type SettingsModal,
 } from "../hud/layers/SettingsModal";
 import { MouseMoveEvent } from "../InputHandler";
+import { all, on, whileConnected } from "../Lifecycle";
 import type { JoinLobbyEvent } from "../Main";
 import { buildTerrainRowSpans } from "../render/frame/derive/TerrainRowSpans";
 import { uploadFrameData } from "../render/frame/Upload";
@@ -204,6 +205,7 @@ export class ReplayViewer extends LitElement {
   private adapter: ReplayGameView | null = null;
   /** Draws players an append brought in. Set once the replay is open. */
   private addAppendedPlayers: (() => void) | null = null;
+  private restyle: (() => void) | null = null;
   private hudTimer: number | null = null;
   /** Sends pointer moves to the HUD (InputHandler does this in game). */
   private readonly hudBus = new EventBus();
@@ -224,15 +226,24 @@ export class ReplayViewer extends LitElement {
   private rafId: number | null = null;
   private readonly abort = new AbortController();
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(window, "keydown", (e) => this.onKey(e)),
+        on(globalThis, `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`, () =>
+          this.restyle?.(),
+        ),
+      ),
+    );
+  }
+
   createRenderRoot() {
     return this;
   }
 
   connectedCallback(): void {
     super.connectedCallback();
-    window.addEventListener("keydown", (e) => this.onKey(e), {
-      signal: this.abort.signal,
-    });
     void this.open();
   }
 
@@ -247,6 +258,7 @@ export class ReplayViewer extends LitElement {
     if (this.hudTimer !== null) clearInterval(this.hudTimer);
     this.playback?.pause();
     this.view?.dispose();
+    this.restyle = null;
   }
 
   /**
@@ -534,15 +546,11 @@ export class ReplayViewer extends LitElement {
     // Redraw the players when the graphics settings change (theme, or
     // which cosmetics are shown), like ClientGameRunner's
     // onGraphicsChanged.
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${GRAPHICS_KEY}`,
-      () => {
-        deepAssign(view.getSettings(), renderSettings(userSettings));
-        view.rebuildTerrain();
-        appearance.restyle(adapter);
-      },
-      { signal: this.abort.signal },
-    );
+    this.restyle = () => {
+      deepAssign(view.getSettings(), renderSettings(userSettings));
+      view.rebuildTerrain();
+      appearance.restyle(adapter);
+    };
 
     const camera = new ReplayCamera(header.mapWidth, header.mapHeight);
     camera.fit(canvas.clientWidth, canvas.clientHeight);
@@ -933,8 +941,12 @@ export class ReplayViewer extends LitElement {
     this.exporting = true;
     const exportAbort = new AbortController();
     this.exportAbort = exportAbort;
-    const onParentAbort = () => exportAbort.abort();
-    this.abort.signal.addEventListener("abort", onParentAbort, { once: true });
+    const stopParentAbort = on(
+      this.abort.signal,
+      "abort",
+      () => exportAbort.abort(),
+      { once: true },
+    );
 
     if (format === "mp4" || format === "webm") {
       showToast(
@@ -1020,7 +1032,7 @@ export class ReplayViewer extends LitElement {
       console.error("replay viewer: export failed:", err);
       showToast(translateText("replay_viewer.export_failed"), "red");
     } finally {
-      this.abort.signal.removeEventListener("abort", onParentAbort);
+      stopParentAbort();
       if (this.exportAbort === exportAbort) {
         this.exportAbort = null;
       }
@@ -1158,7 +1170,16 @@ export class ReplayViewer extends LitElement {
           @wheel=${this.onWheel}
           @dblclick=${this.onDoubleClick}
         ></div>
-        ${this.status === "ready" ? this.renderStats() : nothing}
+        <!-- Top HUD: matches index.html so the info card centers at top on lg+
+          and shifts/narrows to clear the leaderboard instead of covering it. -->
+        <div
+          class="contents lg:fixed lg:top-0 lg:inset-x-0 lg:z-[1] lg:grid lg:grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] lg:items-start lg:pointer-events-none"
+        >
+          ${this.status === "ready" ? this.renderStats() : nothing}
+          <player-info-overlay
+            class="lg:col-start-2 lg:min-w-0"
+          ></player-info-overlay>
+        </div>
         ${
           this.status === "ready" && this.stoppedEarly !== ""
             ? this.renderStoppedEarly(loaded)
@@ -1171,7 +1192,6 @@ export class ReplayViewer extends LitElement {
             ? this.renderUnverified()
             : nothing
         }
-        <player-info-overlay></player-info-overlay>
         <!-- Always in the DOM, like the overlay: attachHud wires it up while
           the replay is still loading. Its content is w-96 from 1200px up,
           so it widens with it there instead of spilling off the right. -->
@@ -1235,7 +1255,7 @@ export class ReplayViewer extends LitElement {
     const lastTick = this.tick + (loaded - 1 - this.frame);
     return html`
       <div
-        class="absolute top-3 left-1/2 -translate-x-1/2 w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-red-500/40 bg-black/75 backdrop-blur-sm text-sm"
+        class="absolute top-3 left-1/2 -translate-x-1/2 z-[2] w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-red-500/40 bg-black/75 backdrop-blur-sm text-sm"
       >
         <div class="flex-1 flex flex-col gap-2">
           <p role="alert" class="font-medium text-red-300">
@@ -1269,7 +1289,7 @@ export class ReplayViewer extends LitElement {
   private renderUnverified() {
     return html`
       <div
-        class="absolute top-3 left-1/2 -translate-x-1/2 w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-amber-400/40 bg-black/75 backdrop-blur-sm text-sm"
+        class="absolute top-3 left-1/2 -translate-x-1/2 z-[2] w-[min(28rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-xl border border-amber-400/40 bg-black/75 backdrop-blur-sm text-sm"
       >
         <p role="status" class="flex-1 text-amber-200">
           ${translateText("replay_viewer.unverified")}
@@ -1291,7 +1311,7 @@ export class ReplayViewer extends LitElement {
     const picker = () => this.querySelector<ColumnPicker>("column-picker");
     return html`
       <aside
-        class="absolute top-0 left-0 flex flex-col gap-2 max-h-[calc(100vh-80px)] overflow-y-auto p-2 hud-panel rounded-br-lg text-white max-[400px]:w-full max-[400px]:rounded-none"
+        class="max-lg:absolute max-lg:top-0 max-lg:left-0 lg:col-start-1 lg:justify-self-start lg:pointer-events-auto flex flex-col gap-2 max-h-[calc(100vh-80px)] overflow-y-auto p-2 hud-panel rounded-br-lg text-white max-[400px]:w-full max-[400px]:rounded-none"
         @columns-menu=${(
           e: CustomEvent<{ x: number; y: number; header: Element | null }>,
         ) => picker()?.toggleAt(e.detail.x, e.detail.y, e.detail.header)}

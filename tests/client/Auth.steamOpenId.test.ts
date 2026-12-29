@@ -79,7 +79,7 @@ describe("steamLogin", () => {
     steamLogin();
 
     expect(location.href).toBe(
-      `https://api.openfront.dev/auth/login/steam?redirect_uri=${encodeURIComponent(WEB_HREF)}`,
+      `https://api.openfront.dev/auth/login/steam?redirect_uri=${encodeURIComponent(WEB_HREF)}&report_new_account=1`,
     );
   });
 
@@ -89,7 +89,7 @@ describe("steamLogin", () => {
     steamLogin();
 
     expect(location.href).toBe(
-      `https://api.openfront.dev/auth/login/steam?redirect_uri=${encodeURIComponent("https://openfront.dev/#modal=account")}`,
+      `https://api.openfront.dev/auth/login/steam?redirect_uri=${encodeURIComponent("https://openfront.dev/#modal=account")}&report_new_account=1`,
     );
   });
 

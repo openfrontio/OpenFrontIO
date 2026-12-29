@@ -416,8 +416,9 @@ export class ReplayFrameBuilder {
   }
 
   /**
-   * Whether a structure appeared, disappeared, changed owner or level, or
-   * finished construction (GameView's structuresDirty rule).
+   * Whether a structure appeared, disappeared, changed owner or level, was
+   * marked for deletion, or finished construction (GameView's
+   * structuresDirty rule).
    */
   private structuresChanged(units: ReadonlyMap<number, UnitState>): boolean {
     let changed = false;
@@ -432,6 +433,7 @@ export class ReplayFrameBuilder {
         prev.ownerID !== u.ownerID ||
         prev.level !== u.level ||
         prev.isActive !== u.isActive ||
+        prev.markedForDeletion !== u.markedForDeletion ||
         (prev.underConstruction && !u.underConstruction)
       ) {
         changed = true;

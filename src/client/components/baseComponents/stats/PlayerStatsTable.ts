@@ -85,7 +85,9 @@ function statsSection(
         ${translateText(heading)}
       </div>
       <div class="overflow-x-auto rounded-lg border border-white/5 bg-black/20">
-        <table class="w-full table-fixed text-sm text-gray-300">
+        <table
+          class="w-full table-auto whitespace-nowrap md:table-fixed md:whitespace-normal text-sm text-gray-300"
+        >
           <thead>
             <tr class="bg-white/5">
               ${

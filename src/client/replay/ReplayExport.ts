@@ -7,6 +7,7 @@
  * - `csv`: tick-by-tick player telemetry & stats table
  */
 
+import { on } from "../Lifecycle";
 import type { PlayerStatic } from "../render/types";
 import { playerTypeFromEnum } from "../view/EntityState";
 import { gunzipInBrowser, gzipInBrowser } from "./BrowserGzip";
@@ -203,18 +204,19 @@ export function pickVideoMimeType(preferred: "mp4" | "webm" = "mp4"): {
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0 || signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const onAbort = () => {
-      if (timer !== null) clearTimeout(timer);
-      resolve();
-    };
-    if (signal) {
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-    timer = setTimeout(() => {
-      if (signal) signal.removeEventListener("abort", onAbort);
+    const timer = setTimeout(() => {
+      stopAbort();
       resolve();
     }, ms);
+    const stopAbort = on(
+      signal,
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
   });
 }
 

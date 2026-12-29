@@ -7,6 +7,7 @@ import {
 } from "@openfront/shared/LevelBadgeWire";
 import type { PlayerCard } from "@openfront/shared/PlayerCardSchemas";
 import {
+  AnalyticsPlatform,
   ClientDevice,
   ClientPlatform,
   PlayerCosmetics,
@@ -68,8 +69,9 @@ export class Client {
     // no progress. Display-only.
     public readonly levelBadge: LevelBadge | undefined = undefined,
     // The player's card as checked at join (resolveCard); undefined without
-    // the card. Display-only.
-    public readonly card: PlayerCard | undefined = undefined,
+    // the card. Display-only. A pre-start reconnect may only take its staff
+    // trackers away (GameServer.rejoinClient).
+    public card: PlayerCard | undefined = undefined,
 
     // Whether the API reported the scenarioEditor entitlement when this
     // account joined: the gate for hosting a scenario lobby. Anonymous joins
@@ -80,6 +82,11 @@ export class Client {
     public readonly anonymized: boolean = false,
     public readonly hideClanTagInTeams: boolean = false,
     public readonly hideCard: boolean = false,
+    // The client_platform from the game socket URL, copied into the game
+    // record for analytics. Client-declared: never used for anything else.
+    public readonly analyticsPlatform:
+      | AnalyticsPlatform
+      | undefined = undefined,
   ) {
     this.wireLevelBadge = packLevelBadge(levelBadge);
     this.spectatorReason = spectator ? "voluntary" : null;

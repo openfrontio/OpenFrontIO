@@ -1863,3 +1863,62 @@ describe("FFA rating fields", () => {
     ).toBe("Platinum III");
   });
 });
+
+describe("staffRole on leaderboards, the profile and /users/@me", () => {
+  const ranked = {
+    rank: 1,
+    elo: 1500,
+    peakElo: 1600,
+    wins: 10,
+    losses: 5,
+    total: 15,
+    public_id: "abc123",
+    accountUsername: null,
+  };
+  const player = {
+    rank: 1,
+    playerId: "abc123",
+    accountUsername: null,
+    elo: 1500,
+    games: 15,
+    wins: 10,
+    losses: 5,
+    winRate: 2 / 3,
+  };
+
+  it("parses an entry without staffRole (older API)", () => {
+    expect(
+      RankedLeaderboardEntrySchema.parse(ranked).staffRole,
+    ).toBeUndefined();
+    expect(
+      PlayerLeaderboardEntrySchema.parse(player).staffRole,
+    ).toBeUndefined();
+  });
+
+  it("keeps a known role and null", () => {
+    expect(
+      RankedLeaderboardEntrySchema.parse({ ...ranked, staffRole: "lead_mod" })
+        .staffRole,
+    ).toBe("lead_mod");
+    expect(
+      PlayerLeaderboardEntrySchema.parse({ ...player, staffRole: null })
+        .staffRole,
+    ).toBeNull();
+  });
+
+  it("reads an unknown role as absent instead of failing the row", () => {
+    expect(
+      RankedLeaderboardEntrySchema.parse({ ...ranked, staffRole: "root" })
+        .staffRole,
+    ).toBeUndefined();
+    expect(PlayerProfileSchema.shape.staffRole.parse("owner")).toBeUndefined();
+  });
+
+  it("/users/@me player carries staffRole and showStaffTag", () => {
+    const shape = UserMeResponseSchema.shape.player.shape;
+    expect(shape.staffRole.parse("mod")).toBe("mod");
+    expect(shape.staffRole.parse("nope")).toBeUndefined();
+    expect(shape.showStaffTag.parse(false)).toBe(false);
+    expect(shape.showStaffTag.parse(undefined)).toBeUndefined();
+  });
+});

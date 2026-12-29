@@ -23,6 +23,8 @@ export class CopyButton extends LitElement {
   @property({ type: Boolean, attribute: "show-copy-icon" })
   showCopyIcon = true;
   @property({ type: Boolean }) compact = false;
+  // Tooltip and accessible name of the copy actions; "Click to copy" when unset.
+  @property({ type: String, attribute: "copy-label" }) copyLabel = "";
 
   @state() private lobbyIdVisible = true;
 
@@ -113,14 +115,15 @@ export class CopyButton extends LitElement {
     const disabledClass = canCopy ? "" : "opacity-60 cursor-not-allowed";
     const toggleDisabled = !this.lobbyId;
     const toggleClass = toggleDisabled ? "opacity-60 cursor-not-allowed" : "";
+    const copyLabel = this.copyLabel || translateText("common.click_to_copy");
 
     if (this.compact) {
       return html`
         <button
           @click=${this.handleCopy}
           class="text-xs text-white/60 font-mono bg-white/5 px-2 py-0.5 rounded border border-white/5 hover:bg-white/10 hover:text-white transition-colors ${disabledClass}"
-          title="${translateText("common.click_to_copy")}"
-          aria-label="${translateText("common.click_to_copy")}"
+          title="${copyLabel}"
+          aria-label="${copyLabel}"
           ?disabled=${!canCopy}
           type="button"
         >
@@ -183,8 +186,8 @@ export class CopyButton extends LitElement {
           @dblclick=${this.enableSelectAll}
           @mouseleave=${this.clearSelectAll}
           class="font-mono text-xs font-bold text-white px-2 cursor-pointer select-none min-w-[80px] text-center truncate tracking-wider bg-transparent border-0 ${disabledClass}"
-          title="${translateText("common.click_to_copy")}"
-          aria-label="${translateText("common.click_to_copy")}"
+          title="${copyLabel}"
+          aria-label="${copyLabel}"
           ?disabled=${!canCopy}
           type="button"
         >
@@ -195,8 +198,8 @@ export class CopyButton extends LitElement {
             ? html`<button
                 @click=${this.handleCopy}
                 class="p-1.5 rounded-md hover:bg-white/10 text-white/60 hover:text-white transition-colors ${disabledClass}"
-                title="${translateText("common.click_to_copy")}"
-                aria-label="${translateText("common.click_to_copy")}"
+                title="${copyLabel}"
+                aria-label="${copyLabel}"
                 ?disabled=${!canCopy}
                 type="button"
               >

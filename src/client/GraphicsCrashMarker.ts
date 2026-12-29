@@ -1,3 +1,4 @@
+import { all, type Cleanup, on } from "./Lifecycle";
 import { reportEvent, reportGraphicsError } from "./Telemetry";
 
 /**
@@ -57,6 +58,7 @@ export class CrashMarker {
   private readonly startedAt = Date.now();
   private timer: ReturnType<typeof setInterval> | null = null;
   private releaseLock: (() => void) | null = null;
+  private stopListening: Cleanup | null = null;
 
   constructor(
     private readonly read: () => LiveGameState,
@@ -80,18 +82,19 @@ export class CrashMarker {
     } catch {
       // No lock: other pages fall back to the heartbeat alone.
     }
-    document.addEventListener("visibilitychange", this.write);
-    window.addEventListener("pagehide", this.onPageHide);
-    window.addEventListener("pageshow", this.write);
+    this.stopListening = all(
+      on(document, "visibilitychange", this.write),
+      on(window, "pagehide", this.onPageHide),
+      on(window, "pageshow", this.write),
+    );
   }
 
   /** The game ended or the page is going away normally: not a crash. */
   stop(): void {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
-    document.removeEventListener("visibilitychange", this.write);
-    window.removeEventListener("pagehide", this.onPageHide);
-    window.removeEventListener("pageshow", this.write);
+    this.stopListening?.();
+    this.stopListening = null;
     this.releaseLock?.();
     this.releaseLock = null;
     this.remove();

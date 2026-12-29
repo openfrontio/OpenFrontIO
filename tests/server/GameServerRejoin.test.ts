@@ -163,6 +163,84 @@ describe("GameServer.rejoinClient", () => {
     });
   });
 
+  describe("staff tag on a reconnect", () => {
+    const staffClient = () =>
+      makeClient({
+        clientID: P1,
+        persistentID: "p1-pid",
+        cosmetics: { staff: "mod" } as any,
+        card: {
+          background: "bg",
+          trackers: [
+            { stat: "cases_reviewed", value: 9 },
+            { stat: "players_banned", value: 4 },
+            { stat: "wins", value: 1 },
+          ],
+        } as any,
+      });
+
+    it("reports a stored client that shows the tag or a staff tracker", () => {
+      const game = makeGame();
+      game.joinClient(staffClient());
+      game.joinClient(
+        makeClient({
+          persistentID: "tracker-pid",
+          card: {
+            background: "bg",
+            trackers: [{ stat: "players_banned", value: 1 }],
+          } as any,
+        }),
+      );
+      game.joinClient(makeClient({ persistentID: "plain-pid" }));
+
+      expect(game.storedWearsStaff("p1-pid")).toBe(true);
+      expect(game.storedWearsStaff("tracker-pid")).toBe(true);
+      expect(game.storedWearsStaff("plain-pid")).toBe(false);
+      expect(game.storedWearsStaff("nobody")).toBe(false);
+    });
+
+    it("hideStaff takes the tag and the staff trackers away before the start", () => {
+      const game = makeGame();
+      const client = staffClient();
+      game.joinClient(client);
+
+      expect(
+        game.rejoinClient(makeMockWs() as any, "p1-pid", 0, undefined, true),
+      ).toBe(true);
+
+      expect(client.cosmetics?.staff).toBeUndefined();
+      expect(client.card?.trackers.map((t) => t.stat)).toEqual(["wins"]);
+      expect(game.storedWearsStaff("p1-pid")).toBe(false);
+    });
+
+    it("keeps them on a reconnect without hideStaff", () => {
+      const game = makeGame();
+      const client = staffClient();
+      game.joinClient(client);
+
+      game.rejoinClient(makeMockWs() as any, "p1-pid", 0, {
+        username: client.username,
+        clanTag: null,
+      });
+
+      expect(client.cosmetics?.staff).toBe("mod");
+      expect(client.card?.trackers).toHaveLength(3);
+    });
+
+    it("leaves them once the game has started", () => {
+      // Everyone was already sent the tag and card in the start frame.
+      const game = makeGame();
+      const client = staffClient();
+      game.joinClient(client);
+      startGame(game);
+
+      game.rejoinClient(makeMockWs() as any, "p1-pid", 0, undefined, true);
+
+      expect(client.cosmetics?.staff).toBe("mod");
+      expect(client.card?.trackers).toHaveLength(3);
+    });
+  });
+
   describe("after the start", () => {
     function playedGame(turns: number) {
       const game = makeGame();

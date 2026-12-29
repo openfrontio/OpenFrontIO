@@ -218,6 +218,7 @@ export interface UnitUpdate {
   health?: number;
   underConstruction?: boolean;
   missileTimerQueue: number[];
+  lastDeparture?: Tick; // Only for missile silos: Unit.lastDeparture
   level: number;
   hasTrainStation: boolean;
   trainType?: TrainType; // Only for trains

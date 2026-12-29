@@ -56,7 +56,7 @@ describe("purchaseWithCurrency: stillWanted", () => {
     fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
     expect((await buy()).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://api.test/shop/purchase",
+      "https://api.test/shop/purchase?client_platform=web",
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: "Bearer p1" }),
       }),

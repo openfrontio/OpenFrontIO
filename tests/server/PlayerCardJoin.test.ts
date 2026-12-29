@@ -81,45 +81,19 @@ describe("resolveCard", () => {
     });
   });
 
-  it("a background owner with none saved shows their first owned one by name, in the catalogue", () => {
-    const sorted = new PrivilegeCheckerImpl(
-      {
-        ...cosmetics,
-        cardBackgrounds: {
-          ...cosmetics.cardBackgrounds,
-          bg_alps: { ...item, name: "bg_alps", url: "/alps.webp" },
-        },
-      } as unknown as Cosmetics,
-      () => new Uint8Array(),
-    );
-    // bg_gone sorts first but isn't in the catalogue; bg_alps sorts before
-    // bg_pacific whatever the flare order.
+  it("an owner with no background equipped has no card, whatever else is saved", () => {
     expect(
-      sorted.resolveCard(
-        [
-          "cardBackground:bg_pacific",
-          "cardBackground:bg_gone",
-          "cardBackground:bg_alps",
-        ],
-        { trackers: [] },
-        "pub1",
-      ),
-    ).toEqual({ background: "bg_alps", trackers: [], publicId: "pub1" });
-    expect(
-      checker.resolveCard(
-        ["cardBackground:bg_gone", "cardBackground:bg_pacific"],
-        { trackers: [] },
-        "pub1",
-      ),
-    ).toEqual({ background: "bg_pacific", trackers: [], publicId: "pub1" });
-    // One saved that they no longer own falls back the same way.
+      checker.resolveCard(ALL, { ...refs, background: undefined }, "pub1"),
+    ).toBeUndefined();
+    expect(checker.resolveCard(ALL, null, "pub1")).toBeUndefined();
+    // One saved that they no longer own is no card either.
     expect(
       checker.resolveCard(
         ["cardBackground:bg_pacific"],
         { background: "bg_alps", trackers: [] },
         "pub1",
-      )?.background,
-    ).toBe("bg_pacific");
+      ),
+    ).toBeUndefined();
   });
 
   it("drops an unowned paid tracker, keeps the rest", () => {
@@ -136,28 +110,14 @@ describe("resolveCard", () => {
     expect(card?.title).toBeUndefined();
   });
 
-  it("unknown background name is dropped for an owned one in the catalogue", () => {
-    const card = checker.resolveCard(
-      ["cardBackground:bg_gone", ...ALL],
-      { ...refs, background: "bg_gone" },
-      "pub1",
-    );
-    expect(card?.background).toBe("bg_pacific");
-    // Owning none the catalogue has: no background.
+  it("a background that has left the catalogue is no card", () => {
     expect(
       checker.resolveCard(
-        ["playerCard:standard", "cardBackground:bg_gone"],
+        ["cardBackground:bg_gone", ...ALL],
         { ...refs, background: "bg_gone" },
         "pub1",
-      )?.background,
+      ),
     ).toBeUndefined();
-  });
-
-  it("no refs gives the empty card for an owner", () => {
-    expect(checker.resolveCard(["playerCard:standard"], null, "pub1")).toEqual({
-      trackers: [],
-      publicId: "pub1",
-    });
   });
 
   it("no refs and no card gives undefined", () => {
@@ -197,6 +157,7 @@ describe("resolveCard", () => {
 
   it("free trackers need no flare and no catalogue entry; paid ones still do", () => {
     const free = {
+      background: "bg_pacific",
       trackers: [
         { stat: "win_rate" as const },
         { stat: "games_played" as const, value: 40 },
@@ -235,10 +196,14 @@ describe("resolveCard", () => {
   it("fail-open checker still requires the card flare", () => {
     const open = new FailOpenPrivilegeChecker();
     expect(open.resolveCard([], refs, "pub1")).toBeUndefined();
-    expect(open.resolveCard(["playerCard:standard"], refs, "pub1")).toEqual({
+    expect(open.resolveCard(ALL, refs, "pub1")).toEqual({
       trackers: [],
       publicId: "pub1",
     });
+    // None equipped is none, with or without the catalogue.
+    expect(
+      open.resolveCard(ALL, { ...refs, background: undefined }, "pub1"),
+    ).toBeUndefined();
   });
 });
 

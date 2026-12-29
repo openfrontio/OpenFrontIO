@@ -25,7 +25,6 @@ import { responseHasLinkedIdentity } from "./AccountIdentity";
 import { adGatekeeper } from "./AdGatekeeper";
 import { loadAdmiral, onAdmiralMeasured } from "./Admiral";
 import { wasAdmitted } from "./AdmittedLobbies";
-import { analyticsSession, startAnalyticsSession } from "./AnalyticsSession";
 import {
   getUserMe,
   invalidateUserMe,
@@ -85,12 +84,12 @@ import {
   isSteamShell,
   type DesktopUpdateState,
 } from "./DesktopShell";
-import "./FeaturedStream";
 import {
   claimGameClientReload,
   loadGameClient,
   prefetchGameClient,
 } from "./GameClientLoader";
+import "./FeaturedStream";
 import {
   GameModeSelector,
   joinIsGateable,
@@ -102,12 +101,16 @@ import { GameStartingModal } from "./GameStartingModal";
 import { reportStalePages } from "./GraphicsCrashMarker";
 import { syncHashedEmail } from "./HashedEmail";
 import type { HelpModal } from "./HelpModal";
-import "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import "./HomepagePromos";
 import { applyHudOpacity } from "./HudOpacity";
 import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
+import {
+  analyticsSession,
+  startAnalyticsSession,
+} from "./tracking/AnalyticsSession";
 // The LangSelector class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./LangSelector";
@@ -191,6 +194,7 @@ import type { SteamSkinDropModal } from "./SteamSkinDropModal";
 import type { StoreModal } from "./Store";
 import { initTelemetry } from "./Telemetry";
 import type { TokenLoginModal } from "./TokenLoginModal";
+import { resolveLoginReturn } from "./tracking/LoginTracking";
 import {
   clearTurnstilePass,
   hasValidTurnstilePass,
@@ -207,6 +211,7 @@ import {
 } from "./TurnstileToken";
 // Before the first userMeResponse, for the modals that load after it.
 import { loadExperiments } from "./Experiments";
+import { startFeedbackPlacement } from "./FeedbackPlacement";
 import { classicReplayHref } from "./replay/ReplayEntry";
 import {
   parseReplayViewerFollow,
@@ -226,9 +231,14 @@ import {
   promotionsPromptDue,
   promotionsPromptStringsReady,
 } from "./Promotions";
+import {
+  maybeOfferStarterPack,
+  starterOfferDeps,
+} from "./StarterPackOfferTrigger";
 import { UsernameInput } from "./UsernameInput";
 import { UserSettings } from "./UserSettings";
 import "./components/BannedModal";
+import "./components/WarningModal";
 import "./components/DesktopStatusBar";
 import "./components/MarketingConsentToast";
 import "./components/PurchaseNudgeModal";
@@ -327,6 +337,7 @@ declare global {
     "matchmaking-requeue": CustomEvent<{ mode?: MatchmakingMode } | undefined>;
     userMeResponse: CustomEvent<UserMeResponse | false>;
     "session-cleared": CustomEvent;
+    "session-signed-in": CustomEvent;
     "leave-lobby": CustomEvent;
     "game-starting": CustomEvent;
     "menu-restored": CustomEvent;
@@ -492,6 +503,10 @@ class Client {
     // Same reason: the session's entry (join link, creator link) is read from
     // the URL the page was served at.
     startAnalyticsSession();
+    // Also before anything reads the hash: a sign-in's return strips its
+    // new_account here (see LoginTracking). Its end is sent after the first
+    // auth check, below, so that it goes out as the new account.
+    const sendLoginReturn = resolveLoginReturn();
     applyHudOpacity(this.userSettings.hudOpacity());
     applyHudScale(this.userSettings);
     applyReducedMotion(this.userSettings);
@@ -574,10 +589,15 @@ class Client {
     // Register modals with the URL router. Lobby modals (join/host) and
     // matchmaking are intentionally omitted — they own their own URL state
     // (path-based) or none at all.
-    modalRouter.register("store", {
-      tag: "store-modal",
-      pageId: "page-item-store",
-    });
+    // Game portals have no checkout: there, store links (a lapsed
+    // subscription's prompt, a shared link) are unknown modals, which the
+    // router strips.
+    if (!gamePortal.isOnGamePortal()) {
+      modalRouter.register("store", {
+        tag: "store-modal",
+        pageId: "page-item-store",
+      });
+    }
     modalRouter.register("settings", {
       tag: "user-setting",
       pageId: "page-settings",
@@ -1108,7 +1128,10 @@ class Client {
         const { interrupt, steamSkinDrop } =
           await nextBootInterruptResolvingSkinDrop(
             {
-              cleanHomepage: homepageStillThisProfile(),
+              // A warning has the screen until it is acknowledged.
+              cleanHomepage:
+                homepageStillThisProfile() &&
+                (userMeResponse.pendingWarnings ?? []).length === 0,
               usernameStatus,
               username,
               usernameBase,
@@ -1185,6 +1208,30 @@ class Client {
           )
         ) {
           return;
+        }
+        // Nothing else to say this launch: the starter pack offer may take it
+        // (OPE-1091). Leaving a finished game reloads the page, so this is
+        // also the "back on the homepage" moment.
+        // A pending warning or a ban leaves no interrupt chosen too (it makes
+        // the homepage "unclean" for them), and must keep the screen to itself.
+        const offerBlocked =
+          (userMeResponse.pendingWarnings ?? []).length > 0 ||
+          Boolean(userMeResponse.ban);
+        if (interrupt === null && !offerBlocked) {
+          void maybeOfferStarterPack(
+            "home",
+            {},
+            {
+              ...starterOfferDeps(),
+              userMe: () => userMeResponse,
+              // homepageStillThisProfile, not homepageIsClean: a later profile
+              // run (a sign-out mid-load) cancels this one, so the offer never
+              // shows another account's name or ownership.
+              stillWanted: () =>
+                homepageStillThisProfile() &&
+                !document.body.classList.contains("page-open"),
+            },
+          );
         }
         await runBootInterrupt(
           interrupt,
@@ -1305,8 +1352,10 @@ class Client {
 
     const initialAuthGeneration = authGeneration;
     const initialAuth = await userAuth();
+    sendLoginReturn();
     // The player's store experiment groups, in parallel with the profile.
     // Signed out (or on Steam) this settles at once with no request.
+    startFeedbackPlacement();
     void loadExperiments().catch(() => undefined);
     if (initialAuth === false) {
       // Not logged in: apply the signed-out profile directly.
@@ -1327,6 +1376,16 @@ class Client {
           ? applyUserMe(generation)(false)
           : getUserMe().then(applyUserMe(generation)),
       );
+    });
+
+    // The Android app's in-place Google sign-in before a Play purchase
+    // (Auth's googleSignInInPlace) has replaced the session: the same
+    // re-read, for the new account.
+    document.addEventListener("session-signed-in", () => {
+      invalidateUserMe();
+      snapshotLapseMarker();
+      const generation = ++authGeneration;
+      void getUserMe().then(applyUserMe(generation));
     });
 
     // Subscribe to the bridge directly rather than to the status bar's
@@ -1987,7 +2046,7 @@ class Client {
       handledHomepageAction = true;
       const affiliateCode = decodedHash.replace("#affiliate=", "");
       strip();
-      if (affiliateCode) {
+      if (affiliateCode && !gamePortal.isOnGamePortal()) {
         loadModal("store-modal").then(
           () => this.storeModal?.open({ affiliateCode }),
           (err) => console.error("store-modal failed to load:", err),
@@ -2688,6 +2747,30 @@ class Client {
     );
   }
 
+  // The starter pack offer on a return to the menu without a reload (the
+  // replay host's in-place leave). Most returns reload instead, and the
+  // launch path offers it there. Waits a moment for the homepage to settle,
+  // and gives up if a page or lobby has opened by then.
+  private offerStarterPackOnReturn(): void {
+    setTimeout(() => {
+      void maybeOfferStarterPack(
+        "home",
+        {},
+        {
+          ...starterOfferDeps(),
+          // Popup modals (News, account settings) set #modal= but not
+          // page-open, and a join sets joinInFlight before any of that.
+          stillWanted: () =>
+            !menuChromeIsTornDown() &&
+            this.lobbyHandle === null &&
+            !this.joinInFlight &&
+            !new URLSearchParams(window.location.hash.slice(1)).has("modal") &&
+            !document.body.classList.contains("page-open"),
+        },
+      );
+    }, 800);
+  }
+
   // Back to the menu, forgetting the lobby we were describing so a later one
   // cannot inherit its map or roster.
   private resetPresenceToMenu() {
@@ -2872,6 +2955,7 @@ class Client {
       // silent for the rest of the session.
       this.menuTornDown = false;
       document.dispatchEvent(new CustomEvent("menu-restored"));
+      this.offerStarterPackOnReturn();
     }
 
     if (this.loadedJoinModal()?.isOpen()) {

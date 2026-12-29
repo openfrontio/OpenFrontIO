@@ -1,5 +1,6 @@
 import { getDesktopSessionState } from "./Auth";
 import { isSteamShell, type SessionFailureKind } from "./DesktopShell";
+import { all, on } from "./Lifecycle";
 import {
   backendReachable,
   retryServerList,
@@ -96,13 +97,9 @@ export function subscribeDesktopSessionRecovery(
   };
   // The player asked, so this retries regardless of reason.
   const onRetry = () => void retry(true);
-  document.addEventListener("desktop-session-retry", onRetry);
+  const stopRetry = on(document, "desktop-session-retry", onRetry);
 
-  if (!isSteamShell()) {
-    return () => {
-      document.removeEventListener("desktop-session-retry", onRetry);
-    };
-  }
+  if (!isSteamShell()) return stopRetry;
 
   const onOnline = () => {
     if (worthAutoRetrying()) void retry(true);
@@ -116,11 +113,9 @@ export function subscribeDesktopSessionRecovery(
     reachable = next.reachable;
     if (recovered && worthAutoRetrying()) void retry(false);
   };
-  document.addEventListener("backend-reachability", onReachability);
-  window.addEventListener("online", onOnline);
-  return () => {
-    document.removeEventListener("desktop-session-retry", onRetry);
-    document.removeEventListener("backend-reachability", onReachability);
-    window.removeEventListener("online", onOnline);
-  };
+  return all(
+    stopRetry,
+    on(document, "backend-reachability", onReachability),
+    on(window, "online", onOnline),
+  );
 }

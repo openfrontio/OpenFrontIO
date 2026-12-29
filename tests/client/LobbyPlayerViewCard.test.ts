@@ -434,7 +434,7 @@ describe("spectator chip controls", () => {
     const kickBtn = tag.querySelector<HTMLButtonElement>(".remove-player-btn");
     expect(kickBtn).not.toBeNull();
     kickBtn!.click();
-    expect(onKickPlayer).toHaveBeenCalledWith("caster");
+    expect(onKickPlayer).toHaveBeenCalledWith("caster", expect.any(String));
   });
 
   it("renders friend badge on a friend spectator", async () => {

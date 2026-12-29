@@ -227,13 +227,23 @@ describe("profile header: the player's saved card", () => {
     expect(modal.querySelector("level-badge")).not.toBeNull();
   });
 
-  it("a saved background the catalogue no longer has shows the card without it", async () => {
+  it("a player with no background equipped has no card, whatever else is saved", async () => {
+    await open(
+      profile({ card: { ...CARD, background: null } }),
+      '[data-profile-card="full"]',
+    );
+    expect(modal.querySelector("player-card")).toBeNull();
+    expect(modal.querySelector("level-badge")).not.toBeNull();
+  });
+
+  it("a saved background the catalogue no longer has is no card", async () => {
     await open(
       profile({ card: { ...CARD, background: "bg_gone" } }),
-      "player-card",
+      '[data-profile-card="full"]',
     );
-    await vi.waitFor(() => expect(cardView().title?.text).toBe("Veteran"));
-    expect(cardView().background).toBeNull();
+    await vi.waitFor(() =>
+      expect(modal.querySelector("player-card")).toBeNull(),
+    );
   });
 
   it("win rate with no value (under 10 games) shows no line", async () => {

@@ -11,6 +11,7 @@ import {
   translateCosmetic,
 } from "../Cosmetics";
 import { isDesktopShell } from "../DesktopShell";
+import { all, on, whileConnected } from "../Lifecycle";
 import { sellsOnlyThroughPlay } from "../Payments";
 import { serverNow } from "../ServerClock";
 import { leavingFootUntil } from "../StoreAvailability";
@@ -332,15 +333,17 @@ export class CosmeticCard extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    this.addEventListener("mouseenter", this.onHoverStart);
-    this.addEventListener("mouseleave", this.onHoverEnd);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(this, "mouseenter", this.onHoverStart),
+        on(this, "mouseleave", this.onHoverEnd),
+      ),
+    );
   }
 
   disconnectedCallback() {
-    this.removeEventListener("mouseenter", this.onHoverStart);
-    this.removeEventListener("mouseleave", this.onHoverEnd);
     this.onHoverEnd();
     super.disconnectedCallback();
   }

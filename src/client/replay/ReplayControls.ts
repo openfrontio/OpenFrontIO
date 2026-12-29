@@ -11,6 +11,7 @@ import { html, LitElement, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { isDesktopShell } from "../DesktopShell";
 import { gamePortal } from "../GamePortal";
+import { on, whileConnected } from "../Lifecycle";
 import { homeHref, translateText } from "../Utils";
 import { EXPORT_FORMATS, type ReplayExportFormat } from "./ReplayExport";
 import { TICKS_PER_SECOND } from "./ReplayPlayback";
@@ -102,24 +103,20 @@ export class ReplayControls extends LitElement {
     document.fullscreenEnabled &&
     !gamePortal.isOnGamePortal() &&
     !isDesktopShell();
-  private readonly abort = new AbortController();
 
-  createRenderRoot() {
-    return this;
-  }
-
-  connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener(
-      "fullscreenchange",
-      () => (this.isFullscreen = document.fullscreenElement !== null),
-      { signal: this.abort.signal },
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(
+        document,
+        "fullscreenchange",
+        () => (this.isFullscreen = document.fullscreenElement !== null),
+      ),
     );
   }
 
-  disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.abort.abort();
+  createRenderRoot() {
+    return this;
   }
 
   private emit(name: string, detail?: number | ReplayExportFormat): void {

@@ -12,6 +12,7 @@ import { isDesktopShell } from "../../DesktopShell";
 import { gamePortal } from "../../GamePortal";
 import { showInGameAlert, showInGameConfirm } from "../../InGameModal";
 import { TogglePauseIntentEvent } from "../../InputHandler";
+import { on, whileConnected } from "../../Lifecycle";
 import { PauseGameIntentEvent, SendWinnerEvent } from "../../Transport";
 import { shareGame } from "../../utilities/ShareGame";
 import { exitGame, showToast, translateText } from "../../Utils";
@@ -133,15 +134,16 @@ export class GameRightSidebar extends LitElement implements Controller {
     this.isFullscreen = !!document.fullscreenElement;
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("fullscreenchange", this.onFullscreenChange);
-    this.onFullscreenChange();
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(document, "fullscreenchange", this.onFullscreenChange),
+    );
   }
 
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    document.removeEventListener("fullscreenchange", this.onFullscreenChange);
+  connectedCallback() {
+    super.connectedCallback();
+    this.onFullscreenChange();
   }
 
   getTickIntervalMs() {

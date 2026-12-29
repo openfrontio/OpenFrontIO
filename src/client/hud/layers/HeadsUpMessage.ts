@@ -8,6 +8,7 @@ import { matchRules } from "@openfront/engine-api/game/MatchRules";
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { Controller } from "../../Controller";
+import { on, whileConnected } from "../../Lifecycle";
 import { translateText } from "../../Utils";
 import { GameView } from "../../view";
 
@@ -52,20 +53,15 @@ export class HeadsUpMessage extends LitElement implements Controller {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener(
-      "show-message",
-      this.handleShowMessage as EventListener,
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(window, "show-message", this.handleShowMessage),
     );
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    window.removeEventListener(
-      "show-message",
-      this.handleShowMessage as EventListener,
-    );
     if (this.toastTimeout !== null) {
       clearTimeout(this.toastTimeout);
     }

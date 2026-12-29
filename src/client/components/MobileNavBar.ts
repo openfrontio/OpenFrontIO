@@ -1,7 +1,9 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { html, LitElement, TemplateResult } from "lit";
 import { customElement } from "lit/decorators.js";
+import { on, whileConnected } from "../Lifecycle";
 import { featureSeen } from "../NewFeatures";
+import { StoreNewBadgeController } from "../StoreNewBadge";
 import { NavNotificationsController } from "./NavNotificationsController";
 import { FeatureSeenController, newBadge } from "./NewBadge";
 
@@ -18,14 +20,21 @@ const MOBILE_ITEM =
 export class MobileNavBar extends LitElement {
   private _notifications = new NavNotificationsController(this);
   protected featureSeenController = new FeatureSeenController(this);
+  // NEW over the Store link while it has something unseen; it replaces
+  // the Store dot meanwhile.
+  private storeNewBadge = new StoreNewBadgeController(this);
 
   createRenderRoot() {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "showPage", this._onShowPage));
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    window.addEventListener("showPage", this._onShowPage);
 
     const current = window.currentPageId;
     if (current) {
@@ -33,11 +42,6 @@ export class MobileNavBar extends LitElement {
         this._updateActiveState(current);
       });
     }
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener("showPage", this._onShowPage);
   }
 
   private _onShowPage = (e: Event) => {
@@ -112,9 +116,11 @@ export class MobileNavBar extends LitElement {
         >
           <button class="${MOBILE_ITEM}" data-i18n="main.store"></button>
           ${
-            this._notifications.showStoreDot()
-              ? this._renderDot("bg-red-500")
-              : ""
+            this.storeNewBadge.shown()
+              ? newBadge("ml-2")
+              : this._notifications.showStoreDot()
+                ? this._renderDot("bg-red-500")
+                : ""
           }
         </div>
         <div class="flex items-center w-full">

@@ -172,7 +172,7 @@ const SERVER_MESSAGES: ServerMessage[] = [
           isLobbyCreator: true,
           teamIndex: 1,
           friends: [P1],
-          cosmetics: { flag: "flag:mars", verified: true },
+          cosmetics: { flag: "flag:mars", verified: true, staff: "lead_mod" },
         },
         { clientID: P3, username: "charlie", clanTag: null },
       ],
@@ -200,6 +200,8 @@ const SERVER_MESSAGES: ServerMessage[] = [
       clients: [
         { clientID: P1, username: "alpha", clanTag: null, teamIndex: 0 },
         { clientID: P2, username: "bravo", clanTag: "XY", verified: true },
+        // Server-stamped staff role, last.
+        { clientID: P3, username: "delta", clanTag: null, staff: "mod" },
         // Server-stamped card background, after levelBadge.
         {
           clientID: P3,

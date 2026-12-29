@@ -9,21 +9,12 @@ import { Tick } from "@openfront/engine-api/game/GameTypes";
  * The tick a nuke reserved on a silo at `launchTick` leaves, when the silo's
  * previously reserved nuke leaves at `prevDeparture`. Launches from one silo
  * leave at least a tick apart.
+ *
+ * Each upgrade level is booked the same way, as a launch at the tick of the
+ * upgrade, so a silo can't fire the moment it is upgraded.
  */
-function nextSiloDeparture(prevDeparture: Tick, launchTick: Tick): Tick {
+export function nextSiloDeparture(prevDeparture: Tick, launchTick: Tick): Tick {
   return Math.max(launchTick + 1, prevDeparture + 1);
-}
-
-/**
- * The tick the last nuke reserved on a silo leaves, reconstructed from the
- * silo's cooldown queue (one entry per reservation). 0 when the queue is empty.
- */
-export function siloLastDeparture(missileTimerQueue: readonly Tick[]): Tick {
-  let departure = 0;
-  for (const launchTick of missileTimerQueue) {
-    departure = nextSiloDeparture(departure, launchTick);
-  }
-  return departure;
 }
 
 export interface LaunchCandidate {

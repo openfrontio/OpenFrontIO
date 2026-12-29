@@ -1,4 +1,5 @@
 import { Howl, Howler } from "howler";
+import { on } from "../Lifecycle";
 import { Platform } from "../Platform";
 import {
   AudioCategory,
@@ -327,8 +328,7 @@ export class AudioMixer {
       if (category === "master") this.applyAll();
       else this.applyTo(category);
     };
-    globalThis.addEventListener(type, handler);
-    this.disposers.push(() => globalThis.removeEventListener(type, handler));
+    this.disposers.push(on(globalThis, type, handler));
   }
 
   private followFocus(): void {
@@ -340,13 +340,10 @@ export class AudioMixer {
       this.focused = focused;
       this.applyAll();
     };
-    for (const type of ["blur", "focus"] as const) {
-      globalThis.addEventListener(type, update);
-      this.disposers.push(() => globalThis.removeEventListener(type, update));
-    }
-    document.addEventListener("visibilitychange", update);
-    this.disposers.push(() =>
-      document.removeEventListener("visibilitychange", update),
+    this.disposers.push(
+      on(globalThis, "blur", update),
+      on(globalThis, "focus", update),
+      on(document, "visibilitychange", update),
     );
   }
 

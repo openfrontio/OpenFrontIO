@@ -1,0 +1,17 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "C3R7RQZ69J.io.openfront.app",
+          "C3R7RQZ69J.io.openfront.app.staging"
+        ],
+        "components": [
+          { "/": "/", "#": "token-login*" },
+          { "/": "/game/*" },
+          { "/": "/w*/game/*" }
+        ]
+      }
+    ]
+  }
+}

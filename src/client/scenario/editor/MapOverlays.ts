@@ -1,15 +1,17 @@
 /**
  * What the editor draws over the map: the brush's outline, the selection's
- * box and turn handle, and the map nations' spawn markers.
+ * box and turn handle, the map nations' spawn markers and the scenario
+ * nations' names.
  */
 
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { translateText } from "../../Utils";
 import { DocumentEditor } from "../DocumentEditor";
 import type { ScenarioDocument } from "../ScenarioDocument";
 import type { ScenarioEditor } from "../ScenarioEditor";
 import type { TileRect } from "../SelectionCopy";
 import { filling } from "./EditorPointer";
+import { nationFlag } from "./panels/NationRow";
 
 /** A map nation's marker on the Terrain tab, at its spawn. */
 export interface SpawnMarker {
@@ -17,14 +19,16 @@ export interface SpawnMarker {
   name: string;
   /** Null until Set spawn places it: then it shows only while placing. */
   tile: number | null;
+  flag: string | null;
 }
 
 /** The markers of the map's nations. */
 export function spawnMarkers(doc: ScenarioDocument): SpawnMarker[] {
-  return doc.mapNations.map(({ id, name, spawn }) => ({
+  return doc.mapNations.map(({ id, name, spawn, flag }) => ({
     id,
     name,
     tile: spawn,
+    flag,
   }));
 }
 
@@ -186,7 +190,7 @@ export function renderSpawnMarkers(ed: ScenarioEditor) {
   return html`
     <div
       id="scenario-editor-spawns"
-      class="pointer-events-none absolute inset-0 overflow-hidden"
+      class="pointer-events-none absolute inset-0 isolate overflow-hidden"
     >
       ${currentSpawnMarkers(ed, ed.editor!).map((m) => {
         const picked = m.id === selected;
@@ -201,11 +205,79 @@ export function renderSpawnMarkers(ed: ScenarioEditor) {
             class="absolute size-[var(--spawn-size)] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] ${ring} ${fill}"
           ></div>
           <span
-            class="absolute top-[calc(var(--spawn-size)/2_+_2px)] -translate-x-1/2 whitespace-nowrap text-xs [text-shadow:0_0_3px_black] ${picked ? "font-semibold text-yellow-300" : "text-white"}"
-            >${m.name}</span
+            class="absolute top-[calc(var(--spawn-size)/2_+_2px)] flex -translate-x-1/2 items-center gap-1 whitespace-nowrap text-xs [text-shadow:0_0_3px_black] ${picked ? "font-semibold text-yellow-300" : "text-white"}"
+            >${m.flag === null ? nothing : nationFlag(m.flag)}${m.name}</span
           >
         </div>`;
       })}
     </div>
   `;
+}
+
+/** How wide a nation's land is on screen, in CSS px, for its name to show. */
+const NAME_ROOM = 12;
+
+/**
+ * The scenario's nations named on their land, the picked one highlighted.
+ * The frame loop places them (placeNationNames).
+ */
+export function renderNationNames(ed: ScenarioEditor) {
+  const land = ed.nationLand();
+  const selected = ed.selectedNation()?.id;
+  return html`
+    <div
+      id="scenario-editor-names"
+      class="pointer-events-none absolute inset-0 isolate overflow-hidden ${
+        // A unit may stand right under a name.
+        ed.tool === "units" ? "opacity-50" : ""
+      }"
+    >
+      ${ed.doc!.nations.map((n, i) => {
+        const centre = land[i].centre;
+        if (centre === null) return nothing;
+        const picked = n.id === selected;
+        return html`<div
+          class="absolute top-0 left-0 ${picked ? "z-10" : ""}"
+          data-nation-name=${n.id}
+          data-x=${centre.x}
+          data-y=${centre.y}
+          data-reach=${centre.reach}
+          ?data-picked=${picked}
+          hidden
+        >
+          <span
+            class="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 text-[13px] leading-4 font-semibold whitespace-nowrap text-white [text-shadow:0_0_3px_black,0_1px_2px_black] ${picked ? "text-[15px]" : ""}"
+            >${n.flag === null ? nothing : nationFlag(n.flag)}${n.name}</span
+          >
+        </div>`;
+      })}
+    </div>
+  `;
+}
+
+/**
+ * Puts each nation's name on its land when the camera has moved or the names
+ * have rendered again. One whose land is too small on screen to hold a name
+ * hides, so they don't pile up from far out; the picked one always shows.
+ */
+export function placeNationNames(
+  ed: ScenarioEditor,
+  canvas: HTMLCanvasElement,
+): void {
+  const layer = ed.nameLayer;
+  const camera = ed.camera;
+  if (layer === null || camera === null) return;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  const at = `${camera.x} ${camera.y} ${camera.zoom} ${w} ${h}`;
+  if (at === ed.namesPlacedAt) return;
+  ed.namesPlacedAt = at;
+  for (const el of layer.children as HTMLCollectionOf<HTMLElement>) {
+    const room = 2 * Number(el.dataset.reach) * camera.zoom;
+    el.hidden = room < NAME_ROOM && el.dataset.picked === undefined;
+    if (el.hidden) continue;
+    const x = (Number(el.dataset.x) + 0.5 - camera.x) * camera.zoom + w / 2;
+    const y = (Number(el.dataset.y) + 0.5 - camera.y) * camera.zoom + h / 2;
+    el.style.transform = `translate(${x}px, ${y}px)`;
+  }
 }

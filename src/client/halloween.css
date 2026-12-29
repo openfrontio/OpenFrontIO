@@ -108,8 +108,16 @@ body.halloween-theme:not(.in-game)
   #hex-grid
   > div.hidden.lg\:block:not(#background-layer) {
   background-image: none !important;
-  -webkit-mask-image: var(--desktop-logo-image-url);
-  mask-image: var(--desktop-logo-image-url);
+  /* Unset if the page was opened before the season: then hide this layer
+     instead of filling the page with the gradient. */
+  -webkit-mask-image: var(
+    --desktop-logo-image-url,
+    linear-gradient(transparent, transparent)
+  );
+  mask-image: var(
+    --desktop-logo-image-url,
+    linear-gradient(transparent, transparent)
+  );
   -webkit-mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;

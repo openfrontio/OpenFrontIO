@@ -9,11 +9,7 @@ import { AllianceView } from "@openfront/engine-api/game/GameUpdates";
 import { UnitLike } from "@openfront/engine-api/game/ReadViews";
 import { renderNumber, renderTroops } from "@openfront/engine-lib/Format";
 import { assetUrl } from "@openfront/shared/AssetUrls";
-import {
-  EventBus,
-  type EventConstructor,
-  type GameEvent,
-} from "@openfront/shared/EventBus";
+import { EventBus } from "@openfront/shared/EventBus";
 import { html, LitElement, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { ifDefined } from "lit/directives/if-defined.js";
@@ -33,6 +29,7 @@ import {
   MouseMoveEvent,
   TouchEvent,
 } from "../../InputHandler";
+import { all, type Cleanup } from "../../Lifecycle";
 import { Platform } from "../../Platform";
 import { themeProvider } from "../../theme/ThemeProvider";
 import { TransformHandler } from "../../TransformHandler";
@@ -165,47 +162,32 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
 
   private lastMouseUpdate = 0;
   private initGeneration = 0;
-  private eventUnsubscribers: Array<() => void> = [];
-
-  private onBus<T extends GameEvent>(
-    eventType: EventConstructor<T>,
-    handler: (event: T) => void,
-  ): void {
-    const bus = this.eventBus;
-    bus?.on(eventType, handler);
-    this.eventUnsubscribers.push(() => bus?.off?.(eventType, handler));
-  }
-
-  private unsubscribeBus(): void {
-    for (const unsub of this.eventUnsubscribers) {
-      unsub();
-    }
-    this.eventUnsubscribers = [];
-  }
+  private stopListening: Cleanup | null = null;
 
   init(): () => void {
-    this.unsubscribeBus();
+    this.stopListening?.();
     const gen = ++this.initGeneration;
-    this.onBus(MouseMoveEvent, (e: MouseMoveEvent) => this.onMouseEvent(e));
-    this.onBus(ContextMenuEvent, (e: ContextMenuEvent) =>
-      this.maybeShow(e.x, e.y),
-    );
-    this.onBus(TouchEvent, (e: TouchEvent) => this.maybeShow(e.x, e.y));
-    this.onBus(CloseRadialMenuEvent, () => this.hide());
-    this.onBus(SpawnBarVisibleEvent, (e) => {
-      this.spawnBarVisible = e.visible;
-    });
-    this.onBus(ImmunityBarVisibleEvent, (e) => {
-      this.immunityBarVisible = e.visible;
-    });
-    this.onBus(DoRequestAllianceEvent, (e) =>
-      this.markActionTaken(e.tile, "requestAlliance"),
-    );
-    this.onBus(DoBreakAllianceEvent, (e) =>
-      this.markActionTaken(e.tile, "breakAlliance"),
-    );
-    this.onBus(DoTargetPlayerEvent, (e) =>
-      this.markActionTaken(e.tile, "target"),
+    const bus = this.eventBus;
+    this.stopListening = all(
+      bus?.on(MouseMoveEvent, (e) => this.onMouseEvent(e)),
+      bus?.on(ContextMenuEvent, (e) => this.maybeShow(e.x, e.y)),
+      bus?.on(TouchEvent, (e) => this.maybeShow(e.x, e.y)),
+      bus?.on(CloseRadialMenuEvent, () => this.hide()),
+      bus?.on(SpawnBarVisibleEvent, (e) => {
+        this.spawnBarVisible = e.visible;
+      }),
+      bus?.on(ImmunityBarVisibleEvent, (e) => {
+        this.immunityBarVisible = e.visible;
+      }),
+      bus?.on(DoRequestAllianceEvent, (e) =>
+        this.markActionTaken(e.tile, "requestAlliance"),
+      ),
+      bus?.on(DoBreakAllianceEvent, (e) =>
+        this.markActionTaken(e.tile, "breakAlliance"),
+      ),
+      bus?.on(DoTargetPlayerEvent, (e) =>
+        this.markActionTaken(e.tile, "target"),
+      ),
     );
     this._isActive = true;
     return () => {
@@ -217,7 +199,8 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
 
   dispose(): void {
     this.initGeneration++;
-    this.unsubscribeBus();
+    this.stopListening?.();
+    this.stopListening = null;
     this.playerActionsVersion++;
     this.playerActionsFor = null;
     this.pointerOnPanel = false;

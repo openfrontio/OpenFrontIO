@@ -29,6 +29,7 @@ import "./GameStatsModal";
 import { modalRouter } from "./ModalRouter";
 import "./PlayerProfileModal";
 import type { ProfileOrigin } from "./PlayerProfileModal";
+import { openSignIn } from "./tracking/LoginTracking";
 import { translateText } from "./Utils";
 
 type View =
@@ -862,7 +863,7 @@ export class ClanModal extends BaseModal {
     if (this.signedOut) {
       return signedOutNotice(() => {
         this.close();
-        window.showPage?.("page-account");
+        openSignIn("clan");
       }, translateText("clan_modal.sign_in_for_clans"));
     }
     const hasClans = this.myClans.length > 0;

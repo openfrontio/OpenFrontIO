@@ -5,10 +5,10 @@
 import { html } from "lit";
 import { live } from "lit/directives/live.js";
 import Countries from "resources/countries.json" with { type: "json" };
-import { styledSelect } from "../../../components/ui/StyledSelect";
 import { translateText } from "../../../Utils";
 import { field, INPUT } from "../EditorControls";
 import type { MapNationFields } from "../EditorTools";
+import "./FlagPicker";
 
 /** The flags a nation can take, as the flag picker lists them. */
 export const FLAGS = Countries.filter(
@@ -36,17 +36,15 @@ export function renderNameAndFlag(
           set({ name: (e.target as HTMLInputElement).value.trim() })}
       />`,
     )}
-    ${field(
-      flag,
-      styledSelect({
-        ariaLabel: flag,
-        value: n.flag ?? "",
-        options: [
-          { value: "", label: translateText("scenario_editor.no_flag") },
-          ...flags.map((c) => ({ value: c.code, label: c.name })),
-        ],
-        onChange: (code) => set({ flag: code || null }),
-      }),
-    )}
+    <div class="grid grid-cols-[6rem_1fr] items-start gap-2">
+      <span class="flex h-8 items-center text-white/80">${flag}</span>
+      <flag-picker
+        class="block min-w-0"
+        .label=${flag}
+        .value=${n.flag}
+        .flags=${flags}
+        .onPick=${(code: string | null) => set({ flag: code })}
+      ></flag-picker>
+    </div>
   `;
 }

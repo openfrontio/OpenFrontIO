@@ -4,7 +4,7 @@ import type {
 } from "@openfront/shared/CosmeticSchemas";
 import { isNew, type ResolvedCosmetic } from "./Cosmetics";
 import { type Group, newestFirst, storeGroups } from "./FeaturedPicks";
-import { storeItemKey } from "./StoreTracking";
+import { storeItemKey } from "./tracking/StoreTracking";
 
 // The weekly swap as the store shows it (cosmetics.json v8 `catalog`, UX§3,
 // §5, §7): which cards are in the merged New view, which band each wears,

@@ -26,6 +26,8 @@ vi.mock("../../src/client/Auth", () => ({
   // The rejoin frame is schema-validated on decode: token must be a UUID.
   getPlayToken: async () => "8f1d2c3e-4b5a-4c6d-8e7f-90a1b2c3d4e5",
 }));
+const broadcastFreshUserMe = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("../../src/client/Cosmetics", () => ({ broadcastFreshUserMe }));
 vi.mock("../../src/client/LocalServer", () => ({
   LocalServer: class {},
 }));
@@ -69,6 +71,7 @@ class FakeWebSocket {
   binaryType = "blob";
   sent: Uint8Array[] = [];
   clientClosed = false;
+  clientCloseCode: number | undefined;
   private talk: ReturnType<typeof setInterval> | null = null;
 
   onopen: (() => void) | null = null;
@@ -88,9 +91,10 @@ class FakeWebSocket {
 
   // Client-initiated close. Browsers fire onclose asynchronously; Transport
   // nulls the handlers before closing, so this must not be observable.
-  close() {
+  close(code?: number) {
     if (this.readyState === FakeWebSocket.CLOSED) return;
     this.clientClosed = true;
+    this.clientCloseCode = code;
     this.readyState = FakeWebSocket.CLOSED;
     this.stopTalking();
     setTimeout(() => this.onclose?.({ code: 1006, reason: "" }), 0);
@@ -296,6 +300,21 @@ describe("Transport reconnect policy", () => {
       expect(showInGameConfirm.mock.calls[0][0]).toBe(
         `error_modal.connection_refused {"reason":"${reason}"}`,
       );
+      expect(broadcastFreshUserMe).not.toHaveBeenCalled();
+    });
+
+    it("re-reads the account when a warning refuses the join, and only then", () => {
+      broadcastFreshUserMe.mockClear();
+      FakeWebSocket.script = rejectAfter(
+        50,
+        CloseCode.WarningPending,
+        CloseReason.WarningPending,
+      );
+      connect();
+      vi.advanceTimersByTime(120_000);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(showInGameConfirm).toHaveBeenCalledOnce();
+      expect(broadcastFreshUserMe).toHaveBeenCalledOnce();
     });
 
     it.each([
@@ -563,6 +582,16 @@ describe("Transport reconnect policy", () => {
 
       expect(FakeWebSocket.instances).toHaveLength(2);
       expect(showInGameConfirm).not.toHaveBeenCalled();
+    });
+
+    it("tells the server leaveGame is a leave, not a dropped connection", () => {
+      FakeWebSocket.script = acceptAfter(50);
+      connect();
+      vi.advanceTimersByTime(60);
+      transport.leaveGame();
+
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(FakeWebSocket.instances[0].clientCloseCode).toBe(CloseCode.Left);
     });
 
     it("preserves FIFO intent ordering across connection and does not send intents before handshake", async () => {

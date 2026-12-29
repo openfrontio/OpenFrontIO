@@ -15,6 +15,7 @@ import {
   PlayerCard,
   PlayerCardRefs,
 } from "@openfront/shared/PlayerCardSchemas";
+import { shownStaffRole, type StaffRole } from "@openfront/shared/StaffTag";
 import {
   PlayerColor,
   PlayerCosmeticRefs,
@@ -58,11 +59,21 @@ type CosmeticResult =
   | { type: "forbidden"; reason: string };
 
 export interface PrivilegeChecker {
-  isAllowed(flares: string[], refs: PlayerCosmeticRefs): CosmeticResult;
+  /**
+   * Resolve the join message's cosmetic refs against the player's flares.
+   * `staffRole` comes from the game server's own account lookup, never from
+   * the refs; it becomes `cosmetics.staff` (the staff tag).
+   */
+  isAllowed(
+    flares: string[],
+    refs: PlayerCosmeticRefs,
+    staffRole?: StaffRole | null,
+  ): CosmeticResult;
   /**
    * The player's card as other players get it, or undefined when they don't
-   * own the card. Each equipped item must be owned and still in the catalogue;
-   * one that isn't is dropped on its own, never the whole card.
+   * own the card or have none equipped (no background: see
+   * effectiveCardBackground). Each other item must be owned and still in the
+   * catalogue; one that isn't is dropped on its own, never the whole card.
    */
   resolveCard(
     flares: string[],
@@ -96,7 +107,11 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
     return decideClanTag(censoredTag, ownedClanTags, this.reservedClanTags);
   }
 
-  isAllowed(flares: string[], refs: PlayerCosmeticRefs): CosmeticResult {
+  isAllowed(
+    flares: string[],
+    refs: PlayerCosmeticRefs,
+    staffRole?: StaffRole | null,
+  ): CosmeticResult {
     const cosmetics: PlayerCosmetics = {};
     if (refs.patternName) {
       try {
@@ -159,6 +174,10 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
     if (refs.verified === true) {
       cosmetics.verified = true;
     }
+    // From the account lookup only; refs never carry it.
+    if (staffRole) {
+      cosmetics.staff = staffRole;
+    }
 
     return { type: "allowed", cosmetics };
   }
@@ -169,7 +188,6 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
     publicId: string | undefined,
   ): PlayerCard | undefined {
     if (!ownsPlayerCard(flares)) return undefined;
-    const card: PlayerCard = { trackers: [] };
     const owned = (flare: string) => flares.includes(flare);
     const inBackgrounds = (name: string) =>
       this.cosmetics.cardBackgrounds?.[name] !== undefined;
@@ -178,7 +196,8 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
       flares,
       inBackgrounds,
     );
-    if (background !== undefined) card.background = background;
+    if (background === undefined) return undefined;
+    const card: PlayerCard = { background, trackers: [] };
     const title = refs?.title;
     if (
       title !== undefined &&
@@ -328,26 +347,38 @@ export class PrivilegeCheckerImpl implements PrivilegeChecker {
 
 export class FailOpenPrivilegeChecker implements PrivilegeChecker {
   // Without the catalogue no equipped item can be checked, so an owner's card
-  // shows bare (name, flag and badge) rather than unverified items.
+  // shows bare (name and badge) rather than unverified items. With no card
+  // equipped there is still none to show.
   resolveCard(
     flares: string[],
-    _refs: PlayerCardRefs | null | undefined,
+    refs: PlayerCardRefs | null | undefined,
     publicId: string | undefined,
   ): PlayerCard | undefined {
     if (!ownsPlayerCard(flares)) return undefined;
+    if (
+      effectiveCardBackground(refs?.background, flares, () => true) ===
+      undefined
+    ) {
+      return undefined;
+    }
     return publicId === undefined
       ? { trackers: [] }
       : { trackers: [], publicId };
   }
 
-  isAllowed(flares: string[], refs: PlayerCosmeticRefs): CosmeticResult {
+  isAllowed(
+    flares: string[],
+    refs: PlayerCosmeticRefs,
+    staffRole?: StaffRole | null,
+  ): CosmeticResult {
     // Catalog cosmetics can't be resolved without the cosmetics data, but the
     // verified intent isn't a catalog item — pass it through; the Worker's
-    // resolveVerifiedJoin decides it against the account at join.
-    return {
-      type: "allowed",
-      cosmetics: refs.verified === true ? { verified: true } : {},
-    };
+    // resolveVerifiedJoin decides it against the account at join. The staff
+    // role isn't one either: it comes from the account lookup, so it stays.
+    const cosmetics: PlayerCosmetics = {};
+    if (refs.verified === true) cosmetics.verified = true;
+    if (staffRole) cosmetics.staff = staffRole;
+    return { type: "allowed", cosmetics };
   }
 
   // No reserved-tag list while cosmetics infra is unavailable (e.g. during
@@ -412,4 +443,18 @@ export function resolveVerifiedJoin(
   }
   delete cosmetics.verified;
   return "custom";
+}
+
+/**
+ * The staff role a join wears as its staff tag: the account's role from the
+ * game server's /users/@me lookup, unless the player turned the tag off
+ * (showStaffTag false). Never read from the join message.
+ */
+export function staffRoleForJoin(
+  player: {
+    staffRole?: StaffRole | null;
+    showStaffTag?: boolean | null;
+  } | null,
+): StaffRole | null {
+  return shownStaffRole(player);
 }

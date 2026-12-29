@@ -11,6 +11,7 @@ import {
   nextFriendRequestsSeq,
   publishFriendRequests,
 } from "../FriendsApi";
+import { all, type Cleanup, on } from "../Lifecycle";
 import { latestUserMeResponse } from "../NavAccountButton";
 import { getGamesPlayed } from "../Utils";
 import { boosterKind } from "../XpBoostersApi";
@@ -66,6 +67,7 @@ function normalizedVersion(): string {
 class NavNotificationsStore {
   private hosts = new Set<ReactiveControllerHost>();
   private loaded = false;
+  private stopListening: Cleanup | null = null;
 
   private _helpSeen = false;
   private _hasNewCosmetics = false;
@@ -126,16 +128,19 @@ class NavNotificationsStore {
       localStorage.setItem(NEWS_SEEN_VERSION_KEY, currentVersion);
     }
 
-    document.addEventListener("userMeResponse", this.handleUserMeResponse);
-    document.addEventListener(
-      FRIEND_REQUESTS_UPDATED_EVENT,
-      this.handleFriendRequestsUpdated,
+    this.stopListening = all(
+      on(document, "userMeResponse", this.handleUserMeResponse),
+      on(
+        document,
+        FRIEND_REQUESTS_UPDATED_EVENT,
+        this.handleFriendRequestsUpdated,
+      ),
+      on(document, "game-starting", this.handleGameStarting),
+      on(document, "menu-restored", this.handleMenuRestored),
+      on(document, "visibilitychange", this.handleVisibilityChange),
+      on(window, "focus", this.handleFocus),
+      on(window, "showPage", this.handleShowPage),
     );
-    document.addEventListener("game-starting", this.handleGameStarting);
-    document.addEventListener("menu-restored", this.handleMenuRestored);
-    document.addEventListener("visibilitychange", this.handleVisibilityChange);
-    window.addEventListener("focus", this.handleFocus);
-    window.addEventListener("showPage", this.handleShowPage);
 
     // Auth normally resolves before late-created mobile/desktop nav instances.
     // Seed from its cache so such an instance does not wait for an event that
@@ -417,21 +422,8 @@ class NavNotificationsStore {
 
   /** Test seam: drop all state so a fresh load re-reads localStorage. */
   reset(): void {
-    if (this.loaded) {
-      document.removeEventListener("userMeResponse", this.handleUserMeResponse);
-      document.removeEventListener(
-        FRIEND_REQUESTS_UPDATED_EVENT,
-        this.handleFriendRequestsUpdated,
-      );
-      document.removeEventListener("game-starting", this.handleGameStarting);
-      document.removeEventListener("menu-restored", this.handleMenuRestored);
-      document.removeEventListener(
-        "visibilitychange",
-        this.handleVisibilityChange,
-      );
-      window.removeEventListener("focus", this.handleFocus);
-      window.removeEventListener("showPage", this.handleShowPage);
-    }
+    this.stopListening?.();
+    this.stopListening = null;
     this.stopFriendRequestPolling();
     this.authGeneration++;
     this.hosts.clear();

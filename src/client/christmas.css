@@ -1114,6 +1114,8 @@
   :where(body.christmas-theme:not(.in-game):not(.page-open))
     page-footer
     footer {
+    /* How far the snow below sits above the footer (footerInset() reads it). */
+    --footer-overhang: 24px;
     position: relative;
     z-index: 55;
   }

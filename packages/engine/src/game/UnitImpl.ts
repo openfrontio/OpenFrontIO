@@ -14,6 +14,7 @@ import {
   GameUpdateType,
   UnitUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
+import { nextSiloDeparture } from "@openfront/engine-lib/game/SiloLaunch";
 import { maxHealthWithVeterancy } from "@openfront/engine-lib/game/Veterancy";
 import {
   snapshotType,
@@ -55,6 +56,9 @@ export class UnitImpl implements Unit {
   private _troops: number;
   // Number of missiles in cooldown, if empty all missiles are ready.
   private _missileTimerQueue: number[] = [];
+  // Silo only: the departure schedule. Kept apart from _missileTimerQueue,
+  // which loses entries as tubes reload while their nukes may still wait.
+  private _lastDeparture: Tick = 0;
   private _hasTrainStation: boolean = false;
   private _level: number = 1;
   private _targetable: boolean = true;
@@ -195,6 +199,8 @@ export class UnitImpl implements Unit {
       targetUnitId: this._targetUnit?.id() ?? undefined,
       targetTile: this.targetTile() ?? undefined,
       missileTimerQueue: this._missileTimerQueue,
+      lastDeparture:
+        this._type === UnitType.MissileSilo ? this._lastDeparture : undefined,
       level: this.level(),
       hasTrainStation: this._hasTrainStation,
       trainType: this._trainType,
@@ -564,7 +570,21 @@ export class UnitImpl implements Unit {
 
   launch(): void {
     this._missileTimerQueue.push(this.mg.ticks());
+    this.bookSiloDeparture();
     this.mg.addUpdate(this.toUpdate());
+  }
+
+  private bookSiloDeparture(): void {
+    if (this._type === UnitType.MissileSilo) {
+      this._lastDeparture = nextSiloDeparture(
+        this._lastDeparture,
+        this.mg.ticks(),
+      );
+    }
+  }
+
+  lastDeparture(): Tick {
+    return this._lastDeparture;
   }
 
   ticksLeftInCooldown(): Tick | undefined {
@@ -759,6 +779,7 @@ export class UnitImpl implements Unit {
     this._owner._myUnitsVersion++;
     if ([UnitType.MissileSilo, UnitType.SAMLauncher].includes(this.type())) {
       this._missileTimerQueue.push(this.mg.ticks());
+      this.bookSiloDeparture();
     }
     this.mg.addUpdate(this.toUpdate());
   }
@@ -766,6 +787,7 @@ export class UnitImpl implements Unit {
   placeAtLevel(level: number): void {
     this._level = level;
     this._missileTimerQueue = [];
+    this._lastDeparture = 0;
     if (this._type === UnitType.SAMLauncher) {
       // No upgrade in progress: dynamicSamRange gives samRange(level).
       this._samLauncherState = undefined;
@@ -859,6 +881,7 @@ export class UnitImpl implements Unit {
       lastOwner: w.playerOrNull(this._lastOwner),
       troops: this._troops,
       missileTimerQueue: [...this._missileTimerQueue],
+      lastDeparture: this._lastDeparture,
       hasTrainStation: this._hasTrainStation,
       level: this._level,
       targetable: this._targetable,
@@ -911,6 +934,7 @@ export class UnitImpl implements Unit {
     this._lastOwner = r.playerOrNull(s.lastOwner) as PlayerImpl | null;
     this._troops = s.troops;
     this._missileTimerQueue = [...s.missileTimerQueue];
+    this._lastDeparture = s.lastDeparture;
     this._hasTrainStation = s.hasTrainStation;
     this._level = s.level;
     this._targetable = s.targetable;
@@ -925,7 +949,18 @@ export class UnitImpl implements Unit {
 
 export const UnitSnapshot = snapshotType({
   name: "Unit",
-  version: 1,
+  version: 2,
+  migrations: {
+    // v1 rebuilt a silo's departure schedule from its cooldown queue at each
+    // launch; rebuild it once from the saved queue the same way.
+    1: (d) => ({
+      ...d,
+      lastDeparture:
+        d.type === UnitType.MissileSilo
+          ? (d.missileTimerQueue as Tick[]).reduce(nextSiloDeparture, 0)
+          : 0,
+    }),
+  },
   schema: z.object({
     id: zInt(),
     type: UnitTypeSchema,
@@ -967,6 +1002,7 @@ export const UnitSnapshot = snapshotType({
     lastOwner: zPlayerRef().nullable(),
     troops: zFinite(),
     missileTimerQueue: z.array(zInt()),
+    lastDeparture: zInt(),
     hasTrainStation: z.boolean(),
     level: zInt(),
     targetable: z.boolean(),
