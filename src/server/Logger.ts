@@ -4,8 +4,8 @@ import { ServerEnv } from "./ServerEnv";
 dotenv.config();
 
 // Stdout is the only log sink: the host's Alloy ships each container's stdout to Loki as
-// {service_name="openfront"} and lifts `environment` and `subdomain` into structured
-// metadata (openfront-fleet config.alloy.j2), so those fields must stay in every line.
+// {service_name="openfront"} and lifts `environment` and `subdomain` from these records
+// into structured metadata (openfront-fleet config.alloy.j2), so keep both in defaultMeta.
 const addSeverityFormat = winston.format((info) => {
   return {
     ...info,
