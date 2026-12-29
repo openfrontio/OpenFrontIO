@@ -5,7 +5,7 @@ import {
   parseGraphicsOverridesJson,
 } from "../GraphicsPresets";
 import { UserSettings } from "../UserSettings";
-import { translateText } from "../Utils";
+import { copyToClipboard, translateText } from "../Utils";
 
 /**
  * Save / copy / import for the whole graphics configuration.
@@ -25,7 +25,7 @@ export class GraphicsPresetTools extends LitElement {
   @state() private presetName = "";
   @state() private importText = "";
   @state() private importError = false;
-  @state() private copiedJson = false;
+  @state() private copyStatus: "idle" | "copied" | "failed" = "idle";
 
   private copyResetTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -62,13 +62,13 @@ export class GraphicsPresetTools extends LitElement {
   private async onCopyJson() {
     const json = JSON.stringify(this.userSettings.graphicsOverrides(), null, 2);
     try {
-      await navigator.clipboard.writeText(json);
+      await copyToClipboard(json);
+      this.copyStatus = "copied";
     } catch {
-      return; // clipboard unavailable (permissions / insecure context)
+      this.copyStatus = "failed";
     }
-    this.copiedJson = true;
     clearTimeout(this.copyResetTimer);
-    this.copyResetTimer = setTimeout(() => (this.copiedJson = false), 1500);
+    this.copyResetTimer = setTimeout(() => (this.copyStatus = "idle"), 1500);
   }
 
   private onImportTextInput(event: Event) {
@@ -142,8 +142,18 @@ export class GraphicsPresetTools extends LitElement {
             ${translateText("graphics_setting.copy_json_desc")}
           </div>
         </div>
-        <div class="text-white/50 text-sm shrink-0">
-          ${this.copiedJson ? translateText("common.copied") : ""}
+        <div
+          class="${
+            this.copyStatus === "failed" ? "text-red-400" : "text-white/50"
+          } text-sm shrink-0"
+        >
+          ${
+            this.copyStatus === "copied"
+              ? translateText("common.copied")
+              : this.copyStatus === "failed"
+                ? translateText("common.failed_copy")
+                : ""
+          }
         </div>
       </button>
 

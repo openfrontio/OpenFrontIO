@@ -361,6 +361,73 @@ describe("Graphics presets: tools on the page and in the panel", () => {
     expect(el.querySelector("#territory-alpha-slider")).toBeNull();
   });
 
+  describe("copy settings JSON", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      // The tests shadow the prototype's execCommand on the instance.
+      Reflect.deleteProperty(document, "execCommand");
+    });
+
+    async function clickCopy(el: TestModal) {
+      el.querySelector<HTMLButtonElement>("#graphics-copy-json")!.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const tools = el.querySelector<GraphicsPresetTools>(
+        "graphics-preset-tools",
+      )!;
+      await tools.updateComplete;
+      return el.querySelector("#graphics-copy-json")!.textContent!;
+    }
+
+    it("puts the current configuration on the clipboard", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      new UserSettings().setGraphicsOverrides({
+        name: { nameScaleFactor: 1.1 },
+      });
+      const el = await mountGraphics({ advanced: false });
+
+      expect(await clickCopy(el)).toContain("common.copied");
+      expect(JSON.parse(writeText.mock.calls[0][0])).toEqual({
+        name: { nameScaleFactor: 1.1 },
+      });
+    });
+
+    it("falls back to the copy command when the clipboard API is refused", async () => {
+      // Frames that don't delegate clipboard-write (some game portals) reject
+      // writeText; the button used to give up without a word.
+      vi.stubGlobal("navigator", {
+        ...navigator,
+        clipboard: {
+          writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+        },
+      });
+      let copied = "";
+      document.execCommand = vi.fn(() => {
+        copied =
+          document.body.querySelector<HTMLTextAreaElement>(
+            ":scope > textarea",
+          )!.value;
+        return true;
+      });
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const el = await mountGraphics({ advanced: false });
+
+      expect(await clickCopy(el)).toContain("common.copied");
+      expect(document.execCommand).toHaveBeenCalledWith("copy");
+      expect(copied).toBe("{}");
+    });
+
+    it("says so when no way of copying works", async () => {
+      vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+      document.execCommand = vi.fn(() => false);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const el = await mountGraphics({ advanced: false });
+
+      expect(await clickCopy(el)).toContain("common.failed_copy");
+    });
+  });
+
   it("saves the current configuration under a name", async () => {
     const el = await mountGraphics();
     const panel = graphicsPanel(el);
