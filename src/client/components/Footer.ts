@@ -2,8 +2,11 @@ import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import {
+  appBuild,
+  composeAppBuildDisplay,
   composeVersionDisplay,
   desktopVersion,
+  isDesktopShell,
   isSteamShell,
 } from "../DesktopShell";
 import { currentGameVersion } from "../GameVersion";
@@ -26,11 +29,21 @@ export class Footer extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    // desktopVersion() resolves null off the desktop shell and on its own
-    // timeout, so this can only ever leave the label as-is or extend it.
-    void desktopVersion().then((shellVersion) => {
-      this.versionLabel = composeVersionDisplay(this.gameVersion, shellVersion);
-    });
+    // Each resolves null off its shell and on its own timeout, so this can
+    // only ever leave the label as-is or extend it. The apps' bridges have a
+    // version() too, but it is the same "1.0" in every Android build.
+    if (isSteamShell()) {
+      void desktopVersion().then((shellVersion) => {
+        this.versionLabel = composeVersionDisplay(
+          this.gameVersion,
+          shellVersion,
+        );
+      });
+    } else {
+      void appBuild().then((app) => {
+        this.versionLabel = composeAppBuildDisplay(this.gameVersion, app);
+      });
+    }
   }
 
   render() {
@@ -109,12 +122,12 @@ export class Footer extends LitElement {
               />
             </a>
           </div>
-          <!-- Steam build only. The nav bar shows the game version alone so it
-               reads the same across web and Steam; the full string, shell
-               version included, lives down here where a player can quote it
-               in a bug report. -->
+          <!-- Steam and the Android and iOS apps only. The nav bar shows the
+               game version alone so it reads the same everywhere; the full
+               string, the Steam version or the app's build included, lives
+               down here where a player can quote it in a bug report. -->
           ${
-            isSteamShell()
+            isDesktopShell()
               ? html`<div
                   class="footer-version text-xs mt-1 lg:mt-2 text-center px-4"
                 >
