@@ -71,9 +71,16 @@ describe("MapFiles", () => {
     ]);
     expect(n.nations).toEqual(normalNations);
 
-    const c = await loadTerrainMap(
-      await loadMapFiles(maps, GameMapType.Onion, GameMapSize.Compact),
+    const compactFiles = await loadMapFiles(
+      maps,
+      GameMapType.Onion,
+      GameMapSize.Compact,
     );
+    compactFiles.manifest.additionalNations = [
+      { name: "Extra", flag: "", coordinates: [51, 99] },
+    ];
+    const compactOrig = structuredClone(compactFiles.manifest);
+    const c = await loadTerrainMap(compactFiles);
     expect([c.gameMap.width(), c.gameMap.height()]).toEqual([
       map4x.width,
       map4x.height,
@@ -88,6 +95,8 @@ describe("MapFiles", () => {
         nation.coordinates?.map((v) => Math.floor(v / 2)),
       ),
     );
+    expect(c.additionalNations[0].coordinates).toEqual([25, 49]);
+    expect(compactFiles.manifest).toEqual(compactOrig);
   });
 
   test("a bin the size reads but wasn't passed fails", async () => {
