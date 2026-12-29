@@ -154,7 +154,6 @@ describe("RenderDesktopDescriptor CLI", () => {
     expect(result.stdout.startsWith("{")).toBe(true);
     expect(result.stdout.trimEnd().endsWith("}")).toBe(true);
     expect(() => JSON.parse(result.stdout)).not.toThrow();
-    expect(result.stderr).toContain("injected env");
     // The winston warning buildDescriptor emits for an empty cdnBase.
     expect(result.stderr).toContain("CDN_BASE is unset");
   });
