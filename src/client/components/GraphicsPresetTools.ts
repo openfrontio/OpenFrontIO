@@ -28,6 +28,7 @@ export class GraphicsPresetTools extends LitElement {
   @state() private copyStatus: "idle" | "copied" | "failed" = "idle";
 
   private copyResetTimer: ReturnType<typeof setTimeout> | undefined;
+  private copyAttempt = 0;
 
   createRenderRoot() {
     return this;
@@ -61,12 +62,16 @@ export class GraphicsPresetTools extends LitElement {
 
   private async onCopyJson() {
     const json = JSON.stringify(this.userSettings.graphicsOverrides(), null, 2);
+    const attempt = ++this.copyAttempt;
+    let copied = true;
     try {
       await copyToClipboard(json);
-      this.copyStatus = "copied";
     } catch {
-      this.copyStatus = "failed";
+      copied = false;
     }
+    // A slower earlier click must not overwrite a later click's result.
+    if (attempt !== this.copyAttempt) return;
+    this.copyStatus = copied ? "copied" : "failed";
     clearTimeout(this.copyResetTimer);
     this.copyResetTimer = setTimeout(() => (this.copyStatus = "idle"), 1500);
   }

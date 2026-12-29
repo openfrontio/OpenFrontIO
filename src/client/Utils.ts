@@ -338,7 +338,11 @@ export async function copyToClipboard(
 }
 
 function copyWithExecCommand(text: string): boolean {
-  const active = document.activeElement;
+  // Focus inside a shadow root reports as its host; restore the inner control.
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
   const textarea = document.createElement("textarea");
   textarea.value = text;
   textarea.setAttribute("readonly", "");
