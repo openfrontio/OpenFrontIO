@@ -15,9 +15,9 @@ Deterministic GitHub Action that auto-closes PRs that don't follow the project's
 
 ```bash
 cd scripts/pr-gate
-npm ci --ignore-scripts
+pnpm install --frozen-lockfile
 export GITHUB_TOKEN=ghp_... # PAT with repo scope
-npx tsx index.ts --pr 1234  # always dry-run unless --no-dry-run
+pnpm exec tsx index.ts --pr 1234  # always dry-run unless --no-dry-run
 ```
 
 The CLI prints the decision and exits without touching the PR.

@@ -142,21 +142,47 @@ jobs:
           submodules: false
           persist-credentials: false
 
+      # Release branches cut before the pnpm switch still install with npm. npm
+      # stays on both: `npm run` and `npx` run either branch's tools.
+      - name: Detect package manager
+        if: steps.target.outputs.skip == 'false'
+        run: |
+          lockfile=package-lock.json
+          if [ -f pnpm-lock.yaml ]; then lockfile=pnpm-lock.yaml; fi
+          echo "LOCKFILE=$lockfile" >> "$GITHUB_ENV"
+
       - uses: actions/setup-node@v7
         if: steps.target.outputs.skip == 'false'
         with:
           node-version: "24"
-          cache: "npm"
+          cache: ${{ env.LOCKFILE == 'package-lock.json' && 'npm' || '' }}
+
+      - uses: pnpm/setup@v3
+        if: env.LOCKFILE == 'pnpm-lock.yaml'
+        with:
+          cache: true
+          install: false
 
       # Installed from the release branch before the pick, so a pick that
-      # conflicts in package-lock.json can still be checked.
+      # conflicts in the lockfile can still be checked.
       - name: Install dependencies
         if: steps.target.outputs.skip == 'false'
         run: |
           set -euo pipefail
           npm install --global --ignore-scripts npm@12.1.0
-          npm ci --ignore-scripts --no-audit --no-fund
-          sha256sum package.json package-lock.json > "$RUNNER_TEMP/installed-deps.sha"
+          cat > "$RUNNER_TEMP/deps.sh" <<'EOF'
+          git ls-files -z package.json "$LOCKFILE" pnpm-workspace.yaml 'packages/*/package.json' | sort -zu | xargs -0 sha256sum
+          EOF
+          cat > "$RUNNER_TEMP/install.sh" <<'EOF'
+          set -euo pipefail
+          if [ "$LOCKFILE" = pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            npm ci --ignore-scripts --no-audit --no-fund
+          fi
+          bash "$RUNNER_TEMP/deps.sh" > "$RUNNER_TEMP/installed-deps.sha"
+          EOF
+          bash "$RUNNER_TEMP/install.sh"
 
       # The checks CI runs, scoped to what a backport can break: the whole
       # project's types, and format and lint on the files changed since the
@@ -181,12 +207,11 @@ jobs:
           cat > "$RUNNER_TEMP/check.sh" <<'EOF'
           set -uo pipefail
           base=$1
-          if ! sha256sum --status -c "$RUNNER_TEMP/installed-deps.sha"; then
-            if ! npm ci --ignore-scripts --no-audit --no-fund; then
+          if ! bash "$RUNNER_TEMP/deps.sh" | cmp -s - "$RUNNER_TEMP/installed-deps.sha"; then
+            if ! bash "$RUNNER_TEMP/install.sh"; then
               echo install > "$RUNNER_TEMP/failed"
               exit 1
             fi
-            sha256sum package.json package-lock.json > "$RUNNER_TEMP/installed-deps.sha"
           fi
           mapfile -t files < <(git diff --name-only --diff-filter=d "$base")
           mapfile -t code < <(printf '%s\n' "${files[@]}" | grep -E '\.[cm]?[jt]sx?$')

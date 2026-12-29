@@ -24,7 +24,7 @@
  *   bash .claude/skills/run-openfront/setup.sh
  *
  * Usage:
- *   npm run perf:client-tick -- --map "Giant World Map" --ticks 2000 \
+ *   pnpm perf:client-tick --map "Giant World Map" --ticks 2000 \
  *     --window 250 --profile-at 500,1500
  *
  * Flags:
@@ -163,8 +163,8 @@ async function startViteServer(port: number): Promise<ChildProcess> {
   // --strictPort makes vite exit instead of silently picking another port —
   // that also guards against measuring a different checkout's server.
   const child = spawnProcess(
-    "npx",
-    ["vite", "--port", String(port), "--strictPort"],
+    "pnpm",
+    ["exec", "vite", "--port", String(port), "--strictPort"],
     {
       env: { ...process.env, SKIP_BROWSER_OPEN: "true" },
       stdio: ["ignore", "pipe", "pipe"],

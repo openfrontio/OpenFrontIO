@@ -1,7 +1,7 @@
 // Builds @openfront/cosmetic-preview: the store's cosmetic preview as a package
 // other OpenFront apps install (openfrontio/opendash#74).
 //
-//   npm run build:cosmetic-preview
+//   pnpm build:cosmetic-preview
 //
 // Output: dist/openfront-cosmetic-preview-<version>.tgz, installable with
 // `npm install <path-to-tgz>`. The version carries the commit it was built
@@ -124,24 +124,19 @@ async function main(): Promise<void> {
   writeTypes();
   writePackageJson(version, commit);
 
-  // Through npm's own CLI script when run as an npm script: no shell, so no
-  // quoting to get wrong (Windows cannot exec "npm" without one).
-  const npmCli = process.env.npm_execpath;
-  const packArgs = [
-    "pack",
-    outDir,
-    "--pack-destination",
-    path.join(root, "dist"),
-  ];
+  // npm_execpath is the running pnpm. Spawned directly there is no shell, so no
+  // quoting to get wrong (Windows cannot exec "pnpm" without one).
   const tarball = execFileSync(
-    npmCli ? process.execPath : "npm",
-    npmCli ? [npmCli, ...packArgs] : packArgs,
+    process.env.npm_execpath ?? "pnpm",
+    ["pack", outDir, "--pack-destination", path.join(root, "dist")],
     { cwd: root, encoding: "utf8" },
   )
     .trim()
     .split("\n")
-    .pop();
-  console.log(`Built ${PACKAGE_NAME}@${version}: dist/${tarball}`);
+    .pop()!;
+  console.log(
+    `Built ${PACKAGE_NAME}@${version}: dist/${path.basename(tarball)}`,
+  );
   if (dirty) {
     console.warn(
       "Working tree has uncommitted changes: this build is not reproducible from a commit.",

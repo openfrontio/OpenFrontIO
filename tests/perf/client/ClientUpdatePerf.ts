@@ -27,7 +27,7 @@
  * (the analogue of the sim harness's "Final hash").
  *
  * Usage:
- *   npm run perf:client -- [--map world] [--ticks 1800] [--bots 400]
+ *   pnpm perf:client [--map world] [--ticks 1800] [--bots 400]
  *                          [--seed perf-default] [--top 30] [--no-cpu-profile]
  */
 import "./Shims"; // must be first: browser-global shims for client code

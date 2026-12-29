@@ -690,7 +690,7 @@ describe("Translation System", () => {
     // 60s, raised from the 30s added in #3861 (May 2026). This is starvation
     // headroom, not a budget. Measured over 566 source files (5.0MB): ~1.1s
     // locally with oxc-parser, and ~1.3s under the v8 coverage CI actually
-    // runs (`npm run test:coverage`, ci.yml:47). What exhausted the old 30s
+    // runs (`pnpm test:coverage`, ci.yml:47). What exhausted the old 30s
     // on 1 Sept 2026 was >12x starvation from concurrent suites on one
     // machine, which no speedup of this size survives. A timeout here reads
     // exactly like the i18n regression this test exists to catch, and costs

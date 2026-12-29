@@ -1,6 +1,6 @@
 # MapGenerator
 
-This folder holds the source of every map: `assets/maps/<mapname>/image.png` and its `info.json`. `npm run gen-maps` turns them into the map files the game loads.
+This folder holds the source of every map: `assets/maps/<mapname>/image.png` and its `info.json`. `pnpm gen-maps` turns them into the map files the game loads.
 
 The generator is TypeScript. Its terrain rules are a library in `../packages/engine-lib/src/mapgen/`, which the engine and the scenario editor use too. The command-line tool around it (files, PNG, WebP, codegen) is in `../scripts/gen-maps/`.
 
@@ -12,8 +12,8 @@ the [Official Openfront Wiki](https://openfront.wiki/Map_Making)
 
 ## Installation
 
-1. Install the repo's dependencies from the root directory: `npm run inst`
-2. Run the generator for all maps: `npm run gen-maps`
+1. Install the repo's dependencies from the root directory: `pnpm install`
+2. Run the generator for all maps: `pnpm gen-maps`
 
 ## Creating a new map
 
@@ -22,23 +22,23 @@ Maps are discovered automatically from the `assets/maps/` folders — `info.json
 1. Create a new folder in `assets/maps/<map_name>`
 2. Create `assets/maps/<map_name>/image.png`
 3. Create `assets/maps/<map_name>/info.json` (see below)
-4. Run the generator for your map: `npm run gen-maps -- --maps=<map_name>`
+4. Run the generator for your map: `pnpm gen-maps --maps=<map_name>`
 
-   By default, `npm run gen-maps` will process all defined maps.
+   By default, `pnpm gen-maps` will process all defined maps.
 
    Use `--maps` to process a single map:
 
-   `npm run gen-maps -- --maps=fourislands`
+   `pnpm gen-maps --maps=fourislands`
 
    To process a subset of maps, pass a comma-separated list:
 
-   `npm run gen-maps -- --maps=northamerica,world`
+   `pnpm gen-maps --maps=northamerica,world`
 
 5. Find the output folder at `../resources/maps/<map_name>`
 
-`npm run gen-maps` formats every file it writes with Oxfmt as its last step (running `node_modules/oxfmt` with `--write`), so the output already matches `npm run format` — no separate formatting step needed. Run `npm ci` first: the generator, its runner (tsx) and Oxfmt all come from the repo's dev dependencies.
+`pnpm gen-maps` formats every file it writes with Oxfmt as its last step (running `node_modules/oxfmt` with `--write`), so the output already matches `pnpm format` — no separate formatting step needed. Run `pnpm install` first: the generator, its runner (tsx) and Oxfmt all come from the repo's dev dependencies.
 
-`npm run gen-maps` also regenerates `info.schema.json` (`npm run gen-map-schema`).
+`pnpm gen-maps` also regenerates `info.schema.json` (`pnpm gen-map-schema`).
 
 ## Output Files
 
@@ -52,17 +52,17 @@ Maps are discovered automatically from the `assets/maps/` folders — `info.json
 
 ## Command Line Flags
 
-Pass flags after `--`: `npm run gen-maps -- --maps=world`. `--help` lists them.
+Pass flags directly: `pnpm gen-maps --maps=world`. `--help` lists them.
 
 - `--maps`: Optional comma-separated list of maps to process.
-  - ex: `npm run gen-maps -- --maps=world,eastasia,big_plains`
+  - ex: `pnpm gen-maps --maps=world,eastasia,big_plains`
 - `--workers`: Number of maps to process at once (default 4). Lower it to use less memory.
 - `--timings`: Prints how long each map took, slowest first.
 
 ### Logging
 
 - `--log-level`: Explicitly sets the log level.
-  - ex: `npm run gen-maps -- --log-level=debug`
+  - ex: `pnpm gen-maps --log-level=debug`
   - values: `ALL`, `DEBUG`, `INFO` (default), `WARN`, `ERROR`.
 - `--verbose` or `-v`: Adds additional logging and prefixes logs with the `[mapname]`. Alias of `--log-level=DEBUG`.
 - `--log-performance`: Adds additional logging for performance-based recommendations, sets `--log-level=DEBUG`.
@@ -107,7 +107,7 @@ In-Game, the color of a tile is determined dynamically based on its **Terrain Ty
 
 The map-generator reads `assets/maps/<map_name>/info.json` to determine nation positions, starting coordinates, flags, and other map metadata.
 
-`info.schema.json` in this folder is the JSON Schema for the file. Keep the `"$schema"` line from the example so your editor validates and autocompletes as you type. Unknown keys are errors. The schema is generated from `MapInfoSchema` in `../packages/engine-api/src/game/MapManifest.ts` (`npm run gen-map-schema`, also part of `npm run gen-maps`); change the Zod schema, not the JSON file.
+`info.schema.json` in this folder is the JSON Schema for the file. Keep the `"$schema"` line from the example so your editor validates and autocompletes as you type. Unknown keys are errors. The schema is generated from `MapInfoSchema` in `../packages/engine-api/src/game/MapManifest.ts` (`pnpm gen-map-schema`, also part of `pnpm gen-maps`); change the Zod schema, not the JSON file.
 
 ### Example
 
@@ -237,5 +237,5 @@ For Performance Reasons:
 
 ## 🛠️ Development Tools
 
-- **Format the generator's code**: `npm run format` from the root directory.
-- **Test it**: `npx vitest tests/core/mapgen --run`. The parity test generates a few small maps and compares them with the shipped files byte for byte; `MAPGEN_PARITY=all` runs every map. CI also runs `npm run gen-maps` and fails if anything changes.
+- **Format the generator's code**: `pnpm format` from the root directory.
+- **Test it**: `pnpm vitest tests/core/mapgen --run`. The parity test generates a few small maps and compares them with the shipped files byte for byte; `MAPGEN_PARITY=all` runs every map. CI also runs `pnpm gen-maps` and fails if anything changes.

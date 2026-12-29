@@ -1,6 +1,6 @@
 // End-to-end matchmaking integration test. Requires the REAL stack:
 //   - the API worker running on localhost:8787 (wrangler dev in the API repo)
-//   - the dev app running on localhost:9000 (`npm run dev` — its game server
+//   - the dev app running on localhost:9000 (`pnpm dev` — its game server
 //     long-polls the worker's /matchmaking/checkin out of the box in dev)
 //
 // Drives real browser players through the real matchmaking modal: all join
@@ -9,8 +9,8 @@
 // gets into it (which also proves the allowedPublicIds allowlist accepts
 // the matched players).
 //
-// Run: npm run test:matchmaking:e2e            (1v1: two players)
-//      MM_MODE=2v2 npm run test:matchmaking:e2e (2v2: four players,
+// Run: pnpm test:matchmaking:e2e            (1v1: two players)
+//      MM_MODE=2v2 pnpm test:matchmaking:e2e (2v2: four players,
 //        also verifies the in-game team split is 2 vs 2 and identical on
 //        every client)
 
@@ -24,9 +24,7 @@ const MODE = process.env.MM_MODE === "2v2" ? "2v2" : "1v1";
 const PLAYER_COUNT = MODE === "2v2" ? 4 : 2;
 
 if (!(await isUp("http://localhost:9000"))) {
-  console.error(
-    "Dev app is not running on :9000 — start it with `npm run dev`.",
-  );
+  console.error("Dev app is not running on :9000 — start it with `pnpm dev`.");
   process.exit(1);
 }
 if (!(await isUp("http://localhost:8787"))) {

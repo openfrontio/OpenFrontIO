@@ -6,8 +6,8 @@
 //   - 1000 Replaced by newer connection-> message shown, NO retry
 //   - intentional close (user backs out or assignment received) -> no retry
 //
-// Prerequisite: the dev app must be running (`npm run dev`, port 9000).
-// Run: npm run test:matchmaking
+// Prerequisite: the dev app must be running (`pnpm dev`, port 9000).
+// Run: pnpm test:matchmaking
 
 import {
   gotoHome,
@@ -17,9 +17,7 @@ import { startFakeMatchmakingServer } from "./fakeServer.mjs";
 import { isUp, makeChecker, waitFor } from "./util.mjs";
 
 if (!(await isUp("http://localhost:9000"))) {
-  console.error(
-    "Dev app is not running on :9000 — start it with `npm run dev`.",
-  );
+  console.error("Dev app is not running on :9000 — start it with `pnpm dev`.");
   process.exit(1);
 }
 

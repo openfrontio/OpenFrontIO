@@ -4,15 +4,15 @@
  * Benchmark pathfinding adapters on various scenarios
  *
  * Usage:
- *   npx tsx tests/pathfinding/benchmark/run.ts [<scenario> [<adapter>]]
- *   npx tsx tests/pathfinding/benchmark/run.ts --synthetic <map-name> [<adapter>]
- *   npx tsx tests/pathfinding/benchmark/run.ts --synthetic --all [<adapter>]
+ *   pnpm tsx tests/pathfinding/benchmark/run.ts [<scenario> [<adapter>]]
+ *   pnpm tsx tests/pathfinding/benchmark/run.ts --synthetic <map-name> [<adapter>]
+ *   pnpm tsx tests/pathfinding/benchmark/run.ts --synthetic --all [<adapter>]
  *
  * Examples:
- *   npx tsx tests/pathfinding/benchmark/run.ts
- *   npx tsx tests/pathfinding/benchmark/run.ts default legacy
- *   npx tsx tests/pathfinding/benchmark/run.ts --synthetic --all
- *   npx tsx tests/pathfinding/benchmark/run.ts --synthetic iceland legacy
+ *   pnpm tsx tests/pathfinding/benchmark/run.ts
+ *   pnpm tsx tests/pathfinding/benchmark/run.ts default legacy
+ *   pnpm tsx tests/pathfinding/benchmark/run.ts --synthetic --all
+ *   pnpm tsx tests/pathfinding/benchmark/run.ts --synthetic iceland legacy
  */
 
 import { readdirSync } from "fs";
@@ -182,9 +182,9 @@ async function runScenario(
 function printUsage() {
   console.log(`
 Usage:
-  npx tsx tests/pathfinding/benchmark/run.ts [<scenario> [<adapter>]]
-  npx tsx tests/pathfinding/benchmark/run.ts --synthetic <map-name> [<adapter>]
-  npx tsx tests/pathfinding/benchmark/run.ts --synthetic --all [<adapter>]
+  pnpm tsx tests/pathfinding/benchmark/run.ts [<scenario> [<adapter>]]
+  pnpm tsx tests/pathfinding/benchmark/run.ts --synthetic <map-name> [<adapter>]
+  pnpm tsx tests/pathfinding/benchmark/run.ts --synthetic --all [<adapter>]
 
 Arguments:
   <scenario>    Name of the scenario to benchmark (default: "default" -> giantworldmap with handpicked ports)
@@ -194,10 +194,10 @@ Arguments:
   --all         Run all synthetic scenarios (requires --synthetic)
 
 Examples:
-  npx tsx tests/pathfinding/benchmark/run.ts
-  npx tsx tests/pathfinding/benchmark/run.ts default legacy
-  npx tsx tests/pathfinding/benchmark/run.ts --synthetic --all
-  npx tsx tests/pathfinding/benchmark/run.ts --synthetic iceland legacy
+  pnpm tsx tests/pathfinding/benchmark/run.ts
+  pnpm tsx tests/pathfinding/benchmark/run.ts default legacy
+  pnpm tsx tests/pathfinding/benchmark/run.ts --synthetic --all
+  pnpm tsx tests/pathfinding/benchmark/run.ts --synthetic iceland legacy
 
 Available synthetic scenarios:
   Run 'ls tests/pathfinding/benchmark/scenarios/synthetic' to see all available scenarios

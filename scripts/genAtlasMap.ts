@@ -1,6 +1,6 @@
 // Writes resources/images/AtlasMap.svg, the map picker's Atlas tab, from
 // Natural Earth's 1:50m countries (world-atlas TopoJSON).
-// Run with `npx tsx scripts/genAtlasMap.ts [topojson path or URL]`.
+// Run with `pnpm tsx scripts/genAtlasMap.ts [topojson path or URL]`.
 import { geoArea, geoEqualEarth, geoPath } from "d3";
 import fs from "fs";
 import path from "path";

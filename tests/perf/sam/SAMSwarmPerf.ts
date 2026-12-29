@@ -8,7 +8,7 @@
  *     Time by Execution class table, and GC pause statistics.
  *
  * Usage:
- *   npx tsx tests/perf/sam/SAMSwarmPerf.ts [--ticks 1000] [--sams 100] [--missiles 25]
+ *   pnpm tsx tests/perf/sam/SAMSwarmPerf.ts [--ticks 1000] [--sams 100] [--missiles 25]
  */
 import {
   PlayerInfo,

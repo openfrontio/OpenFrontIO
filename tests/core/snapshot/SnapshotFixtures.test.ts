@@ -22,7 +22,7 @@ import {
  * loading (through record migrations when layouts change). Never edit or
  * delete a fixture; add a new one when the format changes meaningfully:
  *
- *   UPDATE_SNAPSHOT_FIXTURES=1 npx vitest tests/core/snapshot/SnapshotFixtures.test.ts --run
+ *   UPDATE_SNAPSHOT_FIXTURES=1 pnpm vitest tests/core/snapshot/SnapshotFixtures.test.ts --run
  *
  * writes `format-<N>.snapshot.gz` for the current root format if missing.
  */

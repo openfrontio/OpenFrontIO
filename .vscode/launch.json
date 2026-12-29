@@ -5,8 +5,8 @@
       "type": "node",
       "request": "launch",
       "name": "Debug Tests",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run-script", "test"],
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["test"],
       "console": "integratedTerminal",
       "internalConsoleOptions": "neverOpen"
     },

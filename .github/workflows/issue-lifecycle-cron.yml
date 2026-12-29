@@ -20,18 +20,15 @@ jobs:
         with:
           submodules: false
           persist-credentials: false
-      - name: Setup node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - name: Setup npm
-        run: npm install --global --ignore-scripts npm@12.1.0
       - name: Install deps
-        working-directory: scripts/issue-lifecycle
-        run: npm ci --no-audit --no-fund
+        uses: pnpm/setup@v3
+        with:
+          working-directory: scripts/issue-lifecycle
+          runtime: node@24
+          require-lockfile: true
       - name: Run daily sweep
         working-directory: scripts/issue-lifecycle
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ vars.ISSUE_LIFECYCLE_DRY_RUN || 'true' }}
-        run: npx tsx index.ts --mode cron
+        run: pnpm exec tsx index.ts --mode cron

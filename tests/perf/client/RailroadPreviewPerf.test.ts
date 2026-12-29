@@ -2,7 +2,7 @@
  * Railroad ghost-preview CPU benchmark.
  *
  * Usage:
- *   npx vitest run tests/perf/client/RailroadPreviewPerf.test.ts
+ *   pnpm vitest run tests/perf/client/RailroadPreviewPerf.test.ts
  */
 import "./Shims";
 

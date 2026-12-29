@@ -2,7 +2,7 @@
  * Rail ghost-preview CPU benchmark (engine side).
  *
  * Usage:
- *   npx tsx tests/perf/RailPreviewPerf.ts
+ *   pnpm tsx tests/perf/RailPreviewPerf.ts
  *
  * Measures RailNetwork.computeGhostRailPaths, the worker-side cost of the build
  * preview's rail ghost, as the client calls it: once per game update while a

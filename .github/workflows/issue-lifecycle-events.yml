@@ -19,15 +19,12 @@ jobs:
         with:
           submodules: false
           persist-credentials: false
-      - name: Setup node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - name: Setup npm
-        run: npm install --global --ignore-scripts npm@12.1.0
       - name: Install deps
-        working-directory: scripts/issue-lifecycle
-        run: npm ci --no-audit --no-fund
+        uses: pnpm/setup@v3
+        with:
+          working-directory: scripts/issue-lifecycle
+          runtime: node@24
+          require-lockfile: true
       - name: Handle issue event
         working-directory: scripts/issue-lifecycle
         env:
@@ -35,4 +32,4 @@ jobs:
           DRY_RUN: ${{ vars.ISSUE_LIFECYCLE_DRY_RUN || 'true' }}
           EVENT_NAME: ${{ github.event.action }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-        run: npx tsx index.ts --mode event
+        run: pnpm exec tsx index.ts --mode event

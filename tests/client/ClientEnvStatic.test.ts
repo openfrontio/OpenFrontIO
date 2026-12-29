@@ -188,7 +188,7 @@ describe("a page carrying only environment values", () => {
 });
 
 // The same-origin fallback is still right wherever the document DID come
-// from a game server — `npm run dev`, a standalone deployment, the desktop
+// from a game server — `pnpm dev`, a standalone deployment, the desktop
 // shell. Only the static page has no server to fall back to, so these pin
 // that the fix above did not take the fallback away from the pages that need
 // it.

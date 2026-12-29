@@ -6,7 +6,7 @@
  * The core simulation runs in a Web Worker, so a page-session snapshot
  * isolates the MAIN thread: GameView state, rendering layers, UI components.
  * Snapshots are the standard V8 format — analyze them with
- *   npx tsx tests/perf/fullgame/HeapSnapshotRetainers.ts <file> [top]
+ *   pnpm tsx tests/perf/fullgame/HeapSnapshotRetainers.ts <file> [top]
  * (or HeapSnapshotSummary.ts for multi-GB files).
  *
  * The harness starts its own vite dev server on a private port (default
@@ -17,7 +17,7 @@
  *   bash .claude/skills/run-openfront/setup.sh
  *
  * Usage:
- *   npm run perf:client-mem -- --map "Giant World Map" --ticks 3000 \
+ *   pnpm perf:client-mem --map "Giant World Map" --ticks 3000 \
  *     --window 500 --snapshot-at 0,3000
  *
  * Flags:
@@ -136,8 +136,8 @@ async function startViteServer(port: number): Promise<ChildProcess> {
   // --strictPort makes vite exit instead of silently picking another port —
   // that also guards against measuring a different checkout's server.
   const child = spawnProcess(
-    "npx",
-    ["vite", "--port", String(port), "--strictPort"],
+    "pnpm",
+    ["exec", "vite", "--port", String(port), "--strictPort"],
     {
       env: { ...process.env, SKIP_BROWSER_OPEN: "true" },
       stdio: ["ignore", "pipe", "pipe"],

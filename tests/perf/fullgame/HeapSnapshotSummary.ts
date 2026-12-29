@@ -7,7 +7,7 @@
  * (flat integers) and the `strings` table with a byte-level scanner.
  *
  * Usage:
- *   npx tsx tests/perf/fullgame/HeapSnapshotSummary.ts <file.heapsnapshot> [top]
+ *   pnpm tsx tests/perf/fullgame/HeapSnapshotSummary.ts <file.heapsnapshot> [top]
  */
 import fs from "fs";
 
@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   const top = parseInt(process.argv[3] ?? "40", 10);
   if (!file) {
     console.error(
-      "usage: npx tsx tests/perf/fullgame/HeapSnapshotSummary.ts <file.heapsnapshot> [top]",
+      "usage: pnpm tsx tests/perf/fullgame/HeapSnapshotSummary.ts <file.heapsnapshot> [top]",
     );
     process.exit(1);
   }

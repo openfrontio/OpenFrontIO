@@ -2,9 +2,9 @@
 
 Two harnesses for the matchmaking client integration (the `matchmaking-modal`
 close-code/reconnect contract from the matchmaking API handoff). Neither runs
-as part of `npm test` — they drive a real headless browser.
+as part of `pnpm test` — they drive a real headless browser.
 
-## Contained — `npm run test:matchmaking`
+## Contained — `pnpm test:matchmaking`
 
 Integration test against a **fake matchmaking server** (`fakeServer.mjs`, an
 in-process `ws` server speaking the documented protocol). The browser's
@@ -20,9 +20,9 @@ semantics apply. Covers:
 | 1000 `Replaced by newer connection` | message shown, **no** retry     |
 | intentional close (user backs out)  | no retry, no message            |
 
-Prerequisite: `npm run dev` (app on :9000). No API worker needed.
+Prerequisite: `pnpm dev` (app on :9000). No API worker needed.
 
-## E2E — `npm run test:matchmaking:e2e`
+## E2E — `pnpm test:matchmaking:e2e`
 
 Real integration against the **API worker on `localhost:8787`**. Two browser
 players join the real queue through the real modal; the dev game server's
@@ -34,13 +34,13 @@ and that the `allowedPublicIds` allowlist admits every matched player.
 Modes:
 
 - default: 1v1 with two players
-- `MM_MODE=2v2 npm run test:matchmaking:e2e`: four players into the 2v2
+- `MM_MODE=2v2 pnpm test:matchmaking:e2e`: four players into the 2v2
   queue; additionally rides the real flow into the started game and asserts
   the in-game team split is 2 vs 2 and identical on every client.
 
 Prerequisites:
 
-- `npm run dev` (app + game server on :9000; the game server polls checkin
+- `pnpm dev` (app + game server on :9000; the game server polls checkin
   on :8787 out of the box in dev)
 - the API worker running locally: `wrangler dev` in the API repo (port 8787)
 
@@ -54,7 +54,7 @@ On failure the harness dumps both players' browser consoles — close code
 1008 means the worker rejected the play token; no assignment usually means
 the worker rejected the game server's `x-api-key` checkin.
 
-## Cancellation — `npm run test:matchmaking:cancel`
+## Cancellation — `pnpm test:matchmaking:cancel`
 
 Same stack (and prerequisites) as the e2e harness. Four players queue for
 2v2; one has its `/exists` polls blocked, so it never connects to the

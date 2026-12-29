@@ -7,14 +7,19 @@ set -euo pipefail
 
 CACHE="${OPENFRONT_RUN_CACHE:-$HOME/.cache/openfront-run}"
 mkdir -p "$CACHE/debs" "$CACHE/fonts" "$CACHE/fc-cache"
+CACHE="$(cd "$CACHE" && pwd)"
 
-# 1. Playwright (not a project dependency; --no-save keeps package.json clean)
-npm ls playwright > /dev/null 2>&1 || npm install --no-save playwright
+# 1. Playwright (not a project dependency: installed in the cache and linked in)
+[ -d "$CACHE/pw/node_modules/playwright" ] || {
+    mkdir -p "$CACHE/pw" && echo '{}' > "$CACHE/pw/package.json"
+    pnpm --dir "$CACHE/pw" add playwright
+}
+ln -sfn "$CACHE/pw/node_modules/playwright" node_modules/playwright
 
 # 2. Chromium headless shell. Playwright refuses to download on Ubuntu 26.04
 #    ("does not support chromium on ubuntu26.04-x64"); the ubuntu24.04 build
 #    is ABI-compatible, so override the host platform.
-PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 npx playwright install chromium
+PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 pnpm --dir "$CACHE/pw" exec playwright install chromium
 
 # 3. Shared libraries the headless shell needs that a minimal host lacks
 #    (found via: ldd chrome-headless-shell | grep "not found").

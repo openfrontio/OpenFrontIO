@@ -1,5 +1,5 @@
 // Writes map-generator/info.schema.json from MapInfoSchema so editors can
-// check info.json as it is typed. Run by `npm run gen-maps`.
+// check info.json as it is typed. Run by `pnpm gen-maps`.
 import { MapInfoSchema } from "@openfront/engine-api/game/MapManifest";
 import fs from "fs";
 import path from "path";

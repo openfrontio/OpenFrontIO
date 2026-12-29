@@ -399,7 +399,7 @@ export function generateMapsTS(infos: MapInfoJSON[]): string {
   b.push(
     "// Map metadata lives in map-generator/assets/maps/<map>/info.json.\n",
   );
-  b.push("// Regenerate with `npm run gen-maps`.\n\n");
+  b.push("// Regenerate with `pnpm gen-maps`.\n\n");
 
   b.push("export enum GameMapType {\n");
   for (const info of infos) {

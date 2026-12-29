@@ -199,7 +199,7 @@ describe("Map consistency", () => {
   });
 
   // Maps.gen.ts is generated from the info.json files by the map-generator.
-  // If this test fails, run `npm run gen-maps` to regenerate it.
+  // If this test fails, run `pnpm gen-maps` to regenerate it.
   test("info.json metadata matches the generated Maps.gen.ts", () => {
     const errors: string[] = [];
     for (const key of allMapKeys) {
@@ -276,7 +276,7 @@ describe("Map consistency", () => {
     }
     if (errors.length > 0) {
       throw new Error(
-        "info.json and Maps.gen.ts are out of sync (run `npm run gen-maps`):\n" +
+        "info.json and Maps.gen.ts are out of sync (run `pnpm gen-maps`):\n" +
           errors.join("\n"),
       );
     }
@@ -307,7 +307,7 @@ describe("Map consistency", () => {
   });
 
   // The en.json "map" section is generated from the info.json files.
-  // If this test fails, run `npm run gen-maps` to regenerate it.
+  // If this test fails, run `pnpm gen-maps` to regenerate it.
   test("en.json map translations match info.json display names", () => {
     const enMapSection = getEnJsonSection("map");
     const errors: string[] = [];
@@ -334,14 +334,14 @@ describe("Map consistency", () => {
     }
     if (errors.length > 0) {
       throw new Error(
-        "en.json map section is out of sync (run `npm run gen-maps`):\n" +
+        "en.json map section is out of sync (run `pnpm gen-maps`):\n" +
           errors.join("\n"),
       );
     }
   });
 
   // The en.json "map_description" section is generated from the info.json files.
-  // If this test fails, run `npm run gen-maps` to regenerate it.
+  // If this test fails, run `pnpm gen-maps` to regenerate it.
   test("en.json map descriptions match info.json", () => {
     const expected: Record<string, unknown> = {};
     for (const key of allMapKeys) {
@@ -538,7 +538,7 @@ describe("Map consistency", () => {
     }
     if (errors.length > 0) {
       throw new Error(
-        "Metadata mismatches between info.json and manifest.json (run `npm run gen-maps`):\n" +
+        "Metadata mismatches between info.json and manifest.json (run `pnpm gen-maps`):\n" +
           errors.join("\n"),
       );
     }
@@ -682,7 +682,7 @@ describe("Map consistency", () => {
     }
     if (errors.length > 0) {
       throw new Error(
-        "Layer names missing from en.json (run `npm run gen-maps`):\n" +
+        "Layer names missing from en.json (run `pnpm gen-maps`):\n" +
           errors.join("\n"),
       );
     }

@@ -5,34 +5,34 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm run inst             # Install deps (uses npm ci --ignore-scripts — do NOT use npm install)
-npm run dev              # Run client + server in dev mode with hot reload
-npm run start:client     # Client only
-npm run start:server-dev # Server only
-npm test                 # Run all tests (Vitest)
-npm run test:changed     # Only tests affected by changes since origin/main
-npm run test:coverage    # Tests with coverage
-npm run lint             # Oxlint
-npm run lint:fix         # Oxlint with auto-fix
-npm run format           # Oxfmt
-npm run build-prod       # Production build
-npm run typecheck        # tsc for the root project and each package
+pnpm install             # Install deps (do NOT use npm; npx breaks on Windows, use pnpm <tool>)
+pnpm dev                 # Run client + server in dev mode with hot reload
+pnpm start:client        # Client only
+pnpm start:server-dev    # Server only
+pnpm test                # Run all tests (Vitest)
+pnpm test:changed        # Only tests affected by changes since origin/main
+pnpm test:coverage       # Tests with coverage
+pnpm lint                # Oxlint
+pnpm lint:fix            # Oxlint with auto-fix
+pnpm format              # Oxfmt
+pnpm build-prod          # Production build
+pnpm typecheck           # tsc for the root project and each package
 ```
 
 **Run a single test file:**
 
 ```bash
-npx vitest tests/YourTest.test.ts --run
-npx vitest NationAllianceBehavior --run # match by name pattern
+pnpm vitest tests/YourTest.test.ts --run
+pnpm vitest NationAllianceBehavior --run # match by name pattern
 ```
 
-While working, run `npm run test:changed` or the files you touched rather than the full suite: a few long simulation tests take most of its time and only matter when the engine changes. CI runs everything. `test:changed` follows imports, so a change to a file that tests read with `fs` (maps in `tests/testdata/`, `resources/`) can be missed; run those tests by name. A change to `package.json` or the Vitest config runs the whole suite.
+While working, run `pnpm test:changed` or the files you touched rather than the full suite: a few long simulation tests take most of its time and only matter when the engine changes. CI runs everything. `test:changed` follows imports, so a change to a file that tests read with `fs` (maps in `tests/testdata/`, `resources/`) can be missed; run those tests by name. A change to `package.json`, `pnpm-workspace.yaml` or the Vitest config runs the whole suite.
 
 ## Architecture
 
 OpenFront.io is a real-time multiplayer territorial strategy game. There are four components:
 
-1. **The engine** — Deterministic game simulation, split into npm workspace packages under `packages/` (see below). Pure TypeScript with **no external dependencies** beyond zod. Must stay bit-identical on every client: use the seeded PRNG, and use `packages/engine-lib/src/DetMath.ts` instead of `Math.exp`/`log`/`pow`/`sin`/… or `**` with an exponent other than 2 (Oxlint enforces this). Runs in a Web Worker thread. All `packages/engine`, `packages/engine-api` and `packages/engine-lib` changes **must** include tests.
+1. **The engine** — Deterministic game simulation, split into workspace packages under `packages/` (see below). Pure TypeScript with **no external dependencies** beyond zod. Must stay bit-identical on every client: use the seeded PRNG, and use `packages/engine-lib/src/DetMath.ts` instead of `Math.exp`/`log`/`pow`/`sin`/… or `**` with an exponent other than 2 (Oxlint enforces this). Runs in a Web Worker thread. All `packages/engine`, `packages/engine-api` and `packages/engine-lib` changes **must** include tests.
 2. **`src/client/`** — Rendering (custom WebGL2 renderer in `src/client/render/`), UI (Lit web components + Tailwind CSS 4), WebSocket communication.
 3. **`src/server/`** — Game coordination, intent relay, WebSocket management (Node.js/Express/ws).
 4. **API** — Closed-source Cloudflare Worker handling auth, stats, cosmetics, monetization. Not in this repo.

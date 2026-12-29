@@ -147,7 +147,7 @@ describe("checkinBody", () => {
     warn.mockRestore();
   });
 
-  test("does not check in from local development (npm run dev, no SUBDOMAIN)", () => {
+  test("does not check in from local development (pnpm dev, no SUBDOMAIN)", () => {
     vi.stubEnv("SITE_HOST", "");
     vi.stubEnv("SUBDOMAIN", "");
     vi.stubEnv("DOMAIN", "localhost");

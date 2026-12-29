@@ -2,7 +2,7 @@
 // captured by ClientTickPerf. Attributes every sampled stack under the
 // harness's "wrapped" listener to each enclosing function, so the phase
 // split (gameView.update vs uploadFrameData vs renderer.tick) is visible.
-// Usage: npx tsx tests/perf/client/AnalyzeCpuProfile.ts <file> [rootName]
+// Usage: pnpm tsx tests/perf/client/AnalyzeCpuProfile.ts <file> [rootName]
 import fs from "fs";
 
 interface ProfileNode {

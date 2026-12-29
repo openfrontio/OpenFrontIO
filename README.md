@@ -43,14 +43,10 @@ For license history, see [LICENSING.md](LICENSING.md).
 ## 📋 Prerequisites
 
 - [Node.js](https://nodejs.org/) v24.15.0 or newer in the Node 24 release line
-- [npm](https://www.npmjs.com/) v12.1.0 or newer in the npm 12 release line
+- [pnpm](https://pnpm.io/installation) 12
 - A modern web browser (Chrome, Firefox, Edge, etc.)
 
-Node.js may bundle an older npm version. Upgrade it before installing project dependencies:
-
-```bash
-npm install --global --ignore-scripts npm@12.1.0
-```
+If you don't have pnpm yet, `npx get-pnpm` installs it. It switches to the exact version pinned in `package.json` on its own.
 
 ## 🚀 Installation
 
@@ -64,12 +60,12 @@ npm install --global --ignore-scripts npm@12.1.0
 2. **Install dependencies**
 
    ```bash
-   npm run inst
+   pnpm install
    ```
 
-   Do NOT use `npm install` nor `npm i` for project dependencies. Use `npm run inst`; it runs the safer `npm ci --ignore-scripts` to install exactly the versions in `package-lock.json` without running lifecycle scripts.
+   Use pnpm, not npm. `pnpm install` installs the versions in `pnpm-lock.yaml` and never runs lifecycle scripts (see `pnpm-workspace.yaml`). If your checkout still has a `node_modules` from npm, delete it first.
 
-   The repository also rejects dependency releases less than seven days old and dependencies sourced from Git, remote URLs, local tarballs, or directories. Wait until a new release passes the seven-day window before updating it; security exceptions require explicit maintainer review.
+   The repository also rejects dependency releases less than seven days old, releases published with weaker provenance than earlier ones, and dependencies sourced from Git, remote URLs or local paths. Wait until a new release passes the seven-day window before updating it; security exceptions require explicit maintainer review.
 
 ## 🎮 Running the Game
 
@@ -78,7 +74,7 @@ npm install --global --ignore-scripts npm@12.1.0
 Run both the client and server in development mode with live reloading:
 
 ```bash
-npm run dev
+pnpm dev
 ```
 
 This will:
@@ -92,7 +88,7 @@ This will:
 To run just the client with hot reloading:
 
 ```bash
-npm run start:client
+pnpm start:client
 ```
 
 ### Server Only
@@ -100,7 +96,7 @@ npm run start:client
 To run just the server with development settings:
 
 ```bash
-npm run start:server-dev
+pnpm start:server-dev
 ```
 
 ### Connecting to staging or production backends
@@ -113,13 +109,13 @@ Sometimes it's useful to connect to production servers when replaying a game, te
 To connect to staging api servers:
 
 ```bash
-npm run dev:staging
+pnpm dev:staging
 ```
 
 To connect to production api servers:
 
 ```bash
-npm run dev:prod
+pnpm dev:prod
 ```
 
 ## 🛠️ Development Tools
@@ -127,24 +123,24 @@ npm run dev:prod
 - **Format code**:
 
   ```bash
-  npm run format
+  pnpm format
   ```
 
 - **Lint code with Oxlint**:
 
   ```bash
-  npm run lint
+  pnpm lint
   ```
 
 - **Lint and fix code with Oxlint**:
 
   ```bash
-  npm run lint:fix
+  pnpm lint:fix
   ```
 
 - **Testing**
   ```bash
-  npm test
+  pnpm test
   ```
 
 ## 🏗️ Project Structure

@@ -7,7 +7,7 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
-    "@openfront/zbin": "0.0.0",
-    "zod": "^4.6.7"
+    "@openfront/zbin": "workspace:*",
+    "zod": "catalog:"
   }
 }

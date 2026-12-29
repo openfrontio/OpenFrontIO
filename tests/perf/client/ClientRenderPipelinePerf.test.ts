@@ -10,8 +10,8 @@
  *   - BuildPreviewController: Idle cursor diffing bypass, active drag lerp, and Port placement snapping
  *
  * Usage:
- *   npm run perf:pipeline
- *   npx vitest tests/perf/client/ClientRenderPipelinePerf.test.ts --run
+ *   pnpm perf:pipeline
+ *   pnpm vitest tests/perf/client/ClientRenderPipelinePerf.test.ts --run
  */
 import "./Shims";
 

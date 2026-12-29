@@ -1,0 +1,20 @@
+packages:
+  - packages/*
+
+catalog:
+  jose: ^6.2.3
+  nanoid: ^5.1.16
+  zod: ^4.6.7
+
+ignoreScripts: true
+engineStrict: true
+minimumReleaseAge: 10080
+blockExoticSubdeps: true
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # 1.x releases had no provenance while 2.x did.
+  - ua-parser-js@1.0.41
+
+# Dependencies may ship agent skills; don't link any.
+skills:
+  dirs: []

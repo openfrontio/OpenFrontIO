@@ -4,12 +4,12 @@
  * Compare pathfinding adapters side-by-side
  *
  * Usage:
- *   npx tsx tests/pathfinding/benchmark/compare.ts <scenario> <adapters>
- *   npx tsx tests/pathfinding/benchmark/compare.ts --synthetic <map-name> <adapters>
+ *   pnpm tsx tests/pathfinding/benchmark/compare.ts <scenario> <adapters>
+ *   pnpm tsx tests/pathfinding/benchmark/compare.ts --synthetic <map-name> <adapters>
  *
  * Examples:
- *   npx tsx tests/pathfinding/benchmark/compare.ts default hpa,a.baseline
- *   npx tsx tests/pathfinding/benchmark/compare.ts --synthetic giantworldmap hpa,hpa.cached,a.full
+ *   pnpm tsx tests/pathfinding/benchmark/compare.ts default hpa,a.baseline
+ *   pnpm tsx tests/pathfinding/benchmark/compare.ts --synthetic giantworldmap hpa,hpa.cached,a.full
  */
 
 import {
@@ -106,16 +106,16 @@ function printTableFooter() {
 function printUsage() {
   console.log(`
 Usage:
-  npx tsx tests/pathfinding/benchmark/compare.ts <scenario> <adapters>
-  npx tsx tests/pathfinding/benchmark/compare.ts --synthetic <map-name> <adapters>
+  pnpm tsx tests/pathfinding/benchmark/compare.ts <scenario> <adapters>
+  pnpm tsx tests/pathfinding/benchmark/compare.ts --synthetic <map-name> <adapters>
 
 Arguments:
   <scenario>    Name of the scenario (default: "default")
   <adapters>    Comma-separated list of adapters to compare (e.g., "hpa,a.baseline")
 
 Examples:
-  npx tsx tests/pathfinding/benchmark/compare.ts default hpa,a.baseline
-  npx tsx tests/pathfinding/benchmark/compare.ts --synthetic giantworldmap hpa,hpa.cached,a.full
+  pnpm tsx tests/pathfinding/benchmark/compare.ts default hpa,a.baseline
+  pnpm tsx tests/pathfinding/benchmark/compare.ts --synthetic giantworldmap hpa,hpa.cached,a.full
 
 Available adapters:
   a.baseline   - A* on minimap (inlined)
