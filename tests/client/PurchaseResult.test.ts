@@ -51,6 +51,11 @@ async function open() {
 const press = (d: Element, selector: string) =>
   d.querySelector<HTMLElement>(selector)!.click();
 
+const mouseDown = (d: Element, selector: string) =>
+  d
+    .querySelector(selector)!
+    .dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+
 describe("showPurchaseOutcome", () => {
   beforeEach(() => {
     vi.spyOn(Date, "now").mockReturnValue(NOW);
@@ -90,7 +95,13 @@ describe("showPurchaseOutcome", () => {
 
   it.each([
     ["Close", (d: Element) => press(d, "[data-checkout-skip]")],
-    ["the backdrop", (d: Element) => press(d, ".fixed")],
+    [
+      "the backdrop",
+      (d: Element) => {
+        mouseDown(d, ".fixed");
+        press(d, ".fixed");
+      },
+    ],
     [
       "Escape",
       (d: Element) =>
@@ -111,6 +122,17 @@ describe("showPurchaseOutcome", () => {
       ...ORDER,
       answer: "skipped",
     });
+  });
+
+  it("stays open when a press inside the panel ends on the backdrop", async () => {
+    const { closed, dialog: d } = await open();
+    mouseDown(d, "[role=dialog]");
+    press(d, ".fixed");
+    expect(dialog()).toBe(d);
+    expect(track).toHaveBeenCalledTimes(1);
+
+    press(d, "[data-checkout-skip]");
+    await closed;
   });
 
   it("keeps Escape from the store underneath", async () => {
@@ -156,6 +178,10 @@ describe("showPurchaseOutcome", () => {
         "store.steam_overlay_cancelled",
       );
     }
+
+    vi.mocked(Date.now).mockReturnValue(NOW + 6 * DAY);
+    await cancel();
+    expect(dialog()).toBeNull();
 
     vi.mocked(Date.now).mockReturnValue(NOW + 7 * DAY);
     const again = await open();

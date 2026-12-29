@@ -16,6 +16,9 @@ import { trapTab } from "./ConfirmDialog";
 @customElement("checkout-question-dialog")
 export class CheckoutQuestionDialog extends LitElement {
   onDone: (answer: CheckoutAnswer | "skipped") => void = () => {};
+  // Whether the press began on the backdrop: one dragged out of the panel
+  // still clicks the backdrop, and isn't a skip.
+  private pressedBackdrop = false;
 
   createRenderRoot() {
     return this;
@@ -60,8 +63,13 @@ export class CheckoutQuestionDialog extends LitElement {
     return html`
       <div
         class="fixed inset-0 z-[10020] flex items-center justify-center bg-black/80"
+        @mousedown=${(e: Event) => {
+          this.pressedBackdrop = e.target === e.currentTarget;
+        }}
         @click=${(e: Event) => {
-          if (e.target === e.currentTarget) this.finish("skipped");
+          const pressed = this.pressedBackdrop;
+          this.pressedBackdrop = false;
+          if (pressed && e.target === e.currentTarget) this.finish("skipped");
         }}
         @keydown=${this.onKeydown}
       >
