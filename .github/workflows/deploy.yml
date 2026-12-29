@@ -268,6 +268,7 @@ jobs:
           OTEL_AUTH_HEADER: ${{ secrets.OTEL_AUTH_HEADER }}
           API_KEY: ${{ secrets.API_KEY }}
           ADMIN_BOT_API_KEY: ${{ secrets.ADMIN_BOT_API_KEY }}
+          LOBBY_PREVIEW_KEY: ${{ secrets.LOBBY_PREVIEW_KEY }}
           # For the optional security module (src/server/gatekeeper). Unset
           # leaves the parts that need it off.
           GATEKEEPER_SECRET: ${{ secrets.GATEKEEPER_SECRET }}

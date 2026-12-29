@@ -1,4 +1,5 @@
 import GUI from "lil-gui";
+import { all } from "../../../Lifecycle";
 import type { RenderSettings } from "../RenderSettings";
 import { createRenderSettings } from "../RenderSettings";
 import { buildEffectEditor, type EffectEditorHooks } from "./EffectEditor";
@@ -25,7 +26,7 @@ export function createDebugGui(
   gui.domElement.style.right = "8px";
   gui.domElement.style.zIndex = "100";
 
-  makeDraggable(gui);
+  const stopDragging = makeDraggable(gui);
 
   const effects = gui.addFolder("Effect Editor");
   const disableEffects = buildEffectEditor(effects, effectHooks);
@@ -40,16 +41,29 @@ export function createDebugGui(
 
   // Scoped to the render folder: the modified indicators map props to
   // controllers by index, which the effect editor's controllers would skew.
-  wireActions(render, settings, props, resolveDefaults, onSettingsChanged);
-  wireModifiedIndicators(render, props, onSettingsChanged);
+  const removeActions = wireActions(
+    render,
+    settings,
+    props,
+    resolveDefaults,
+    onSettingsChanged,
+  );
+  const removeIndicators = wireModifiedIndicators(
+    render,
+    props,
+    onSettingsChanged,
+  );
   render.close();
 
   gui.close();
   return {
     open: () => gui.open(),
-    destroy: () => {
-      disableEffects();
-      gui.destroy();
-    },
+    destroy: all(
+      disableEffects,
+      stopDragging,
+      removeActions,
+      removeIndicators,
+      () => gui.destroy(),
+    ),
   };
 }

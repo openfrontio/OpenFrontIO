@@ -28,6 +28,7 @@ import type {
   GameRecord,
   WireGameStartInfo,
 } from "@openfront/shared/WireSchemas";
+import { on } from "../Lifecycle";
 import { createGameWorker } from "../WorkerClient";
 import type { ReplayAppend, ReplayBase } from "./codec/ReplayTypes";
 import { wireGameStartInfo } from "./processor/ReplayProcessor";
@@ -195,11 +196,7 @@ export async function extractSnapshotInWorker(
           new DOMException("The operation was aborted.", "AbortError"),
       );
     };
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    const cleanup = () => {
-      signal?.removeEventListener("abort", onAbort);
-    };
+    const cleanup = on(signal, "abort", onAbort, { once: true });
 
     worker.addEventListener("message", (e: MessageEvent<WorkerMessage>) => {
       const msg = e.data;

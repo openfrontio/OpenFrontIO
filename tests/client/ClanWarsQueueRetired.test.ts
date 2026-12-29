@@ -23,7 +23,7 @@ vi.mock("../../src/client/Api", () => ({
     opensAt: null,
     closesAt: "2026-12-16T22:00:00Z",
   }),
-  fetchCurrentSeason: async () => null,
+  fetchRankedSeason: async () => null,
 }));
 
 vi.mock("../../src/client/Auth", async (importOriginal) => ({

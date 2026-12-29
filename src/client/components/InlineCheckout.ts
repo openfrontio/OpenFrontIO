@@ -11,6 +11,7 @@ import { getUserMe, invalidateUserMe } from "../Api";
 import { broadcastFreshUserMe, invalidateCosmetics } from "../Cosmetics";
 import { showInGameAlert } from "../InGameModal";
 import type { PurchaseRequest } from "../Payments";
+import { PURCHASE_REFUSED } from "../PurchaseRefused";
 import {
   InlineCheckoutSession,
   stripeInlineAvailable,
@@ -272,6 +273,10 @@ export class InlineCheckout extends LitElement {
           return;
         }
         await showInGameAlert(result.message);
+        if (result.refreshAccount) {
+          document.dispatchEvent(new Event(PURCHASE_REFUSED));
+          void broadcastFreshUserMe();
+        }
         return;
       }
       if (result.kind === "redirecting") {
@@ -361,6 +366,16 @@ export class InlineCheckout extends LitElement {
           this.modalOpen = false;
           this.destroyPaymentElement();
           await this.runFallback();
+          return;
+        }
+        // The refreshed account can take this tile off the page, and the card
+        // form with it: say why in an alert of its own, then refresh.
+        if (result.refreshAccount) {
+          this.modalOpen = false;
+          this.destroyPaymentElement();
+          await showInGameAlert(result.message);
+          document.dispatchEvent(new Event(PURCHASE_REFUSED));
+          void broadcastFreshUserMe();
           return;
         }
         this.modalError = result.message;

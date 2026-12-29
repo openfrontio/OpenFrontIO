@@ -538,10 +538,8 @@ describe("NukeExecution", () => {
     (game.config() as TestConfig).setDefaultNukeSpeed(20);
 
     const silo = player.buildUnit(UnitType.MissileSilo, game.ref(50, 50), {});
-    for (let i = 0; i < 9; i++) {
-      silo.increaseLevel();
-      silo.reloadMissile();
-    }
+    // Loaded: an upgrade would book departures that delay these launches.
+    silo.placeAtLevel(10);
 
     // Click 1: launch 3 nukes at current tick
     game.addExecution(

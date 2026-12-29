@@ -99,6 +99,34 @@ describe("archived game records", () => {
     expect(archived().info.winner).toEqual(["player", ALICE]);
   });
 
+  it("records the platform each player's socket URL declared, and none for an older client", async () => {
+    const ALICE = cid("alice");
+    const BOB = cid("bob");
+    const game = makeGame({
+      config: { gameType: GameType.Public },
+      deps: { archive },
+    });
+    const alice = makeClient({
+      clientID: ALICE,
+      publicId: "alice-pub",
+      ip: "1.1.1.1",
+      analyticsPlatform: "android",
+    });
+    const bob = makeClient({
+      clientID: BOB,
+      publicId: "bob-pub",
+      ip: "2.2.2.2",
+    });
+    game.joinClient(alice);
+    game.joinClient(bob);
+    startGame(game);
+    await game.end();
+
+    const [a, b] = archived().info.players;
+    expect(a.platform).toBe("android");
+    expect(b.platform).toBeUndefined();
+  });
+
   it("records clan wars players under their team's clan, not the tag they joined with", async () => {
     // The API rates clan wars by the clan tags in the record, so they come
     // from the assignment: alice joined with another clan's tag, bob with

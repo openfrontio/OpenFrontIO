@@ -38,6 +38,7 @@ const profile = {
   steamLicenceSince: null,
   noticesSeen: [],
   pendingMessages: [],
+  pendingWarnings: [],
   player: {
     publicId: "player-1",
     adfree: false,

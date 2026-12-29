@@ -13,6 +13,7 @@
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import { all, type Cleanup, on } from "../../Lifecycle";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type {
   AttackRingInput,
@@ -23,6 +24,7 @@ import type {
   NameEntry,
   NukeTelegraphData,
   NukeTrajectoryData,
+  PlayerNameStatic,
   PlayerState,
   PlayerStatic,
   PlayerStatusData,
@@ -34,6 +36,7 @@ import type { SpawnCenter } from "./passes/SpawnOverlayPass";
 import type { AttackTroopLabel } from "./passes/WorldTextPass";
 import { type GpuInfo, GPURenderer } from "./Renderer";
 import type { RenderSettings } from "./RenderSettings";
+import type { SeasonalArt } from "./SeasonalArt";
 
 /** A context loss and what came of it, for telemetry. */
 export type GLContextEvent =
@@ -58,6 +61,7 @@ export type GLContextEvent =
 export class MapRenderer {
   private renderer: GPURenderer | null = null;
   private resizeObs: ResizeObserver | null = null;
+  private readonly stopListening: Cleanup;
   // Stored layer data for context-restore re-creation.
   private storedLayers: MapLayer[] = [];
   private storedLayerImages: Map<string, ImageBitmap> = new Map();
@@ -97,6 +101,9 @@ export class MapRenderer {
     private settings: RenderSettings,
     private raf?: typeof requestAnimationFrame,
     private caf?: typeof cancelAnimationFrame,
+    // Limited-time sprites, if any. Held like the settings, so a context
+    // restore keeps the look the game started with.
+    private seasonal?: SeasonalArt,
   ) {
     this.initRenderer();
 
@@ -108,11 +115,9 @@ export class MapRenderer {
     });
     this.resizeObs.observe(canvas);
 
-    canvas.addEventListener("webglcontextlost", this.handleContextLost, false);
-    canvas.addEventListener(
-      "webglcontextrestored",
-      this.handleContextRestored,
-      false,
+    this.stopListening = all(
+      on(canvas, "webglcontextlost", this.handleContextLost),
+      on(canvas, "webglcontextrestored", this.handleContextRestored),
     );
   }
 
@@ -129,6 +134,7 @@ export class MapRenderer {
       this.settings,
       this.raf,
       this.caf,
+      this.seasonal,
     );
 
     this.lastGpu = this.renderer.gpu;
@@ -344,7 +350,7 @@ export class MapRenderer {
   ): void {
     this.renderer?.updateNames(names, players, snap, statusData);
   }
-  refreshNames(displayNames: Map<string, string>): void {
+  refreshNames(displayNames: Map<string, PlayerNameStatic>): void {
     this.renderer?.refreshNames(displayNames);
   }
   updateRelations(data: Uint8Array, size: number): void {
@@ -355,6 +361,10 @@ export class MapRenderer {
   }
   applyDeadUnits(deadUnits: DeadUnitFx[]): void {
     this.renderer?.applyDeadUnits(deadUnits);
+  }
+  /** Play a seasonal ambient effect at a tile (no-op in the normal look). */
+  spawnAmbientFx(tileRef: number): void {
+    this.renderer?.spawnAmbientFx(tileRef);
   }
   applyConquestEvents(events: ConquestFx[]): void {
     this.renderer?.applyConquestEvents(events);
@@ -519,10 +529,6 @@ export class MapRenderer {
     this.onContextRestored = null;
     this.onContextEvent = null;
     this.renderer?.dispose();
-    this.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
-    this.canvas.removeEventListener(
-      "webglcontextrestored",
-      this.handleContextRestored,
-    );
+    this.stopListening();
   }
 }

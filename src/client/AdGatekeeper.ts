@@ -1,3 +1,5 @@
+import { all, type Cleanup, on } from "./Lifecycle";
+
 export type AdblockState = "blocked" | "clear";
 
 type Listener = (state: AdblockState, canShowAds: boolean) => void;
@@ -38,6 +40,7 @@ export class AdGatekeeper {
   private state: AdblockState | null = null;
   private listeners = new Set<Listener>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private stopListening: Cleanup | null = null;
   private started = false;
   private readonly pollMs: number;
   private readonly probe: () => Promise<boolean | null>;
@@ -101,8 +104,10 @@ export class AdGatekeeper {
     // Toggling an extension means leaving the tab and coming back — re-check on
     // return. Cheap, event-driven, and catches a mid-session enable before the
     // in-game ad fires, without hammering a poll.
-    document.addEventListener("visibilitychange", this.onVisibility);
-    window.addEventListener("focus", this.onFocus);
+    this.stopListening = all(
+      on(document, "visibilitychange", this.onVisibility),
+      on(window, "focus", this.onFocus),
+    );
     this.pollTimer = setInterval(() => void this.evaluate(), this.pollMs);
   }
 
@@ -115,8 +120,8 @@ export class AdGatekeeper {
   private stopProbing(): void {
     if (this.pollTimer !== null) clearInterval(this.pollTimer);
     this.pollTimer = null;
-    document.removeEventListener("visibilitychange", this.onVisibility);
-    window.removeEventListener("focus", this.onFocus);
+    this.stopListening?.();
+    this.stopListening = null;
   }
 
   private onVisibility = (): void => {

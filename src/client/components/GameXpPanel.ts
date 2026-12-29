@@ -44,13 +44,14 @@ import type {
   XpDifference,
   XpReconciliation,
 } from "../ProvisionalXpAtDeath";
+import { trackLoginPrompt } from "../tracking/LoginTracking";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
-import { translateText } from "../Utils";
 import "./baseComponents/Button";
 import "./CapIcon";
 import "./CosmeticPreview";
 import "./LevelBadge";
 import "./PlutoniumIcon";
+import { translateText } from "../Utils";
 import { PRESTIGE_HREF } from "./PrestigeLinks";
 import type { RewardsChangedDetail } from "./RewardsPanel";
 import { formatXp, xpBonusText, xpProgressText } from "./XpBar";
@@ -2574,6 +2575,7 @@ export class GameXpPanel extends LitElement {
       case "hidden":
         return nothing;
       case "signed_out":
+        if (this.onScreen) trackLoginPrompt("xp_panel");
         return this.renderNote("progression.sign_in_to_earn", "signed_out");
       case "awaiting_end":
         return this.renderNote("progression.awaiting_end", "awaiting_end");

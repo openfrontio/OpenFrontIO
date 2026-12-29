@@ -149,6 +149,53 @@ describe("levelBadgeForPlayer: hide my level", () => {
     });
   });
 
+  // A missing badge would otherwise single out players who hide their level
+  // or play anonymously; brand-new accounts share it so it says nothing.
+  describe("a brand-new player (level 1, no prestige)", () => {
+    const fresh = {
+      ...progress,
+      level: 1,
+      prestige: 0,
+      legend: false,
+      xpInLevel: 0,
+    };
+
+    it("is left off the roster, like a hidden level", () => {
+      expect(
+        levelBadgeForPlayer(userMe({ progress: fresh }).player),
+      ).toBeUndefined();
+      expect(
+        levelBadgeForPlayer(
+          userMe({ progress: fresh, levelHidden: false }).player,
+        ),
+      ).toBeUndefined();
+    });
+
+    it("is left off even with XP banked towards level 2", () => {
+      expect(
+        levelBadgeForPlayer(
+          userMe({ progress: { ...fresh, xpInLevel: 99 } }).player,
+        ),
+      ).toBeUndefined();
+    });
+
+    it("keeps level 2", () => {
+      expect(
+        levelBadgeForPlayer(
+          userMe({ progress: { ...fresh, level: 2 } }).player,
+        ),
+      ).toEqual({ level: 2, prestige: 0, legend: false });
+    });
+
+    it("keeps a prestiged player, who is back at level 1", () => {
+      expect(
+        levelBadgeForPlayer(
+          userMe({ progress: { ...fresh, prestige: 1 } }).player,
+        ),
+      ).toEqual({ level: 1, prestige: 1, legend: false });
+    });
+  });
+
   it("still stamps nothing without progress, hidden or not", () => {
     expect(levelBadgeForPlayer(userMe().player)).toBeUndefined();
     expect(

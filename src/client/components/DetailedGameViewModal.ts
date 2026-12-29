@@ -23,6 +23,7 @@ import {
 import { gamePortal } from "../GamePortal";
 import type { JoinLobbyModal } from "../JoinLobbyModal";
 import { whenModalLoaded } from "../LazyModals";
+import { all, on, whileConnected } from "../Lifecycle";
 import { PublicLobbySocket } from "../LobbySocket";
 import { JoinLobbyEvent } from "../Main";
 import {
@@ -164,6 +165,13 @@ export class DetailedGameViewModal extends BaseModal {
     this.id = "page-detailed-view";
     // Open on the overview rather than the first tab in the strip.
     this.activeTab = ALL_TAB;
+    whileConnected(this, () =>
+      all(
+        on(document, "desktop-update-state", this.onDesktopUpdateState),
+        on(document, "userMeResponse", this.onUserMe),
+        on(document, "desktop-session-state", this.onDesktopSessionState),
+      ),
+    );
   }
 
   protected override modalConfig() {
@@ -218,11 +226,6 @@ export class DetailedGameViewModal extends BaseModal {
 
   connectedCallback() {
     super.connectedCallback();
-    document.addEventListener(
-      "desktop-update-state",
-      this.onDesktopUpdateState,
-    );
-    document.addEventListener("userMeResponse", this.onUserMe);
     // It loads on demand (see LazyModals), usually after Main's broadcast
     // went out.
     const last = lastUserMeResponse();
@@ -233,22 +236,9 @@ export class DetailedGameViewModal extends BaseModal {
     // session is the Steam sign-in, so only Steam seeds it.
     if (isDesktopShell()) this.desktopUpdateState = getDesktopUpdateState();
     if (isSteamShell()) this.desktopSessionState = getDesktopSessionState();
-    document.addEventListener(
-      "desktop-session-state",
-      this.onDesktopSessionState,
-    );
   }
 
   disconnectedCallback() {
-    document.removeEventListener(
-      "desktop-update-state",
-      this.onDesktopUpdateState,
-    );
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    document.removeEventListener(
-      "desktop-session-state",
-      this.onDesktopSessionState,
-    );
     this.onClose();
     super.disconnectedCallback();
   }

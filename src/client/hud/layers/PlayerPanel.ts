@@ -9,7 +9,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { Emoji, flattenedEmojiTable } from "@openfront/engine-api/Schemas";
 import { renderNumber, renderTroops } from "@openfront/engine-lib/Format";
-import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import { canKickRole, type UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
 import { EventBus } from "@openfront/shared/EventBus";
@@ -23,17 +23,18 @@ import { customElement, state } from "lit/decorators.js";
 import Countries from "resources/countries.json" with { type: "json" };
 import { fetchLobbyListed, getUserMe } from "../../Api";
 import { CardCatalogueRequest } from "../../components/card/CardCatalogueRequest";
-import "../../components/card/PlayerCard";
 import {
   buildPlayerCardView,
   type PlayerCardView,
 } from "../../components/card/PlayerCardModel";
+import "../../components/card/PlayerCard";
+import type { OfIconName } from "../../components/OfIcon";
 import "../../components/EquippedCosmeticsRow";
 import "../../components/LevelBadge";
-import type { OfIconName } from "../../components/OfIcon";
+import { staffTagTemplate } from "../../components/StaffTag";
 import { actionButton } from "../../components/ui/ActionButton";
-import "../../components/ui/Divider";
 import { Controller } from "../../Controller";
+import "../../components/ui/Divider";
 import { fetchCosmetics, getCachedCosmetics } from "../../Cosmetics";
 import {
   CloseViewEvent,
@@ -45,6 +46,7 @@ import {
   ShowPlayerPanelEvent,
   SwapRocketDirectionEvent,
 } from "../../InputHandler";
+import { KickRefusedEvent } from "../../LobbyEvents";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import { TransformHandler } from "../../TransformHandler";
 import {
@@ -128,8 +130,8 @@ export class PlayerPanel extends LitElement implements Controller {
     this.playerRole = role;
   }
 
-  private get isAdminRole(): boolean {
-    return this.playerRole === "admin" || this.playerRole === "root";
+  private get isStaff(): boolean {
+    return canKickRole(this.playerRole);
   }
 
   private ctModal: ChatModal;
@@ -167,6 +169,13 @@ export class PlayerPanel extends LitElement implements Controller {
       this.reportedClientIDs.add(event.reported);
       this.requestUpdate();
       showToast(translateText("player_panel.report_sent"), "green");
+    });
+    eventBus.on(KickRefusedEvent, (event) => {
+      // The panel marked them kicked when the request was sent.
+      const target = this.g.playerByClientID(event.target);
+      if (target) this.kickedPlayerIDs.delete(String(target.id()));
+      showToast(translateText("player_panel.kick_refused"), "red");
+      this.requestUpdate();
     });
   }
   init() {
@@ -621,15 +630,18 @@ export class PlayerPanel extends LitElement implements Controller {
   }
 
   private renderModeration(
-    my: PlayerView,
+    // Null for someone watching without ever having had a player.
+    my: PlayerView | null,
     other: PlayerView,
-    isAdmin: boolean,
+    isStaff: boolean,
   ) {
-    const canReport = this.canReport(my, other);
+    const canReport = my !== null && this.canReport(my, other);
     // The host of a publicly listed game cannot kick (server-enforced), so
-    // don't offer the panel; admins keep it for moderation.
+    // don't offer the panel; staff keep it for moderation.
     const canModerate =
-      (my.isLobbyCreator() || isAdmin) && (!this.gameListed || isAdmin);
+      !this.g.config().isReplay() &&
+      ((my?.isLobbyCreator() ?? false) || isStaff) &&
+      (!this.gameListed || isStaff);
     if (!canReport && !canModerate) return html``;
     const reported = this.reportedClientIDs.has(other.clientID() ?? "");
     const reportTitle = reported
@@ -705,6 +717,14 @@ export class PlayerPanel extends LitElement implements Controller {
   // or null: no card, bots and nations, withheld by the server (anonymised)
   // or by the viewer's anonymous names, or the catalogue isn't loaded yet
   // (fetched, then shown on the next render).
+  // The name as shown: a staff member's tag in its role colour, in place of
+  // the clan tag; otherwise displayName().
+  private renderPanelName(other: PlayerView) {
+    const staff = other.staffRole();
+    if (staff === null) return other.displayName();
+    return html`${staffTagTemplate(staff, true, "")} ${other.name()}`;
+  }
+
   private cardViewFor(other: PlayerView): PlayerCardView | null {
     const visible = visiblePlayerCard(
       this.g,
@@ -720,13 +740,19 @@ export class PlayerPanel extends LitElement implements Controller {
     const input = {
       username: other.name(),
       clanTag: other.clanTag(),
+      staff: other.staffRole() ?? undefined,
       badge: this.levelBadgeFor(other) ?? null,
       card: visible.card,
     };
     // The panel re-renders every tick and asks twice per render: hand back the
     // same view while nothing it is built from changed, so <player-card>,
     // its background and the cosmetics row don't re-render with it.
-    const key = JSON.stringify([input.username, input.clanTag, input.badge]);
+    const key = JSON.stringify([
+      input.username,
+      input.clanTag,
+      input.staff,
+      input.badge,
+    ]);
     const cached = this.cardViews.get(visible.clientID);
     if (
       cached !== undefined &&
@@ -839,7 +865,7 @@ export class PlayerPanel extends LitElement implements Controller {
             class="min-w-0 text-lg font-bold truncate"
             title=${other.displayName()}
           >
-            ${other.displayName()}
+            ${this.renderPanelName(other)}
           </h2>
         </div>
         ${
@@ -1240,7 +1266,7 @@ export class PlayerPanel extends LitElement implements Controller {
               </div>`
             : ""
         }
-        ${this.renderModeration(my, other, this.isAdminRole)}
+        ${this.renderModeration(my, other, this.isStaff)}
       </div>
     `;
   }
@@ -1324,10 +1350,10 @@ export class PlayerPanel extends LitElement implements Controller {
                   ? html`
                       <player-moderation-modal
                         .open=${true}
-                        .myPlayer=${viewer}
+                        .myPlayer=${my}
                         .target=${this.moderationTarget}
                         .eventBus=${this.eventBus}
-                        .isAdmin=${this.isAdminRole}
+                        .isStaff=${this.isStaff}
                         .alreadyKicked=${this.kickedPlayerIDs.has(
                           String(this.moderationTarget.id()),
                         )}
@@ -1381,11 +1407,10 @@ export class PlayerPanel extends LitElement implements Controller {
                       <!-- Actions -->
                       ${this.renderActions(viewer, other)}
                     `
-                  : my
-                    ? // Dead (or not yet spawned) players still get to
-                      // report and, as host/admin, moderate.
-                      this.renderModeration(my, other, this.isAdminRole)
-                    : ""
+                  : // Dead (or not yet spawned) players still get to report
+                    // and, as host or staff, moderate; staff also while only
+                    // watching.
+                    this.renderModeration(my, other, this.isStaff)
               }
             </div>
           </div>

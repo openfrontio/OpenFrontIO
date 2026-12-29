@@ -524,7 +524,8 @@ export class CardEditor {
    * no value (win rate under 10 games), so the card shows no line. */
   values = new Map<string, number | null>();
   private flares: readonly string[] = [];
-  /** The background the profile has stored, which `saved` may not show. */
+  /** The background the profile has stored, which `saved` leaves out when
+   * it isn't owned or in the catalogue. */
   private storedBackground: string | null = null;
   private catalogue: Cosmetics | null = null;
   private seededFrom: UserMeResponse | null = null;

@@ -140,6 +140,7 @@ function createMockSAMStructures(
       targetTile: null,
       troops: 0,
       missileTimerQueue: [],
+      lastDeparture: 0,
       level,
       veterancy: 0,
       hasTrainStation: false,

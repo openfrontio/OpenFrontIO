@@ -88,6 +88,12 @@ export class MainRadialMenu implements Controller {
     this.chatIntegration = new ChatIntegration(this.game, this.eventBus);
   }
 
+  dispose() {
+    this.menuRequest = null;
+    this.pendingDonations.clear();
+    this.radialMenu.destroy();
+  }
+
   init() {
     this.radialMenu.init();
     this.eventBus.on(CloseViewEvent, () => {

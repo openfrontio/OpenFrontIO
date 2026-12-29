@@ -5,6 +5,8 @@
 import { Structures, UnitType } from "@openfront/engine-api/game/GameTypes";
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
+import "../../../components/OfIcon";
+import type { OfIconName } from "../../../components/OfIcon";
 import { styledSelect } from "../../../components/ui/StyledSelect";
 import { translateText } from "../../../Utils";
 import { MAX_WARSHIPS, type ScenarioDocument } from "../../ScenarioDocument";
@@ -20,6 +22,16 @@ export const UNIT_NAMES: Record<UnitPick, string> = {
   [UnitType.Port]: "unit_type.port",
   [UnitType.Factory]: "unit_type.factory",
   [UnitType.Warship]: "unit_type.warship",
+};
+
+const UNIT_ICONS: Record<UnitPick, OfIconName> = {
+  [UnitType.City]: "city",
+  [UnitType.DefensePost]: "shield",
+  [UnitType.SAMLauncher]: "sam-launcher",
+  [UnitType.MissileSilo]: "missile-silo",
+  [UnitType.Port]: "port",
+  [UnitType.Factory]: "factory",
+  [UnitType.Warship]: "warship",
 };
 
 export const UNIT_PROBLEMS: Record<UnitProblem, string> = {
@@ -65,21 +77,23 @@ export function renderUnitTool(ed: ScenarioEditor) {
   const unit = translateText("scenario_editor.unit_type");
   const owner = translateText("scenario_editor.warship_nation");
   return html`
-    ${field(
-      unit,
-      styledSelect({
-        ariaLabel: unit,
-        value: picked,
-        options: types.map((t) => ({
-          value: t,
-          label: translateText(UNIT_NAMES[t]),
-        })),
-        onChange: (t) => {
-          ed.unitType = t as UnitPick;
-          ed.unitProblem = null;
-        },
-      }),
-    )}
+    <div class="grid grid-cols-3 gap-2" role="group" aria-label=${unit}>
+      ${types.map((t) => {
+        const name = translateText(UNIT_NAMES[t]);
+        return html`<button
+          class="flex h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-lg bg-white/5 px-1 text-xs leading-4 text-white/80 ring-malibu-blue transition-colors ring-inset hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-aquarius aria-pressed:bg-malibu-blue/25 aria-pressed:text-white aria-pressed:ring-2"
+          aria-pressed=${t === picked}
+          title=${name}
+          @click=${() => {
+            ed.unitType = t;
+            ed.unitProblem = null;
+          }}
+        >
+          <of-icon name=${UNIT_ICONS[t]} size="20"></of-icon>
+          <span class="max-w-full truncate">${name}</span>
+        </button>`;
+      })}
+    </div>
     ${
       warship
         ? field(

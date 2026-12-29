@@ -5,6 +5,7 @@ import "./components/CosmeticCard";
 import "./components/CosmeticPreviewModal";
 import { trapTab, type ConfirmDialog } from "./components/ConfirmDialog";
 import type { ResolvedCosmetic } from "./Cosmetics";
+import { all, on, whileConnected } from "./Lifecycle";
 import {
   STEAM_SKIN_DROP_KEYS,
   type SteamSkinDropAnswer,
@@ -40,17 +41,18 @@ export class SteamSkinDropModal extends LitElement {
     return this;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    this.addEventListener("open-cosmetic-preview", this.onOpenPreview);
-    document.addEventListener("session-cleared", this.abandon);
-    document.addEventListener("session-reauth", this.abandon);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(this, "open-cosmetic-preview", this.onOpenPreview),
+        on(document, "session-cleared", this.abandon),
+        on(document, "session-reauth", this.abandon),
+      ),
+    );
   }
 
   disconnectedCallback() {
-    this.removeEventListener("open-cosmetic-preview", this.onOpenPreview);
-    document.removeEventListener("session-cleared", this.abandon);
-    document.removeEventListener("session-reauth", this.abandon);
     // Nobody can answer a removed popup, and the boot-interrupt runner holds
     // its "a dialog is open" flag until this settles.
     this.settle("abandoned");

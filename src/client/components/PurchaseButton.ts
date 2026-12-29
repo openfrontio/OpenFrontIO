@@ -7,6 +7,7 @@ import type {
   PurchaseResult,
 } from "../Cosmetics";
 import { showInGameAlert } from "../InGameModal";
+import { on, whileConnected } from "../Lifecycle";
 import { type PricedItem, saleEndsAt, shownPrice } from "../ShownPrice";
 import { translateText } from "../Utils";
 import "./CapIcon";
@@ -435,14 +436,15 @@ export class PurchaseButton extends LitElement {
     return shownPrice(this.pricedItem, currency);
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener(BUSY_CHANGED_EVENT, this.onBusyChanged);
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      on(window, BUSY_CHANGED_EVENT, this.onBusyChanged),
+    );
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    window.removeEventListener(BUSY_CHANGED_EVENT, this.onBusyChanged);
     this.clearSaleEndTimer();
   }
 

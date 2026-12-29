@@ -7,6 +7,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { EventBus, GameEvent } from "@openfront/shared/EventBus";
 import { favoriteSlotForKey } from "./EmojiKeys";
+import { all, type Cleanup, on } from "./Lifecycle";
 import { Platform } from "./Platform";
 import { UIState } from "./UIState";
 import {
@@ -406,9 +407,9 @@ export class InputHandler {
   private readonly LONG_PRESS_MS = 800;
 
   private moveInterval: NodeJS.Timeout | null = null;
-  /** Aborts every window/canvas listener added in
+  /** Removes every window/canvas listener added in
    * `initializePointerAndKeyboardEvents()`. */
-  private listenerAbort: AbortController | null = null;
+  private stopInputListeners: Cleanup | null = null;
   private activeKeys = new Set<string>();
   private zoomKeysHeldBeforeControl = new Set<string>();
   private shiftHeld = false;
@@ -431,24 +432,20 @@ export class InputHandler {
 
   initialize() {
     this.buildKeybindTable();
-    // Keybinds are editable mid-match now (the in-game settings modal has a
-    // Keybinds tab), and this table is otherwise built once per game, so a
-    // rebind would not take effect until the next one.
-    globalThis.addEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${KEYBINDS_KEY}`,
-      this.onKeybindsChanged,
+    this.stopListening?.();
+    this.stopListening = all(
+      // Keybinds are editable mid-match now (the in-game settings modal has a
+      // Keybinds tab), and this table is otherwise built once per game, so a
+      // rebind would not take effect until the next one.
+      on(
+        globalThis,
+        `${USER_SETTINGS_CHANGED_EVENT}:${KEYBINDS_KEY}`,
+        this.onKeybindsChanged,
+      ),
+      // Listen for warship selection to change cursor.
+      this.eventBus.on(UnitSelectionEvent, this.onUnitSelection),
+      this.eventBus.on(EmojiTableVisibleEvent, this.onEmojiTableVisible),
     );
-
-    // Listen for warship selection to change cursor. Held in a field so
-    // destroy() can release it: the EventBus is created once per page in
-    // Main.ts and handed to every joinLobby(), so a subscription left behind
-    // keeps this handler -- and the GameView, uiState and overlay it closes
-    // over -- alive for the rest of the session, and runs against the next
-    // game's events. off() first so a second initialize() cannot double it.
-    this.eventBus.off(UnitSelectionEvent, this.onUnitSelection);
-    this.eventBus.on(UnitSelectionEvent, this.onUnitSelection);
-    this.eventBus.off(EmojiTableVisibleEvent, this.onEmojiTableVisible);
-    this.eventBus.on(EmojiTableVisibleEvent, this.onEmojiTableVisible);
 
     this.initializePointerAndKeyboardEvents();
   }
@@ -496,6 +493,8 @@ export class InputHandler {
       }
     }
   };
+
+  private stopListening: Cleanup | null = null;
 
   private onKeybindsChanged = () => {
     this.buildKeybindTable();
@@ -740,107 +739,15 @@ export class InputHandler {
 
   private initializePointerAndKeyboardEvents() {
     // A second initialize() would otherwise orphan the first listener set and
-    // interval: nothing else holds the old controller, so they could never be
+    // interval: nothing else holds the old cleanup, so they could never be
     // removed. Production only initializes once, but this keeps that from
     // being load-bearing.
-    this.listenerAbort?.abort();
+    this.stopInputListeners?.();
     if (this.moveInterval !== null) {
       clearInterval(this.moveInterval);
       this.moveInterval = null;
     }
     this.resetPointerState();
-    this.listenerAbort = new AbortController();
-    const { signal } = this.listenerAbort;
-    this.canvas.addEventListener("pointerdown", (e) => this.onPointerDown(e), {
-      signal,
-    });
-    window.addEventListener("pointerdown", this.onPassThroughPointerDown, {
-      signal,
-    });
-    window.addEventListener("pointerup", (e) => this.onPointerUp(e), {
-      signal,
-    });
-    window.addEventListener("pointercancel", this.onPointerCancel, {
-      signal,
-    });
-    // The map handles taps through pointer events. Cancel the native touch
-    // action on the map so Safari can't turn rapid taps into page zoom (#6597).
-    this.canvas.addEventListener("touchend", (e) => e.preventDefault(), {
-      passive: false,
-      signal,
-    });
-    this.canvas.addEventListener(
-      "wheel",
-      (e) => {
-        this.onScroll(e);
-        e.preventDefault();
-      },
-      { passive: false, signal },
-    );
-    // Safari trackpad pinch, which fires no ctrl+wheel event.
-    this.canvas.addEventListener(
-      "gesturestart",
-      (e) => {
-        e.preventDefault();
-        this.lastGestureScale = (e as WebKitGestureEvent).scale;
-      },
-      { passive: false, signal },
-    );
-    this.canvas.addEventListener(
-      "gesturechange",
-      (e) => {
-        e.preventDefault();
-        this.onGestureChange(e as WebKitGestureEvent);
-      },
-      { passive: false, signal },
-    );
-    this.canvas.addEventListener(
-      "gestureend",
-      (e) => {
-        e.preventDefault();
-        this.lastGestureScale = null;
-      },
-      { passive: false, signal },
-    );
-    window.addEventListener("pointermove", this.onPointerMove.bind(this), {
-      signal,
-    });
-    this.canvas.addEventListener("contextmenu", (e) => this.onContextMenu(e), {
-      signal,
-    });
-    window.addEventListener(
-      "mousemove",
-      (e) => {
-        this.lastMouseX = e.clientX;
-        this.lastMouseY = e.clientY;
-      },
-      { signal },
-    );
-    // Clear all tracked keys when the window loses focus so keys that had
-    // their keyup swallowed by the browser (e.g. cmd+zoom) don't stay stuck.
-    // Also release the hold-to-view state and any active pointer/drag state
-    // so the alternate view and drags aren't left latched when focus returns.
-    window.addEventListener(
-      "blur",
-      () => {
-        this.activeKeys.clear();
-        this.uiState.preventStacking = false;
-        this.zoomKeysHeldBeforeControl.clear();
-        this.shiftHeld = false;
-        if (this.alternateView) {
-          this.alternateView = false;
-          this.eventBus.emit(new AlternateViewEvent(false));
-        }
-        const hadSelection =
-          this.selectionBoxActive || this.multiSelectionActive;
-        this.resetPointerState();
-        if (hadSelection) {
-          this.eventBus.emit(new WarshipSelectionBoxCancelEvent());
-        }
-        this.canvas.style.cursor = "";
-      },
-      { signal },
-    );
     this.pointers.clear();
 
     this.moveInterval = setInterval(() => {
@@ -901,9 +808,82 @@ export class InputHandler {
       }
     }, 1);
 
-    window.addEventListener(
-      "keydown",
-      (e) => {
+    this.stopInputListeners = all(
+      on(this.canvas, "pointerdown", (e) => this.onPointerDown(e)),
+      on(window, "pointerdown", this.onPassThroughPointerDown),
+      on(window, "pointerup", (e) => this.onPointerUp(e)),
+      on(window, "pointercancel", this.onPointerCancel),
+      // The map handles taps through pointer events. Cancel the native touch
+      // action on the map so Safari can't turn rapid taps into page zoom
+      // (#6597).
+      on(this.canvas, "touchend", (e) => e.preventDefault(), {
+        passive: false,
+      }),
+      on(
+        this.canvas,
+        "wheel",
+        (e) => {
+          this.onScroll(e);
+          e.preventDefault();
+        },
+        { passive: false },
+      ),
+      // Safari trackpad pinch, which fires no ctrl+wheel event.
+      on(
+        this.canvas,
+        "gesturestart",
+        (e) => {
+          e.preventDefault();
+          this.lastGestureScale = (e as WebKitGestureEvent).scale;
+        },
+        { passive: false },
+      ),
+      on(
+        this.canvas,
+        "gesturechange",
+        (e) => {
+          e.preventDefault();
+          this.onGestureChange(e as WebKitGestureEvent);
+        },
+        { passive: false },
+      ),
+      on(
+        this.canvas,
+        "gestureend",
+        (e) => {
+          e.preventDefault();
+          this.lastGestureScale = null;
+        },
+        { passive: false },
+      ),
+      on(window, "pointermove", this.onPointerMove.bind(this)),
+      on(this.canvas, "contextmenu", (e) => this.onContextMenu(e)),
+      on(window, "mousemove", (e) => {
+        this.lastMouseX = e.clientX;
+        this.lastMouseY = e.clientY;
+      }),
+      // Clear all tracked keys when the window loses focus so keys that had
+      // their keyup swallowed by the browser (e.g. cmd+zoom) don't stay stuck.
+      // Also release the hold-to-view state and any active pointer/drag state
+      // so the alternate view and drags aren't left latched when focus returns.
+      on(window, "blur", () => {
+        this.activeKeys.clear();
+        this.uiState.preventStacking = false;
+        this.zoomKeysHeldBeforeControl.clear();
+        this.shiftHeld = false;
+        if (this.alternateView) {
+          this.alternateView = false;
+          this.eventBus.emit(new AlternateViewEvent(false));
+        }
+        const hadSelection =
+          this.selectionBoxActive || this.multiSelectionActive;
+        this.resetPointerState();
+        if (hadSelection) {
+          this.eventBus.emit(new WarshipSelectionBoxCancelEvent());
+        }
+        this.canvas.style.cursor = "";
+      }),
+      on(window, "keydown", (e) => {
         this.clearReleasedModifiers(e);
         const isTextInput = this.isTextInputTarget(e.target);
         if (isTextInput && e.code !== "Escape") {
@@ -1074,12 +1054,8 @@ export class InputHandler {
           }
           this.canvas.style.cursor = "crosshair";
         }
-      },
-      { signal },
-    );
-    window.addEventListener(
-      "keyup",
-      (e) => {
+      }),
+      on(window, "keyup", (e) => {
         const hold = this.parseKeybind(this.keybinds.preventStacking);
         // macOS can swallow H's keyup while Cmd is held. Reset on Cmd release
         // before the text-input guard as focus may have moved into a menu.
@@ -1173,8 +1149,7 @@ export class InputHandler {
         ) {
           this.canvas.style.cursor = "";
         }
-      },
-      { signal },
+      }),
     );
   }
 
@@ -2006,14 +1981,10 @@ export class InputHandler {
       clearInterval(this.moveInterval);
       this.moveInterval = null;
     }
-    globalThis.removeEventListener(
-      `${USER_SETTINGS_CHANGED_EVENT}:${KEYBINDS_KEY}`,
-      this.onKeybindsChanged,
-    );
-    this.listenerAbort?.abort();
-    this.listenerAbort = null;
-    this.eventBus.off(EmojiTableVisibleEvent, this.onEmojiTableVisible);
-    this.eventBus.off(UnitSelectionEvent, this.onUnitSelection);
+    this.stopInputListeners?.();
+    this.stopInputListeners = null;
+    this.stopListening?.();
+    this.stopListening = null;
     // Includes the 800ms long-press timer a touch pointerdown arms: aborting
     // the listeners does not cancel it, so without this it can still fire
     // after teardown, emitting TouchLongPressStartEvent on the page-global

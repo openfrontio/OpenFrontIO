@@ -125,6 +125,7 @@ export interface ClientOpts {
   anonymized?: boolean;
   hideClanTagInTeams?: boolean;
   hideCard?: boolean;
+  analyticsPlatform?: Client["analyticsPlatform"];
 }
 
 let nextClient = 1;
@@ -159,6 +160,7 @@ export function makeClient(opts: ClientOpts = {}): Client {
     opts.anonymized ?? false,
     opts.hideClanTagInTeams ?? false,
     opts.hideCard ?? false,
+    opts.analyticsPlatform,
   );
 }
 

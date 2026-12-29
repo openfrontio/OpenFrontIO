@@ -1,18 +1,29 @@
-import { GameMapSize } from "@openfront/engine-api/game/GameTypes";
+import { GameMapSize, GameMapType } from "@openfront/engine-api/game/GameTypes";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
 import { maps } from "@openfront/engine-api/game/Maps.gen";
 import { loadMapFiles } from "@openfront/shared/GameMapLoader";
-import { html, nothing, type TemplateResult } from "lit";
+import { html, nothing, svg, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { currentPublicId } from "../Auth";
 import { BaseModal } from "../components/BaseModal";
+import "../components/map/MapPicker";
+import "../components/OfIcon";
 import { modalHeader } from "../components/ui/ModalHeader";
+import { segmentedControl } from "../components/ui/SegmentedControl";
 import { showInGameAlert, showInGameConfirm } from "../InGameModal";
+import { timeAgo } from "../Locale";
 import { markFeatureSeen } from "../NewFeatures";
 import {
   loadCachedManifest,
   terrainMapFileLoader,
 } from "../TerrainMapFileLoader";
 import { translateText } from "../Utils";
+import {
+  loadDraftThumbnails,
+  removeDraftThumbnail,
+  saveDraftWithThumbnail,
+} from "./DraftThumbnails";
+import { icon } from "./editor/EditorIcons";
 import { stockMapStart } from "./EditorEngine";
 import {
   heightmapDocument,
@@ -35,7 +46,17 @@ import {
   DEFAULT_SIDE,
   handOffNewDraft,
 } from "./ScenarioEditorStart";
+import {
+  ENTRY_CARD_FRAME,
+  ENTRY_GRID,
+  ENTRY_ROW_FRAME,
+  entryRating,
+  THUMBNAIL_CARD,
+  THUMBNAIL_ROW,
+  thumbnail,
+} from "./ScenarioEntry";
 import { isMapName } from "./ScenarioExport";
+import { scenarioThumbnailUrl } from "./ScenarioName";
 import {
   createScenario,
   deleteScenario,
@@ -45,33 +66,72 @@ import {
   renameScenarioDraft,
 } from "./ScenariosApi";
 
-const BUTTON =
-  "px-3 py-1.5 rounded-lg text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50";
-const SMALL_BUTTON =
-  "shrink-0 px-2 py-1 rounded-lg text-sm bg-white/10 hover:bg-white/20 text-white disabled:opacity-50";
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius";
+const BUTTON_BASE = `inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-1 text-sm text-white transition-colors disabled:opacity-50 ${FOCUS}`;
+const BUTTON = `${BUTTON_BASE} bg-white/10 font-medium hover:bg-white/15`;
+/** The one thing to do next. */
+const BUTTON_MAIN = `${BUTTON_BASE} bg-malibu-blue font-semibold hover:bg-aquarius`;
+const ICON_BUTTON = `grid size-8 shrink-0 place-items-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50 ${FOCUS}`;
+const INPUT =
+  "h-9 min-w-0 rounded-lg border border-white/10 bg-black/40 px-3 text-sm text-white placeholder-white/50 focus:border-aquarius focus:outline-none";
+
+const RENAME_ICON = icon(
+  svg`<path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13 7l4 4" />`,
+);
+const DELETE_ICON = icon(
+  svg`<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />`,
+);
+
+/** What a new scenario starts from. */
+type Source = "stock" | "blank" | "file";
+
+/** The blank sizes offered, each a stock map's, so it can be pictured. */
+const SIZES: {
+  label: string;
+  width: number;
+  height: number;
+  like: GameMapType;
+}[] = [
+  {
+    label: "scenario_editor.size_small",
+    width: 1000,
+    height: 1000,
+    like: GameMapType.Pangaea,
+  },
+  {
+    label: "scenario_editor.size_medium",
+    width: 2000,
+    height: 1500,
+    like: GameMapType.Iceland,
+  },
+  {
+    label: "scenario_editor.size_large",
+    width: 2904,
+    height: 1672,
+    like: GameMapType.Europe,
+  },
+];
+/** Tiles per px of the shape drawn for a size. */
+const SIZE_SCALE = 28;
+
+const mapName = (type: string): string => {
+  const map = maps.find((m) => m.type === type);
+  return map === undefined ? "" : translateText(map.translationKey);
+};
 
 /** A draft in either list: the account's (by the API) or this browser's. */
 interface DraftRef {
   id: string;
   local: boolean;
 }
-const INPUT =
-  "rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm text-white";
-
-/** A collapsible section's title row; its arrow turns when the section opens. */
-const summary = (title: string) =>
-  html`<summary
-    class="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden"
-  >
-    <span class="transition-transform group-open:rotate-90">▸</span>
-    ${title}
-  </summary>`;
 
 /**
- * The scenario editor's start (docs/ScenarioEditor.md): a new scenario's
- * name, size and source, then the account's drafts and the ones kept in
- * this browser. Opening or creating a draft moves the URL to it, and Main
- * opens the full-page editor (ScenarioEditor) there.
+ * The scenario editor's start (docs/ScenarioEditor.md): the account's
+ * scenarios and the drafts kept in this browser, and the making of a new one
+ * from a stock map, a blank one or a file. Someone with none starts on the
+ * new one. Opening or creating a draft moves the URL to it, and Main opens
+ * the full-page editor (ScenarioEditor) there.
  */
 @customElement("scenario-editor-modal")
 export class ScenarioEditorModal extends BaseModal {
@@ -79,6 +139,19 @@ export class ScenarioEditorModal extends BaseModal {
 
   /** The account's scenarios. */
   @state() private drafts: MyScenario[] = [];
+  /** The pictures this browser keeps of the unpublished ones, by id. */
+  @state() private pictures = new Map<string, string>();
+  /** The scenarios have been listed since the modal opened. */
+  @state() private listed = false;
+  /** New scenario was pressed. */
+  @state() private makingNew = false;
+  @state() private source: Source = "stock";
+  @state() private mapSearch = "";
+  /** The file picked to import, and what it holds. */
+  @state() private file: {
+    kind: "heightmap" | "scenario";
+    file: File;
+  } | null = null;
   /** Why the account's scenarios couldn't be listed. */
   @state() private listError = "";
   /** Drafts kept in this browser before they were saved to the API. */
@@ -116,27 +189,76 @@ export class ScenarioEditorModal extends BaseModal {
     markFeatureSeen("scenario-editor");
     this.leaving = false;
     this.createError = "";
+    this.listed = false;
     void this.listDrafts();
   }
 
   protected onClose(): void {
     this.leaving = false;
     this.renaming = null;
+    this.makingNew = false;
+    this.file = null;
+    this.mapSearch = "";
     // A create still pending can't lock the modal opened next.
     this.creating = false;
     this.closes++;
   }
 
+  /** Whether the new scenario shows, rather than the list. */
+  private showsNew(): boolean {
+    return this.makingNew || (this.listed && !this.hasList());
+  }
+
+  /** Something to list, or why there isn't. */
+  private hasList(): boolean {
+    return (
+      this.drafts.length > 0 ||
+      this.localDrafts.length > 0 ||
+      this.listError !== ""
+    );
+  }
+
+  /** Moves the focus on, when what had it has just been replaced. */
+  private async focusOn(selector: string): Promise<void> {
+    await this.updateComplete;
+    this.querySelector<HTMLElement>(selector)?.focus();
+  }
+
   protected renderHeaderSlot(): TemplateResult {
+    const isNew = this.showsNew();
     return modalHeader({
-      title: translateText("scenario_editor.title"),
-      onBack: () => this.close(),
+      title: translateText(
+        isNew ? "scenario_editor.new_scenario" : "scenario_editor.title",
+      ),
+      onBack: () => {
+        // Still listing counts: the list is where New scenario came from.
+        if (isNew && (this.hasList() || !this.listed)) {
+          this.makingNew = false;
+          void this.focusOn("[data-new-scenario]");
+        } else this.close();
+      },
       ariaLabel: translateText("common.back"),
+      rightContent: isNew
+        ? undefined
+        : html`<button
+            type="button"
+            class=${BUTTON_MAIN}
+            data-new-scenario
+            ?disabled=${this.leaving}
+            @click=${() => {
+              this.makingNew = true;
+              void this.focusOn("[data-source] button[aria-pressed=true]");
+            }}
+          >
+            <of-icon name="plus" size="16"></of-icon>
+            ${translateText("scenario_editor.new_scenario")}
+          </button>`,
     });
   }
 
   private async listDrafts(): Promise<void> {
     const listing = ++this.listing;
+    const before = currentPublicId();
     const [mine, local] = await Promise.all([
       listMyScenarios(),
       scenarioDrafts.list().catch((e: unknown) => {
@@ -153,6 +275,18 @@ export class ScenarioEditorModal extends BaseModal {
       this.listError = "";
     }
     this.localDrafts = local;
+    this.listed = true;
+    // Loading them removes those of drafts not listed, so not on a failure.
+    if (typeof mine === "string") return;
+    // Nor when the account changed, and the list may be the other's.
+    const account = currentPublicId();
+    if (account === null || (before !== null && before !== account)) return;
+    // A published one has the API's picture.
+    const pictures = await loadDraftThumbnails(
+      account,
+      mine.filter((d) => d.latestVersion === null),
+    );
+    if (listing === this.listing) this.pictures = pictures;
   }
 
   /** Moves a draft from this browser to the account, then lists both again. */
@@ -198,7 +332,7 @@ export class ScenarioEditorModal extends BaseModal {
         const renamed =
           draft === undefined
             ? "not_found"
-            : await renameScenarioDraft(draft, name);
+            : await renameScenarioDraft(draft, name, saveDraftWithThumbnail);
         if (typeof renamed === "string") {
           void showInGameAlert(apiErrorText(renamed));
           return;
@@ -230,6 +364,7 @@ export class ScenarioEditorModal extends BaseModal {
       } else {
         const deleted = await deleteScenario(draft.id);
         if (deleted !== true) void showInGameAlert(apiErrorText(deleted));
+        else void removeDraftThumbnail(draft.id);
       }
     } catch (e) {
       console.error("scenario editor: deleting the draft failed:", e);
@@ -331,11 +466,8 @@ export class ScenarioEditorModal extends BaseModal {
    * Creates a draft whose terrain is a PNG, at the image's size cropped as
    * the generator crops it.
    */
-  private async createFromHeightmap(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
-    // Picking the same file again imports it again.
-    input.value = "";
-    if (file === undefined || this.creating || !this.draftNameOk()) return;
+  private async createFromHeightmap(file: File): Promise<void> {
+    if (this.creating || !this.draftNameOk()) return;
     // The name checked: the field stays editable while the file is read.
     const name = this.draftName();
     const closes = this.closes;
@@ -379,15 +511,13 @@ export class ScenarioEditorModal extends BaseModal {
 
   /**
    * Creates a draft from a scenario file: a document in its stored form, as
-   * the API keeps it. The draft takes the file's name (unless no map could
-   * have it) and description.
+   * the API keeps it. The draft takes the name typed, or with none the
+   * file's (unless no map could have it), and the file's description.
    */
-  private async createFromFile(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
-    // Picking the same file again imports it again.
-    input.value = "";
-    if (file === undefined || this.creating || !this.draftNameOk()) return;
+  private async createFromFile(file: File): Promise<void> {
+    if (this.creating || !this.draftNameOk()) return;
     // The name checked: the field stays editable while the file is read.
+    const typed = this.name.trim() !== "";
     const name = this.draftName();
     const closes = this.closes;
     let doc: ScenarioDocument;
@@ -401,86 +531,196 @@ export class ScenarioEditorModal extends BaseModal {
     // Closed (or closed and opened again), or another draft started,
     // meanwhile.
     if (!this.isModalOpen || this.closes !== closes || this.creating) return;
-    // A name no map can have (an older file's) gives way to the typed one.
-    if (!isMapName(doc.meta.name)) {
+    if (typed || !isMapName(doc.meta.name)) {
       doc = { ...doc, meta: { ...doc.meta, name } };
     }
     await this.create(async () => ({ doc }));
   }
 
+  /** Creates the draft from what's picked. */
+  private createPicked(): void {
+    if (this.source === "stock") void this.createFromStock();
+    else if (this.source === "blank") void this.createBlank();
+    else if (this.file?.kind === "heightmap") {
+      void this.createFromHeightmap(this.file.file);
+    } else if (this.file?.kind === "scenario") {
+      void this.createFromFile(this.file.file);
+    }
+  }
+
   protected renderBody(): TemplateResult {
-    return html`<div class="flex flex-col gap-4 p-4 lg:p-6 text-white">
+    return this.showsNew() ? this.renderNew() : this.renderList();
+  }
+
+  // ---- The list ----
+
+  private renderList(): TemplateResult {
+    const drafts = this.drafts.filter((d) => d.latestVersion === null);
+    const published = this.drafts.filter((d) => d.latestVersion !== null);
+    const section = (
+      name: string,
+      title: string,
+      count: number,
+      content: () => TemplateResult,
+    ) =>
+      count === 0
+        ? nothing
+        : html`<section class="flex flex-col gap-3" data-section=${name}>
+            <h2 class="flex items-baseline gap-2 text-base font-semibold">
+              ${translateText(title)}
+              <span class="text-sm font-normal text-white/60">${count}</span>
+            </h2>
+            ${content()}
+          </section>`;
+    return html`<div class="flex flex-col gap-6 p-4 text-sm text-white lg:p-6">
       ${
         this.listError !== ""
-          ? html`<p class="text-sm text-red-400">${this.listError}</p>`
+          ? html`<p class="text-red-400" data-list-error>${this.listError}</p>`
           : nothing
       }
-      ${this.renderNew()} ${this.renderDrafts()} ${this.renderLocalDrafts()}
+      ${
+        this.listed
+          ? nothing
+          : html`<p class="text-white/60">
+              ${translateText("scenario_editor.loading")}
+            </p>`
+      }
+      ${section(
+        "drafts",
+        "scenario_editor.drafts",
+        drafts.length,
+        () =>
+          html`<ul class=${ENTRY_GRID}>
+            ${drafts.map((d) => this.renderDraft(d))}
+          </ul>`,
+      )}
+      ${section(
+        "published",
+        "scenario_editor.published_scenarios",
+        published.length,
+        () =>
+          html`<ul class=${ENTRY_GRID}>
+            ${published.map((d) => this.renderDraft(d))}
+          </ul>`,
+      )}
+      ${section(
+        "local",
+        "scenario_editor.local_drafts",
+        this.localDrafts.length,
+        () =>
+          html`<p class="text-white/60">
+              ${translateText("scenario_editor.local_drafts_hint")}
+            </p>
+            <ul class="flex flex-col gap-2">
+              ${this.localDrafts.map((d) => this.renderLocalDraft(d))}
+            </ul>`,
+      )}
     </div>`;
   }
 
   /**
-   * The account's scenarios, in two lists: drafts nothing's been published
-   * from yet, which can be renamed and deleted, and published ones, opened
-   * to work on their next version.
+   * One of the account's scenarios, which a click opens. A published one
+   * keeps its name and can't be deleted, and opens on its next version.
    */
-  private renderDrafts() {
-    const drafts = this.drafts.filter((d) => d.latestVersion === null);
-    const published = this.drafts.filter((d) => d.latestVersion !== null);
-    return html`${
-      drafts.length === 0
-        ? nothing
-        : html`<details class="group" data-drafts>
-            ${summary(translateText("scenario_editor.drafts"))}
-            <ul class="mt-2 flex flex-col gap-1">
-              ${drafts.map((d) => this.renderDraft(d))}
-            </ul>
-          </details>`
-    }
-    ${
-      published.length === 0
-        ? nothing
-        : html`<details class="group" data-published>
-            ${summary(translateText("scenario_editor.published_scenarios"))}
-            <ul class="mt-2 flex flex-col gap-1">
-              ${published.map((d) => this.renderDraft(d))}
-            </ul>
-          </details>`
-    }`;
-  }
-
   private renderDraft(d: MyScenario) {
     const ref = { id: d.id, local: false };
-    return html`
-      <li class="flex items-center gap-2" data-draft=${d.id}>
+    const version = d.latestVersion;
+    const picture =
+      version === null
+        ? (this.pictures.get(d.id) ?? null)
+        : scenarioThumbnailUrl(d.id, version);
+    if (this.isRenaming(ref)) {
+      return html`<li class=${ENTRY_CARD_FRAME} data-draft=${d.id}>
+        ${thumbnail(picture, THUMBNAIL_CARD)}
+        <div class="flex flex-col gap-2 px-1 pb-1">
+          ${this.renderRenameField()}
+        </div>
+      </li>`;
+    }
+    const facts =
+      version === null
+        ? [
+            d.documentUpdatedAt
+              ? translateText("scenario_editor.edited", {
+                  when: timeAgo(new Date(d.documentUpdatedAt)),
+                })
+              : null,
+          ]
+        : [
+            translateText("scenario_editor.version", { version }),
+            entryRating(d),
+          ];
+    return html`<li
+      class="${ENTRY_CARD_FRAME} transition-colors hover:bg-white/10"
+      data-draft=${d.id}
+    >
+      <!-- The button covers the card, and the icons sit over it. -->
+      <button
+        type="button"
+        class="flex min-w-0 flex-col gap-2 text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-aquarius disabled:opacity-50"
+        ?disabled=${this.creating || this.leaving || this.changing}
+        @click=${() => this.openDraft(d.id)}
+      >
+        ${thumbnail(picture, THUMBNAIL_CARD)}
+        <span
+          class="block w-full min-w-0 px-1 pb-1 ${version === null ? "pe-18" : ""}"
+        >
+          <span class="block truncate font-semibold">${d.name}</span>
+          <span class="block truncate text-[13px] leading-5 text-white/60"
+            >${facts.filter((f) => f !== null).join(" · ")}</span
+          >
+        </span>
+      </button>
+      ${
+        version === null
+          ? html`<span class="absolute end-2 bottom-3 z-10 flex">
+              ${this.renderDraftActions(ref, d.name)}
+            </span>`
+          : nothing
+      }
+    </li>`;
+  }
+
+  private renderLocalDraft(d: DraftInfo) {
+    const ref = { id: d.id, local: true };
+    if (this.isRenaming(ref)) {
+      return html`<li class=${ENTRY_ROW_FRAME} data-local-draft=${d.id}>
+        <div class="flex min-w-0 flex-1 flex-col gap-2 p-1">
+          ${this.renderRenameField()}
+        </div>
+      </li>`;
+    }
+    return html`<li
+      class="${ENTRY_ROW_FRAME} flex-wrap"
+      data-local-draft=${d.id}
+    >
+      ${thumbnail(null, THUMBNAIL_ROW)}
+      <div class="min-w-32 flex-1">
+        <div class="truncate font-semibold">${d.name}</div>
         ${
-          this.isRenaming(ref)
-            ? this.renderRenameField()
-            : html`<button
-                class="min-w-0 flex-1 rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-left hover:bg-white/10 disabled:opacity-50"
-                ?disabled=${this.creating || this.leaving || this.changing}
-                @click=${() => this.openDraft(d.id)}
-              >
-                ${d.name}
-                ${
-                  d.latestVersion === null
-                    ? nothing
-                    : html`<span class="text-sm text-white/50">
-                        ${translateText("scenario_editor.version", {
-                          version: d.latestVersion,
-                        })}
-                      </span>`
-                }
-              </button>`
-        }
-        ${
-          // A published scenario keeps its name and can't be deleted.
-          d.latestVersion === null
-            ? this.renderDraftActions(ref, d.name)
+          typeof d.savedAt === "number"
+            ? html`<div class="truncate text-[13px] leading-5 text-white/60">
+                ${translateText("scenario_editor.edited", {
+                  when: timeAgo(new Date(d.savedAt)),
+                })}
+              </div>`
             : nothing
         }
-      </li>
-    `;
+      </div>
+      <button
+        type="button"
+        class=${BUTTON}
+        ?disabled=${this.moving !== null || this.changing}
+        @click=${() => void this.moveDraft(d.id)}
+      >
+        ${translateText(
+          this.moving === d.id
+            ? "scenario_editor.moving"
+            : "scenario_editor.move_to_account",
+        )}
+      </button>
+      <span class="flex">${this.renderDraftActions(ref, d.name)}</span>
+    </li>`;
   }
 
   private isRenaming(draft: DraftRef): boolean {
@@ -489,26 +729,36 @@ export class ScenarioEditorModal extends BaseModal {
     );
   }
 
-  /** Rename and Delete, for a draft not being renamed. */
+  /** Rename and Delete. */
   private renderDraftActions(draft: DraftRef, name: string) {
-    if (this.isRenaming(draft)) return nothing;
     const busy =
       this.changing || this.creating || this.leaving || this.moving !== null;
+    const rename = translateText("scenario_editor.rename_draft");
+    const remove = translateText("scenario_editor.delete_draft");
     return html`<button
-        class=${SMALL_BUTTON}
+        type="button"
+        class=${ICON_BUTTON}
+        title=${rename}
+        aria-label="${rename}: ${name}"
         ?disabled=${busy}
         data-rename-draft
-        @click=${() => (this.renaming = { ...draft, name })}
+        @click=${() => {
+          this.renaming = { ...draft, name };
+          void this.focusOn("[data-rename-draft-input]");
+        }}
       >
-        ${translateText("scenario_editor.rename_draft")}
+        ${RENAME_ICON}
       </button>
       <button
-        class=${SMALL_BUTTON}
+        type="button"
+        class=${ICON_BUTTON}
+        title=${remove}
+        aria-label="${remove}: ${name}"
         ?disabled=${busy}
         data-delete-draft
         @click=${() => void this.deleteDraft(draft, name)}
       >
-        ${translateText("scenario_editor.delete_draft")}
+        ${DELETE_ICON}
       </button>`;
   }
 
@@ -516,269 +766,337 @@ export class ScenarioEditorModal extends BaseModal {
   private renderRenameField() {
     const typed = this.renaming?.name ?? "";
     const ok = isMapName(typed.trim());
-    return html`<span class="flex min-w-0 flex-1 flex-col gap-1">
-        <input
-          class=${INPUT}
-          maxlength="29"
-          aria-label=${translateText("scenario_editor.name")}
-          aria-invalid=${!ok}
-          data-rename-draft-input
-          .value=${typed}
-          @input=${(e: Event) => {
-            if (this.renaming !== null) {
-              this.renaming = {
-                ...this.renaming,
-                name: (e.target as HTMLInputElement).value,
-              };
-            }
-          }}
-          @keydown=${(e: KeyboardEvent) => {
-            if (e.key === "Enter") void this.saveRename();
-            else if (e.key === "Escape") {
-              // The modal closes on Escape too; this only ends the rename,
-              // and not while it saves (as Cancel): the draft's Open would
-              // be back, and the editor could open it under the old name.
-              e.stopPropagation();
-              if (!this.changing) this.renaming = null;
-            }
-          }}
-        />
-        ${
-          ok
-            ? nothing
-            : html`<span class="text-sm text-red-400" data-name-invalid>
-                ${translateText("scenario_editor.name_invalid")}
-              </span>`
-        }
-      </span>
-      <button
-        class=${SMALL_BUTTON}
-        ?disabled=${!ok || this.changing}
-        data-save-rename
-        @click=${() => void this.saveRename()}
-      >
-        ${translateText("scenario_editor.save_name")}
-      </button>
-      <button
-        class=${SMALL_BUTTON}
-        ?disabled=${this.changing}
-        @click=${() => (this.renaming = null)}
-      >
-        ${translateText("common.cancel")}
-      </button>`;
+    return html`<input
+        class=${INPUT}
+        maxlength="29"
+        aria-label=${translateText("scenario_editor.name")}
+        aria-invalid=${!ok}
+        data-rename-draft-input
+        .value=${typed}
+        @input=${(e: Event) => {
+          if (this.renaming !== null) {
+            this.renaming = {
+              ...this.renaming,
+              name: (e.target as HTMLInputElement).value,
+            };
+          }
+        }}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key === "Enter") void this.saveRename();
+          else if (e.key === "Escape") {
+            // The modal closes on Escape too; this only ends the rename,
+            // and not while it saves (as Cancel): the draft's Open would
+            // be back, and the editor could open it under the old name.
+            e.stopPropagation();
+            if (!this.changing) this.renaming = null;
+          }
+        }}
+      />
+      ${ok ? nothing : nameInvalid()}
+      <span class="flex gap-2">
+        <button
+          type="button"
+          class=${BUTTON_MAIN}
+          ?disabled=${!ok || this.changing}
+          data-save-rename
+          @click=${() => void this.saveRename()}
+        >
+          ${translateText("scenario_editor.save_name")}
+        </button>
+        <button
+          type="button"
+          class=${BUTTON}
+          ?disabled=${this.changing}
+          @click=${() => (this.renaming = null)}
+        >
+          ${translateText("common.cancel")}
+        </button>
+      </span>`;
   }
 
-  private renderLocalDrafts() {
-    if (this.localDrafts.length === 0) return nothing;
-    return html`<section class="flex flex-col gap-2">
-      <h2 class="font-semibold">
-        ${translateText("scenario_editor.local_drafts")}
-      </h2>
-      <p class="text-sm text-white/50">
-        ${translateText("scenario_editor.local_drafts_hint")}
-      </p>
-      <ul class="flex flex-col gap-1">
-        ${this.localDrafts.map((d) => {
-          const ref = { id: d.id, local: true };
-          return html`
-            <li
-              class="flex items-center gap-2 rounded-lg bg-white/5 border border-white/10 px-3 py-2"
-              data-local-draft=${d.id}
-            >
-              ${
-                this.isRenaming(ref)
-                  ? this.renderRenameField()
-                  : html`<span class="min-w-0 flex-1 truncate">${d.name}</span>
-                      <button
-                        class=${BUTTON}
-                        ?disabled=${this.moving !== null || this.changing}
-                        @click=${() => void this.moveDraft(d.id)}
-                      >
-                        ${translateText(
-                          this.moving === d.id
-                            ? "scenario_editor.moving"
-                            : "scenario_editor.move_to_account",
-                        )}
-                      </button>`
-              }
-              ${this.renderDraftActions(ref, d.name)}
-            </li>
-          `;
-        })}
-      </ul>
-    </section>`;
-  }
+  // ---- The new scenario ----
 
-  private renderNew() {
-    const stock = this.stockSize;
-    const stockFits =
-      stock !== null && isScenarioSize(stock.width, stock.height);
-    const nameOk = this.draftNameOk();
-    const sizeOk = isScenarioSize(this.width, this.height);
-    const canCreate = nameOk && !this.creating && !this.leaving;
-    const fileButton = `${BUTTON} ${canCreate ? "cursor-pointer" : "pointer-events-none opacity-50"}`;
-    const stockMaps = maps
-      .filter((m) => m.hidden !== true)
-      .map((m) => ({ type: m.type, name: translateText(m.translationKey) }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    return html`<section class="flex flex-col gap-4">
-      <h2 class="font-semibold">
-        ${translateText("scenario_editor.new_scenario")}
-      </h2>
-      <label class="flex flex-col gap-1">
-        ${translateText("scenario_editor.name")}
-        <input
-          class=${INPUT}
-          maxlength="29"
-          .value=${this.name}
-          @input=${(e: Event) =>
-            (this.name = (e.target as HTMLInputElement).value)}
-        />
-        ${
-          nameOk
-            ? nothing
-            : html`<span class="text-sm text-red-400" data-name-invalid>
-                ${translateText("scenario_editor.name_invalid")}
-              </span>`
-        }
-      </label>
-      <div class="flex flex-wrap items-center gap-3">
-        <label class="flex items-center gap-1">
-          ${translateText("scenario_editor.width")}
-          <input
-            type="number"
-            step="4"
-            class="w-24 ${INPUT}"
-            .value=${String(this.width)}
-            @input=${(e: Event) =>
-              (this.width = Number((e.target as HTMLInputElement).value))}
-          />
-        </label>
-        <label class="flex items-center gap-1">
-          ${translateText("scenario_editor.height")}
-          <input
-            type="number"
-            step="4"
-            class="w-24 ${INPUT}"
-            .value=${String(this.height)}
-            @input=${(e: Event) =>
-              (this.height = Number((e.target as HTMLInputElement).value))}
-          />
-        </label>
-        <button
-          class=${BUTTON}
-          ?disabled=${!canCreate || !sizeOk}
-          @click=${() => void this.createBlank()}
-        >
-          ${translateText("scenario_editor.create_blank")}
-        </button>
-        ${
-          sizeOk
-            ? nothing
-            : html`<p class="w-full text-sm text-red-400">
-                ${translateText("scenario_editor.size_rule", {
-                  max: MAX_SIDE.toLocaleString(),
-                })}
-              </p>`
-        }
-      </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <select
-          class=${INPUT}
-          .value=${this.stockMap}
-          @change=${(e: Event) =>
-            void this.pickStockMap((e.target as HTMLSelectElement).value)}
-        >
-          <option value="" class="bg-gray-900">
-            ${translateText("scenario_editor.pick_stock_map")}
-          </option>
-          ${stockMaps.map(
-            (m) =>
-              html`<option value=${m.type} class="bg-gray-900">
-                ${m.name}
-              </option>`,
-          )}
-        </select>
-        <button
-          class=${BUTTON}
-          ?disabled=${!canCreate || !stockFits}
-          @click=${() => void this.createFromStock()}
-        >
-          ${translateText("scenario_editor.create_from_stock")}
-        </button>
-        ${
-          stock === null
-            ? nothing
-            : html`<p
-                class="w-full text-sm ${stockFits ? "text-white/70" : "text-red-400"}"
-              >
-                ${translateText(
-                  stockFits
-                    ? "scenario_editor.stock_size"
-                    : "scenario_editor.stock_too_large",
-                  {
-                    width: stock.width,
-                    height: stock.height,
-                    max: MAX_SIDE.toLocaleString(),
-                  },
-                )}
-              </p>`
-        }
-      </div>
-      <details class="group" data-advanced>
-        ${summary(translateText("scenario_editor.advanced"))}
-        <div class="mt-3 flex flex-col gap-4">
-          <div class="flex flex-wrap items-center gap-3">
-            <label class=${fileButton}>
-              ${translateText("scenario_editor.create_from_heightmap")}
-              <input
-                type="file"
-                accept="image/png"
-                class="hidden"
-                ?disabled=${!canCreate}
-                @change=${(e: Event) =>
-                  void this.createFromHeightmap(e.target as HTMLInputElement)}
-              />
-            </label>
-            <p class="w-full text-sm text-white/50">
-              ${translateText("scenario_editor.heightmap_hint", {
-                min: MIN_SIDE,
-                max: MAX_SIDE.toLocaleString(),
-              })}
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-3">
-            <label class=${fileButton}>
-              ${translateText("scenario_editor.import_file")}
-              <input
-                type="file"
-                accept=".json,application/json"
-                class="hidden"
-                ?disabled=${!canCreate}
-                @change=${(e: Event) =>
-                  void this.createFromFile(e.target as HTMLInputElement)}
-              />
-            </label>
-            <p class="w-full text-sm text-white/50">
-              ${translateText("scenario_editor.import_file_hint")}
-            </p>
-          </div>
+  private renderNew(): TemplateResult {
+    return html`<div class="flex min-h-full flex-col text-sm text-white">
+      <div class="flex flex-1 flex-col gap-4 p-4 lg:p-6">
+        <div data-source>
+          ${segmentedControl<Source>({
+            ariaLabel: translateText("scenario_editor.start_from"),
+            value: this.source,
+            onChange: (source) => {
+              this.source = source;
+              this.createError = "";
+            },
+            options: [
+              {
+                value: "stock",
+                label: translateText("scenario_editor.from_map"),
+              },
+              {
+                value: "blank",
+                label: translateText("scenario_editor.from_blank"),
+              },
+              {
+                value: "file",
+                label: translateText("scenario_editor.from_file"),
+              },
+            ],
+          })}
         </div>
-      </details>
-      ${
-        this.creating || this.leaving
-          ? html`<p class="text-sm text-white/70" data-creating>
-              ${translateText("scenario_editor.loading")}
-            </p>`
-          : nothing
+        ${
+          this.source === "stock"
+            ? this.renderStock()
+            : this.source === "blank"
+              ? this.renderBlank()
+              : this.renderFiles()
+        }
+      </div>
+      ${this.renderCreateBar()}
+    </div>`;
+  }
+
+  /** What the new scenario starts from, and whether that can be created. */
+  private picked(): { text: string; ok: boolean; problem?: boolean } {
+    switch (this.source) {
+      case "stock": {
+        if (this.stockMap === "") {
+          return {
+            text: translateText("scenario_editor.choose_map"),
+            ok: false,
+          };
+        }
+        const size = this.stockSize;
+        const name = mapName(this.stockMap);
+        if (size === null) return { text: name, ok: false };
+        return isScenarioSize(size.width, size.height)
+          ? { text: `${name}, ${size.width} × ${size.height}`, ok: true }
+          : { text: stockTooLarge(size), ok: false, problem: true };
       }
+      case "blank":
+        return isScenarioSize(this.width, this.height)
+          ? { text: `${this.width} × ${this.height}`, ok: true }
+          : {
+              text: translateText("scenario_editor.size_rule", {
+                max: MAX_SIDE.toLocaleString(),
+              }),
+              ok: false,
+              problem: true,
+            };
+      case "file":
+        return this.file === null
+          ? { text: translateText("scenario_editor.choose_file"), ok: false }
+          : { text: this.file.file.name, ok: true };
+    }
+  }
+
+  /** The name, what's picked and Create, kept in view at the bottom. */
+  private renderCreateBar(): TemplateResult {
+    const nameOk = this.draftNameOk();
+    const picked = this.picked();
+    const busy = this.creating || this.leaving;
+    return html`<div
+      class="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-white/10 bg-[#101218] px-4 py-3 lg:px-6"
+    >
       ${
         this.createError !== ""
-          ? html`<p class="text-sm text-red-400" data-create-error>
+          ? html`<p class="text-red-400" data-create-error>
               ${this.createError}
             </p>`
           : nothing
       }
-    </section>`;
+      ${nameOk ? nothing : nameInvalid()}
+      ${
+        picked.problem
+          ? html`<p class="text-red-400" data-picked>${picked.text}</p>`
+          : nothing
+      }
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="flex min-w-48 flex-1 items-center gap-3">
+          <span class="text-white/60"
+            >${translateText("scenario_editor.name")}</span
+          >
+          <input
+            class="${INPUT} flex-1"
+            maxlength="29"
+            placeholder=${translateText("scenario_editor.untitled")}
+            aria-invalid=${!nameOk}
+            .value=${this.name}
+            @input=${(e: Event) =>
+              (this.name = (e.target as HTMLInputElement).value)}
+          />
+        </label>
+        ${
+          picked.problem
+            ? nothing
+            : html`<span
+                class="max-w-72 min-w-0 truncate text-white/60"
+                title=${picked.text}
+                data-picked
+                >${picked.text}</span
+              >`
+        }
+        <button
+          type="button"
+          class="${BUTTON_MAIN} max-sm:w-full"
+          ?disabled=${!nameOk || !picked.ok || busy}
+          data-create
+          @click=${() => this.createPicked()}
+        >
+          ${translateText(
+            busy ? "scenario_editor.loading" : "scenario_editor.create",
+          )}
+        </button>
+      </div>
+    </div>`;
+  }
+
+  private renderStock(): TemplateResult {
+    const search = translateText("map_component.search_maps");
+    return html`<input
+        type="search"
+        class=${INPUT}
+        placeholder=${search}
+        aria-label=${search}
+        .value=${this.mapSearch}
+        @input=${(e: Event) =>
+          (this.mapSearch = (e.target as HTMLInputElement).value)}
+      />
+      <map-picker
+        .selectedMap=${this.stockMap as GameMapType}
+        .searchQuery=${this.mapSearch}
+        .hideRandom=${true}
+        .unavailable=${stockUnavailable}
+        .onSelectMap=${(map: GameMapType) => void this.pickStockMap(map)}
+      ></map-picker>`;
+  }
+
+  private renderBlank(): TemplateResult {
+    const side = (label: string, value: number, set: (value: number) => void) =>
+      html`<label class="flex items-center gap-2">
+        <span class="text-white/60">${translateText(label)}</span>
+        <input
+          type="number"
+          step="4"
+          min=${MIN_SIDE}
+          max=${MAX_SIDE}
+          class="${INPUT} w-24"
+          .value=${String(value)}
+          @input=${(e: Event) => set(Number((e.target as HTMLInputElement).value))}
+        />
+      </label>`;
+    return html`<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        ${SIZES.map(
+          (s) =>
+            html`<button
+              type="button"
+              class="flex flex-col rounded-xl border border-white/10 bg-white/5 p-3 text-left transition-colors hover:bg-white/10 aria-pressed:border-aquarius aria-pressed:bg-malibu-blue/20 ${FOCUS}"
+              aria-pressed=${this.width === s.width && this.height === s.height}
+              data-size="${s.width}x${s.height}"
+              @click=${() => {
+                this.width = s.width;
+                this.height = s.height;
+              }}
+            >
+              <span class="grid h-24 place-items-center self-stretch">
+                <span
+                  class="block rounded-xs border border-white/60 bg-white/10"
+                  style="width: ${s.width / SIZE_SCALE}px; height: ${s.height / SIZE_SCALE}px"
+                ></span>
+              </span>
+              <span class="font-semibold">${translateText(s.label)}</span>
+              <span class="text-[13px] leading-5 text-white/60"
+                >${s.width} × ${s.height}</span
+              >
+              <span class="text-[13px] leading-5 text-white/60"
+                >${translateText("scenario_editor.same_size_as", {
+                  map: mapName(s.like),
+                })}</span
+              >
+            </button>`,
+        )}
+      </div>
+      <div class="flex flex-col gap-3">
+        <h2 class="font-semibold">
+          ${translateText("scenario_editor.own_size")}
+        </h2>
+        <div class="flex flex-wrap items-center gap-4">
+          ${side("scenario_editor.width", this.width, (v) => (this.width = v))}
+          ${side(
+            "scenario_editor.height",
+            this.height,
+            (v) => (this.height = v),
+          )}
+        </div>
+      </div>`;
+  }
+
+  private renderFiles(): TemplateResult {
+    const option = (
+      kind: "heightmap" | "scenario",
+      accept: string,
+      title: string,
+      hint: string,
+    ) =>
+      html`<label
+        class="relative flex cursor-pointer items-center gap-4 rounded-xl border p-4 transition-colors hover:bg-white/10 has-focus-visible:outline-2 has-focus-visible:outline-aquarius ${
+          this.file?.kind === kind
+            ? "border-aquarius bg-malibu-blue/20"
+            : "border-white/10 bg-white/5"
+        }"
+      >
+        <span class="min-w-0 flex-1">
+          <span class="block font-semibold">${translateText(title)}</span>
+          <span class="block text-[13px] leading-5 text-white/60">${hint}</span>
+        </span>
+        <span class=${BUTTON} aria-hidden="true"
+          >${translateText("scenario_editor.browse_files")}</span
+        >
+        <input
+          type="file"
+          accept=${accept}
+          class="sr-only"
+          @change=${(e: Event) => {
+            const input = e.target as HTMLInputElement;
+            const file = input.files?.[0];
+            // So picking the same file again counts as a change.
+            input.value = "";
+            if (file !== undefined) this.file = { kind, file };
+          }}
+        />
+      </label>`;
+    return html`${option(
+      "heightmap",
+      "image/png",
+      "scenario_editor.file_heightmap",
+      translateText("scenario_editor.heightmap_hint", {
+        min: MIN_SIDE,
+        max: MAX_SIDE.toLocaleString(),
+      }),
+    )}
+    ${option(
+      "scenario",
+      ".json,application/json",
+      "scenario_editor.file_scenario",
+      translateText("scenario_editor.file_scenario_hint"),
+    )}`;
   }
 }
+
+const nameInvalid = () =>
+  html`<span class="text-sm text-red-400" data-name-invalid>
+    ${translateText("scenario_editor.name_invalid")}
+  </span>`;
+
+const stockTooLarge = (size: { width: number; height: number }): string =>
+  translateText("scenario_editor.stock_too_large", {
+    width: size.width,
+    height: size.height,
+    max: MAX_SIDE.toLocaleString(),
+  });
+
+/** Why the editor can't take a stock map, for the map picker. */
+const stockUnavailable = (size: {
+  width: number;
+  height: number;
+}): string | null =>
+  isScenarioSize(size.width, size.height) ? null : stockTooLarge(size);

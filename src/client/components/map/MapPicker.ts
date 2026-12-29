@@ -20,6 +20,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { translateText } from "../../Utils";
 import "./AtlasMap";
+import type { MapStats } from "./MapDetails";
 import "./MapDisplay";
 import { getFavoriteMaps, starIcon, toggleFavoriteMap } from "./MapFavorites";
 const randomMap = assetUrl("images/RandomMap.webp");
@@ -52,6 +53,12 @@ export class MapPicker extends LitElement {
   @property({ attribute: false }) onSelectRandom?: () => void;
   // What the Custom tab shows (published maps); no tab without it.
   @property({ attribute: false }) customTab?: TemplateResult;
+  // Leaves out the Random card, where a map must be named.
+  @property({ type: Boolean }) hideRandom = false;
+  // Why a map can't be picked here, from its size; null when it can.
+  @property({ attribute: false }) unavailable?: (
+    stats: MapStats,
+  ) => string | null;
   @state() private activeTab: MapTab = "featured";
   @state() private expandedCategories: Set<string> = new Set();
   @state() private favorites: GameMapType[] = getFavoriteMaps();
@@ -145,6 +152,7 @@ export class MapPicker extends LitElement {
           .favorite=${this.favorites.includes(map.type)}
           .onToggleFavorite=${() => this.handleToggleFavorite(map.type)}
           .translation=${translateText(map.translationKey)}
+          .unavailable=${this.unavailable}
         ></map-display>
       </div>
     `;
@@ -364,6 +372,48 @@ export class MapPicker extends LitElement {
     </button>`;
   }
 
+  private renderRandom() {
+    return html`
+      <div
+        class="w-full ${
+          this.randomMapDivider ? "pt-4 border-t border-white/5" : ""
+        }"
+      >
+        ${this.renderSectionHeading(translateText("map_categories.special"))}
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <button
+            type="button"
+            class="w-full h-full p-3 flex flex-col items-center justify-between rounded-xl border cursor-pointer transition-all duration-200 active:scale-95 gap-3 group ${
+              this.useRandomMap
+                ? "bg-malibu-blue/20 border-malibu-blue/50 shadow-[var(--shadow-malibu-blue-strong)]"
+                : "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20 hover:-translate-y-1"
+            }"
+            @click=${this.handleSelectRandomMap}
+          >
+            <div
+              class="w-full aspect-[2/1] relative overflow-hidden rounded-lg bg-black/20"
+            >
+              <img
+                src=${randomMap}
+                alt=${translateText("map.random")}
+                draggable="false"
+                @dragstart=${this.preventImageDrag}
+                class="w-full h-full object-cover ${
+                  this.useRandomMap ? "opacity-100" : "opacity-80"
+                } group-hover:opacity-100 transition-opacity duration-200"
+              />
+            </div>
+            <div
+              class="text-xs font-bold text-white uppercase tracking-wider text-center leading-tight break-words hyphens-auto"
+            >
+              ${translateText("map.random")}
+            </div>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   render() {
     const isSearching = this.searchQuery.trim().length > 0;
     return html`
@@ -404,43 +454,7 @@ export class MapPicker extends LitElement {
           }
         </div>
         ${isSearching ? this.renderSearchResults() : this.renderActiveTab()}
-        <div
-          class="w-full ${
-            this.randomMapDivider ? "pt-4 border-t border-white/5" : ""
-          }"
-        >
-          ${this.renderSectionHeading(translateText("map_categories.special"))}
-          <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            <button
-              type="button"
-              class="w-full h-full p-3 flex flex-col items-center justify-between rounded-xl border cursor-pointer transition-all duration-200 active:scale-95 gap-3 group ${
-                this.useRandomMap
-                  ? "bg-malibu-blue/20 border-malibu-blue/50 shadow-[var(--shadow-malibu-blue-strong)]"
-                  : "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20 hover:-translate-y-1"
-              }"
-              @click=${this.handleSelectRandomMap}
-            >
-              <div
-                class="w-full aspect-[2/1] relative overflow-hidden rounded-lg bg-black/20"
-              >
-                <img
-                  src=${randomMap}
-                  alt=${translateText("map.random")}
-                  draggable="false"
-                  @dragstart=${this.preventImageDrag}
-                  class="w-full h-full object-cover ${
-                    this.useRandomMap ? "opacity-100" : "opacity-80"
-                  } group-hover:opacity-100 transition-opacity duration-200"
-                />
-              </div>
-              <div
-                class="text-xs font-bold text-white uppercase tracking-wider text-center leading-tight break-words hyphens-auto"
-              >
-                ${translateText("map.random")}
-              </div>
-            </button>
-          </div>
-        </div>
+        ${this.hideRandom ? null : this.renderRandom()}
       </div>
     `;
   }

@@ -54,8 +54,11 @@ import {
   selectedPatternNameFor,
 } from "./Cosmetics";
 import { COSMETICS_CHANGED } from "./Experiments";
+import { gamePortal } from "./GamePortal";
+import { all, on, whileConnected } from "./Lifecycle";
 import { modalRouter } from "./ModalRouter";
 import { type PricedItem, saleEndsAt } from "./ShownPrice";
+import { openSignIn } from "./tracking/LoginTracking";
 import {
   type CosmeticLoadout,
   CROWN_KEY,
@@ -265,51 +268,38 @@ export class InventoryModal extends BaseModal {
     this.priceEpoch++;
   };
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener("userMeResponse", this._onUserMe);
-    // Capture on window: heard before any listener on document, so a load
-    // the change itself starts (Main re-broadcasts the signed-out profile
-    // from its own session-cleared listener) comes after the bump below and
-    // is never discarded by it.
-    window.addEventListener("session-reauth", this.onSessionChange, {
-      capture: true,
-    });
-    window.addEventListener("session-cleared", this.onSessionChange, {
-      capture: true,
-    });
-    document.addEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
-    this.addEventListener("open-cosmetic-preview", this.onOpenCosmeticPreview);
-    for (const key of [PATTERN_KEY, FLAG_KEY, CROWN_KEY, EFFECTS_KEY]) {
-      window.addEventListener(
-        `${USER_SETTINGS_CHANGED_EVENT}:${key}`,
-        this._onCosmeticSelected,
-      );
-    }
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this._onUserMe),
+        // Capture on window: heard before any listener on document, so a load
+        // the change itself starts (Main re-broadcasts the signed-out profile
+        // from its own session-cleared listener) comes after the bump below and
+        // is never discarded by it.
+        on(window, "session-reauth", this.onSessionChange, {
+          capture: true,
+        }),
+        on(window, "session-cleared", this.onSessionChange, {
+          capture: true,
+        }),
+        on(document, COSMETICS_CHANGED, this.onCosmeticsChanged),
+        on(this, "open-cosmetic-preview", this.onOpenCosmeticPreview),
+        ...[PATTERN_KEY, FLAG_KEY, CROWN_KEY, EFFECTS_KEY].map((key) =>
+          on(
+            window,
+            `${USER_SETTINGS_CHANGED_EVENT}:${key}`,
+            this._onCosmeticSelected,
+          ),
+        ),
+      ),
+    );
   }
 
   disconnectedCallback() {
     this.clearSaleEndTimer();
     this.clearStatus();
-    this.removeEventListener(
-      "open-cosmetic-preview",
-      this.onOpenCosmeticPreview,
-    );
     super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this._onUserMe);
-    window.removeEventListener("session-reauth", this.onSessionChange, {
-      capture: true,
-    });
-    window.removeEventListener("session-cleared", this.onSessionChange, {
-      capture: true,
-    });
-    document.removeEventListener(COSMETICS_CHANGED, this.onCosmeticsChanged);
-    for (const key of [PATTERN_KEY, FLAG_KEY, CROWN_KEY, EFFECTS_KEY]) {
-      window.removeEventListener(
-        `${USER_SETTINGS_CHANGED_EVENT}:${key}`,
-        this._onCosmeticSelected,
-      );
-    }
   }
 
   private updateFromSettings(): void {
@@ -804,7 +794,7 @@ export class InventoryModal extends BaseModal {
     return html`<button
       type="button"
       data-inventory-store-tile
-      class="flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-white/20 p-4 text-center text-sm font-bold text-sky-300 hover:border-white/40 hover:bg-white/5"
+      class="no-game-portal flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-white/20 p-4 text-center text-sm font-bold text-sky-300 hover:border-white/40 hover:bg-white/5"
       @click=${() => this.openStoreAt(category)}
     >
       <span
@@ -820,7 +810,7 @@ export class InventoryModal extends BaseModal {
     return html`<button
       type="button"
       data-inventory-browse-store
-      class="min-h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-sm font-bold text-white hover:bg-white/10"
+      class="no-game-portal min-h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-sm font-bold text-white hover:bg-white/10"
       @click=${() => this.openStoreAt(category)}
     >
       ${translateText("inventory.browse_store")}
@@ -1014,12 +1004,24 @@ export class InventoryModal extends BaseModal {
               if (isLoggedIn) {
                 this.openStore();
               } else {
-                window.showPage?.("page-account");
+                openSignIn("inventory");
               }
             }}
           ></o-button>`,
         })}
         ${this.renderTopTabs()}
+        ${
+          // No checkout on CrazyGames, so a plain note (no link: the portal
+          // allows none) says where the rest is.
+          gamePortal.name() === "crazygames"
+            ? html`<p
+                data-inventory-steam-note
+                class="mx-3 mt-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-center text-sm font-semibold text-white/80"
+              >
+                ${translateText("inventory.steam_more_customization")}
+              </p>`
+            : nothing
+        }
         <p
           data-inventory-status
           role="status"
@@ -1071,7 +1073,7 @@ export class InventoryModal extends BaseModal {
   private renderSignIn(): TemplateResult {
     return html`<div data-inventory-sign-in>
       ${signedOutNotice(
-        () => window.showPage?.("page-account"),
+        () => openSignIn("inventory"),
         translateText("inventory.sign_in_for_cosmetics"),
       )}
     </div>`;
@@ -1117,8 +1119,7 @@ export class InventoryModal extends BaseModal {
           this.openStore(event.detail.item ?? "card")}
         @top-up=${(event: CustomEvent<{ remember: () => void }>) =>
           this.topUp(event)}
-        @sign-in=${() =>
-          this.leaveThen(() => window.showPage?.("page-account"))}
+        @sign-in=${() => this.leaveThen(() => openSignIn("store"))}
       ></inventory-card-tab>`;
     }
     const category = (

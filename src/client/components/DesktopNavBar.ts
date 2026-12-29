@@ -1,8 +1,10 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { LitElement, html } from "lit";
 import { customElement } from "lit/decorators.js";
+import { on, whileConnected } from "../Lifecycle";
 import { featureSeen } from "../NewFeatures";
 import "./NavAccountMenu";
+import { StoreNewBadgeController } from "../StoreNewBadge";
 import { NavNotificationsController } from "./NavNotificationsController";
 import { FeatureSeenController, newBadge } from "./NewBadge";
 import "./NavUtilityIcons";
@@ -11,14 +13,21 @@ import "./NavUtilityIcons";
 export class DesktopNavBar extends LitElement {
   private _notifications = new NavNotificationsController(this);
   protected featureSeenController = new FeatureSeenController(this);
+  // NEW over the Store link while it has something unseen; it replaces
+  // the Store dot meanwhile.
+  private storeNewBadge = new StoreNewBadgeController(this);
 
   createRenderRoot() {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () => on(window, "showPage", this._onShowPage));
+  }
+
   connectedCallback() {
     super.connectedCallback();
-    window.addEventListener("showPage", this._onShowPage);
 
     const current = window.currentPageId;
     if (current) {
@@ -27,11 +36,6 @@ export class DesktopNavBar extends LitElement {
         this._updateActiveState(current);
       });
     }
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener("showPage", this._onShowPage);
   }
 
   private _onShowPage = (e: Event) => {
@@ -90,16 +94,18 @@ export class DesktopNavBar extends LitElement {
             @click=${this._notifications.onStoreClick}
           ></button>
           ${
-            this._notifications.showStoreDot()
-              ? html`
-                  <span
-                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full animate-ping"
-                  ></span>
-                  <span
-                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"
-                  ></span>
-                `
-              : ""
+            this.storeNewBadge.shown()
+              ? newBadge("absolute -top-3.5 -right-6")
+              : this._notifications.showStoreDot()
+                ? html`
+                    <span
+                      class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full animate-ping"
+                    ></span>
+                    <span
+                      class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"
+                    ></span>
+                  `
+                : ""
           }
         </div>
         <div class="relative">
@@ -156,6 +162,10 @@ export class DesktopNavBar extends LitElement {
         </div>
         <div
           class="christmas-lights-strip absolute left-0 right-0 top-full h-0 overflow-visible pointer-events-none"
+          aria-hidden="true"
+        ></div>
+        <div
+          class="new-year-bunting absolute left-0 right-0 top-full h-0 overflow-visible pointer-events-none"
           aria-hidden="true"
         ></div>
       </nav>

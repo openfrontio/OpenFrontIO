@@ -1,16 +1,16 @@
 {
-  "categories": ["north_america", "new"],
+  "categories": ["north_america"],
   "display_name": "Torngat Mountains",
   "id": "Torngat",
   "layers": [
     {
-      "alpha": 0.6,
+      "alpha": 0,
       "id": "background",
       "nukeable": false,
       "placement": "water"
     },
     {
-      "alpha": 1,
+      "alpha": 0,
       "id": "star",
       "nukeable": true,
       "placement": "water"

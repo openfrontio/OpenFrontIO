@@ -23,6 +23,7 @@ import {
   savedLooks,
 } from "../../src/client/components/card/SavedLooks";
 import { EquippedCosmeticsRow } from "../../src/client/components/EquippedCosmeticsRow";
+import { gamePortal } from "../../src/client/GamePortal";
 
 function crownEntry(
   relationship: ResolvedCosmetic["relationship"],
@@ -89,6 +90,21 @@ describe("equipped-cosmetics-row", () => {
       "_blank",
       "noopener",
     );
+    open.mockRestore();
+  });
+
+  it("links no Store on a game portal, which has no checkout", async () => {
+    resolveCosmetics.mockReturnValue([crownEntry("purchasable")]);
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const portal = vi.spyOn(gamePortal, "isOnGamePortal").mockReturnValue(true);
+
+    const el = await renderRow();
+    const tile = el.querySelector("button")!;
+    tile.click();
+
+    expect(tile.hasAttribute("disabled")).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    portal.mockRestore();
     open.mockRestore();
   });
 

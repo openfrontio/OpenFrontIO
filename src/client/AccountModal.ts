@@ -11,6 +11,7 @@ import {
   effectiveCardBackground,
   ownsPlayerCard,
 } from "@openfront/shared/CosmeticSchemas";
+import { shownStaffRole } from "@openfront/shared/StaffTag";
 import { html, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import "./components/card/PlayerCard";
@@ -43,7 +44,10 @@ import {
 import type { PlayerGameHistoryCache } from "./components/baseComponents/stats/PlayerGameHistoryView";
 import { BaseModal } from "./components/BaseModal";
 import { EDIT_CARD_HASH } from "./components/card/CardLinks";
-import { buildPlayerCardView } from "./components/card/PlayerCardModel";
+import {
+  buildPlayerCardView,
+  type PlayerCardView,
+} from "./components/card/PlayerCardModel";
 import { xpBarTemplate } from "./components/card/ProfileIdentity";
 import type { CreatorChangedDetail } from "./components/CreatorCodePanel";
 import "./components/baseComponents/stats/DiscordUserHeader";
@@ -77,14 +81,27 @@ import "./GameStatsModal";
 import { consumeLoginResult, LoginResult } from "./LoginResult";
 import { modalRouter } from "./ModalRouter";
 import { loadPlayerProgress } from "./PlayerProgress";
-import "./PlayerProfileModal";
 import { levelFraction } from "./Progression";
+import "./PlayerProfileModal";
 import {
   PROVISIONAL_PROGRESS_CHANGED,
   provisionalProgress,
   scoredGames,
 } from "./ProvisionalProgress";
+import {
+  STAFF_TAG_SAVED_EVENT,
+  type StaffTagSaved,
+  staffTagConfirmations,
+  withSaveSince,
+} from "./StaffTagEvents";
 import { steamSDK } from "./SteamSDK";
+import {
+  forgetLoginTrigger,
+  trackEmailLoginFail,
+  trackLoginPrompt,
+  trackLoginStart,
+} from "./tracking/LoginTracking";
+import { trackProgressionView } from "./tracking/ProgressionTracking";
 import { lastUserMeResponse, userMeGeneration } from "./UserMeBroadcast";
 import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
 import { currentPagePath, translateText } from "./Utils";
@@ -141,6 +158,12 @@ export class AccountModal extends BaseModal {
   private progressionFor: string | null = null;
   // Bumped on every read and drop, so a superseded read is ignored.
   private progressionLoad = 0;
+  // The Progression tab's progression_view went out: once each time the tab
+  // shows (an opening, or the tab picked again), when its progress is in.
+  private progressionViewSent = false;
+  // This opening's link named the Progression tab: its first view is the
+  // link's.
+  private progressionFromLink = false;
   // The tab a link or caller asked for. BaseModal picks it when the tab is
   // listed at open, but the tabs wait for the account: a modal loaded after
   // the page's /users/@me broadcast doesn't know the player yet, and an
@@ -178,6 +201,18 @@ export class AccountModal extends BaseModal {
     document.addEventListener(PROVISIONAL_PROGRESS_CHANGED, (event) => {
       if (scoredGames(event).length > 0) this.rereadProgression();
       this.requestUpdate();
+    });
+
+    // "Show staff tag" saved in Settings: the card shows the choice now,
+    // keeping the rest of this profile as it is.
+    document.addEventListener(STAFF_TAG_SAVED_EVENT, (event: Event) => {
+      const saved = (event as CustomEvent<StaffTagSaved>).detail;
+      const me = this.userMeResponse;
+      if (me?.player?.publicId !== saved.publicId) return;
+      this.userMeResponse = {
+        ...me,
+        player: { ...me.player, showStaffTag: saved.showStaffTag },
+      };
     });
 
     document.addEventListener("userMeResponse", (event: Event) => {
@@ -378,6 +413,17 @@ export class AccountModal extends BaseModal {
     window.location.hash = EDIT_CARD_HASH;
   }
 
+  private renderEditCardLink(): TemplateResult {
+    return html`<button
+      type="button"
+      data-account-edit-card
+      class="self-end text-xs font-bold text-sky-300 hover:underline"
+      @click=${() => this.editCard()}
+    >
+      ${translateText("account_modal.edit_card")}
+    </button>`;
+  }
+
   private renderAccountTab(): TemplateResult {
     if (this.portalUser) {
       return this.renderPortalAccount(this.portalUser);
@@ -420,9 +466,9 @@ export class AccountModal extends BaseModal {
     `;
   }
 
-  // The page reads as the player's profile: their card for a card owner, with
-  // the XP bar under it and "Edit card"; otherwise the profile card as before,
-  // with a way to the card.
+  // The page reads as the player's profile: their card when they have one
+  // equipped, with the XP bar under it and "Edit card"; otherwise the profile
+  // card as before, with a way to the card.
   // The catalogue the card header resolves the equipped items from: read
   // once, or once per opening until a read succeeds (the store's cache makes
   // it cheap).
@@ -441,42 +487,28 @@ export class AccountModal extends BaseModal {
     return this.cardCosmetics;
   }
 
-  private renderAccountHeader(): TemplateResult | typeof nothing {
+  // Your own player card, for the Account and Stats tabs' headers: null
+  // without one, or with none equipped.
+  private ownCardView(
+    progress: { level: number; prestige: number; legend: boolean } | null,
+  ): PlayerCardView | null {
     const player = this.userMeResponse?.player;
-    if (!player || !ownsPlayerCard(player.flares ?? [])) {
-      return html`<div class="flex flex-col gap-1.5">
-        ${this.renderProfileCard("compact")}
-        <button
-          type="button"
-          data-account-get-card
-          class="self-end text-xs font-bold text-sky-300 hover:underline"
-          @click=${() => this.editCard()}
-        >
-          ${translateText("account_modal.get_card_background")}
-        </button>
-      </div>`;
-    }
-    // With any XP still waiting to be scored, provisionally, as the profile
-    // card shows it.
-    const provisional =
-      player.progress && player.publicId
-        ? provisionalProgress(player.publicId, player.progress)
-        : null;
-    const progress = provisional?.progress ?? player.progress;
+    if (!player || !ownsPlayerCard(player.flares ?? [])) return null;
     const cosmetics = this.headerCosmetics();
-    const saved = player.card ?? { trackers: [] };
-    const card = {
-      ...saved,
-      background: effectiveCardBackground(
-        saved.background,
-        player.flares ?? [],
-        (name) => cosmetics?.cardBackgrounds?.[name] !== undefined,
-      ),
-    };
-    const view = buildPlayerCardView(
+    // Until the catalogue loads nothing can be checked against it, so the
+    // saved background stands.
+    const background = effectiveCardBackground(
+      player.card?.background,
+      player.flares ?? [],
+      (name) =>
+        cosmetics === null || cosmetics.cardBackgrounds?.[name] !== undefined,
+    );
+    if (background === undefined) return null;
+    return buildPlayerCardView(
       {
         username: player.username ?? player.publicId ?? "",
         clanTag: this.displayClanTag,
+        staff: shownStaffRole(player) ?? undefined,
         badge: progress
           ? {
               level: progress.level,
@@ -484,10 +516,40 @@ export class AccountModal extends BaseModal {
               legend: progress.legend,
             }
           : null,
-        card,
+        card: { ...(player.card ?? { trackers: [] }), background },
       },
       cosmetics,
     );
+  }
+
+  private renderAccountHeader(): TemplateResult | typeof nothing {
+    const player = this.userMeResponse?.player;
+    // With any XP still waiting to be scored, provisionally, as the profile
+    // card shows it.
+    const provisional =
+      player?.progress && player.publicId
+        ? provisionalProgress(player.publicId, player.progress)
+        : null;
+    const progress = provisional?.progress ?? player?.progress;
+    const view = this.ownCardView(progress ?? null);
+    // No card, or an owner with none equipped.
+    if (view === null) {
+      return html`<div class="flex flex-col gap-1.5">
+        ${this.renderProfileCard("compact")}
+        ${
+          ownsPlayerCard(player?.flares ?? [])
+            ? this.renderEditCardLink()
+            : html`<button
+                type="button"
+                data-account-get-card
+                class="self-end text-xs font-bold text-sky-300 hover:underline"
+                @click=${() => this.editCard()}
+              >
+                ${translateText("account_modal.get_card_background")}
+              </button>`
+        }
+      </div>`;
+    }
     // At level 100 with ranks left, Prestige in the XP bar's place, as on
     // the compact profile card (never on provisional XP: only the confirmed
     // level can prestige).
@@ -531,14 +593,7 @@ export class AccountModal extends BaseModal {
         </div>`
       : nothing;
     return html`<div data-account-card-header class="flex flex-col gap-2">
-      <button
-        type="button"
-        data-account-edit-card
-        class="self-end text-xs font-bold text-sky-300 hover:underline"
-        @click=${() => this.editCard()}
-      >
-        ${translateText("account_modal.edit_card")}
-      </button>
+      ${this.renderEditCardLink()}
       <player-card size="account" animated .view=${view}></player-card>
       ${bar} ${provisionalLabel}
     </div>`;
@@ -707,6 +762,35 @@ export class AccountModal extends BaseModal {
   protected updated(changed: PropertyValues<this>): void {
     super.updated(changed);
     this.ensureProgression();
+    this.trackProgressionTab();
+  }
+
+  protected onTabEnter(key: string): void {
+    if (key === "progression") {
+      this.progressionViewSent = false;
+    } else if (this.requestedTab === null) {
+      // Left before the linked tab's progress came: a later pick is the
+      // player's own. Not while the opening still waits on the account.
+      this.progressionFromLink = false;
+    }
+  }
+
+  // Sends the Progression tab's view once its progress shows, with the level
+  // shown (counting any XP still waiting to be scored).
+  private trackProgressionTab(): void {
+    if (this.progressionViewSent || this.activeTab !== "progression") return;
+    if (!this.isOpen() || this.isLoadingUser || !this.isLinkedAccount()) return;
+    const publicId = this.userMeResponse?.player?.publicId;
+    if (!publicId || !this.hasProgress() || this.progression === null) return;
+    this.progressionViewSent = true;
+    const { progress } = provisionalProgress(publicId, this.progression);
+    trackProgressionView({
+      source: this.progressionFromLink ? "link" : "account",
+      own: true,
+      level: progress.level,
+      prestige: progress.prestige,
+    });
+    this.progressionFromLink = false;
   }
 
   // Reads the Progression tab's progress once it shows: once per opening
@@ -826,8 +910,8 @@ export class AccountModal extends BaseModal {
   };
 
   // Your level at a glance, the way a shared profile link shows it: one row
-  // on the account page, the full card heading the Stats tab. Nothing while
-  // progression is off.
+  // on the account page, the full card heading the Stats tab (with your player
+  // card on top when you have one equipped). Nothing while progression is off.
   private renderProfileCard(
     variant: "full" | "compact",
   ): TemplateResult | typeof nothing {
@@ -837,12 +921,23 @@ export class AccountModal extends BaseModal {
       meRating?.kind === "rated"
         ? { ...meRating, globalPosition: this.ffaGlobalPosition }
         : meRating;
-    // No level to show (progression off): the full tab still shows the rating
-    // and past seasons.
+    // No level to show (progression off): the full tab still shows the player
+    // card, the rating and past seasons.
     // Past seasons too, which the card would otherwise carry.
     if (player?.publicId && !player.progress) {
       if (variant !== "full") return nothing;
+      const card = this.ownCardView(null);
       return html`${
+        card === null
+          ? nothing
+          : html`<player-card
+              class="mb-4 block"
+              size="account"
+              animated
+              .view=${card}
+            ></player-card>`
+      }
+      ${
         ffaRating === null
           ? nothing
           : html`<ffa-rating-summary
@@ -861,9 +956,11 @@ export class AccountModal extends BaseModal {
       .variant=${variant}
       .username=${player.username ?? player.publicId}
       .clanTag=${this.displayClanTag}
+      .staffRole=${shownStaffRole(player)}
       .progress=${view.progress}
       .provisional=${view.provisional}
       .ffaRating=${ffaRating}
+      .card=${variant === "full" ? this.ownCardView(view.progress) : null}
       .seasonResults=${player?.seasonResults ?? []}
       .openKey=${`account-${this.openCount}`}
       prestigeable
@@ -945,8 +1042,11 @@ export class AccountModal extends BaseModal {
   // than broadcasting a signed-out state.
   private async refreshUserMe(): Promise<UserMeResponse | false> {
     invalidateUserMe();
-    const fresh = await getUserMe();
-    if (fresh === false) return false;
+    const before = staffTagConfirmations();
+    const read = await getUserMe();
+    if (read === false) return false;
+    // A "Show staff tag" save confirmed while this read was out is newer.
+    const fresh = withSaveSince(read, before) as UserMeResponse;
     document.dispatchEvent(
       new CustomEvent("userMeResponse", {
         detail: fresh,
@@ -1193,6 +1293,9 @@ export class AccountModal extends BaseModal {
     const tab = this.requestedTab;
     this.requestedTab = null;
     if (tab !== null && this.isOpen()) this.setActiveTab(tab);
+    // A link to a Progression tab this account doesn't have: a later pick of
+    // the tab is the player's own.
+    if (this.activeTab !== "progression") this.progressionFromLink = false;
     if (this.restoreGamesScrollAfterOpen) {
       this.restoreGamesScrollAfterOpen = false;
       void this.restoreGamesScroll();
@@ -1246,6 +1349,8 @@ export class AccountModal extends BaseModal {
     // of them. The Android shell keeps the web captions: Google signs in
     // there in place, through the shell's native sheet.
     const viaBrowser = isSteamShell();
+    // Rendered while closed too (the page is mounted inline).
+    if (this.isOpen()) trackLoginPrompt("account");
     return html`
       <div class="flex items-center justify-center p-6 min-h-full">
         <div
@@ -1402,7 +1507,9 @@ export class AccountModal extends BaseModal {
       return;
     }
 
+    const attemptId = trackLoginStart("email");
     const success = await sendMagicLink(this.email);
+    if (!success) trackEmailLoginFail(attemptId);
     await showInGameAlert(
       success
         ? translateText("account_modal.recovery_email_sent", {
@@ -1430,18 +1537,22 @@ export class AccountModal extends BaseModal {
   }
 
   private handleDiscordLogin() {
+    trackLoginStart("discord");
     void discordLogin();
   }
 
   private handleGoogleLogin() {
+    trackLoginStart("google");
     void googleLogin();
   }
 
   private handleSteamLogin() {
+    trackLoginStart("steam");
     steamLogin();
   }
 
   private handleAppleLogin() {
+    trackLoginStart("apple");
     void appleLogin();
   }
 
@@ -1503,6 +1614,7 @@ export class AccountModal extends BaseModal {
     const generation = userMeGeneration();
     // The session's subject when this read starts: the account it's for.
     const sub = currentSessionSub();
+    const savesBefore = staffTagConfirmations();
     const fresh = await fetchUserMeUncached();
     if (fresh === false) return;
     const { publicId, progress } = fresh.player;
@@ -1524,7 +1636,7 @@ export class AccountModal extends BaseModal {
     // failure: this one replaces it here and in the header, as a normal load
     // would. getUserMe's shared copy is left alone. A newer broadcast owns
     // the rest of the page: then it's adopted here only.
-    this.adoptUserMe(fresh, generation === userMeGeneration());
+    this.adoptUserMe(fresh, generation === userMeGeneration(), savesBefore);
     if (!progress?.canPrestige) return;
     if (publicId && provisionalProgress(publicId, progress).provisional) return;
     // A portal player is only signed in here once their profile is in: until
@@ -1547,6 +1659,8 @@ export class AccountModal extends BaseModal {
     if (this.cardCosmetics === null) this.cardCosmeticsRequested = false;
     this.isLoadingUser = true;
     this.requestedTab = typeof args?.tab === "string" ? args.tab : null;
+    this.progressionViewSent = false;
+    this.progressionFromLink = this.requestedTab === "progression";
     consumeLinkResult(args);
     this.loginError = consumeLoginResult(args);
     this.prefillCreatorCode = this.consumeCreatorCodeArg(args);
@@ -1554,9 +1668,10 @@ export class AccountModal extends BaseModal {
 
     const portalReady = this.refreshPortalUser();
 
+    const savesBefore = staffTagConfirmations();
     void getUserMe()
       .then((userMe) => {
-        if (userMe) this.adoptUserMe(userMe);
+        if (userMe) this.adoptUserMe(userMe, false, savesBefore);
         this.finishLoadingUser(opening);
         // Whatever the page's read said: the link decides on its own read.
         if (wantsPrestige)
@@ -1574,7 +1689,14 @@ export class AccountModal extends BaseModal {
   // tells the rest of the page too (the header's account menu), as
   // refreshUserMe does; it goes first, since this modal's own listener resets
   // player data when the account changes.
-  private adoptUserMe(userMe: UserMeResponse, broadcast = false): void {
+  // `savesBefore` is staffTagConfirmations() when the read started: a "Show
+  // staff tag" save confirmed while it was out is newer than it.
+  private adoptUserMe(
+    read: UserMeResponse,
+    broadcast: boolean,
+    savesBefore: number,
+  ): void {
+    const userMe = withSaveSince(read, savesBefore) as UserMeResponse;
     if (broadcast) {
       document.dispatchEvent(
         new CustomEvent("userMeResponse", {
@@ -1615,6 +1737,7 @@ export class AccountModal extends BaseModal {
   }
 
   protected onClose(): void {
+    forgetLoginTrigger();
     this.dispatchEvent(
       new CustomEvent("close", { bubbles: true, composed: true }),
     );

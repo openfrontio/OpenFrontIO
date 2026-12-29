@@ -9,6 +9,7 @@ import { html, LitElement, nothing, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { claimReward, getUserMe, invalidateUserMe } from "../Api";
 import { showInGameAlert } from "../InGameModal";
+import { all, on, whileConnected } from "../Lifecycle";
 import { clampPrestige, MAX_LEVEL, MILESTONE_LEVELS } from "../Progression";
 import { fetchProgressionConfig } from "../ProgressionApi";
 import {
@@ -232,11 +233,19 @@ export class ProfileProgression extends LitElement {
     return this;
   }
 
+  constructor() {
+    super();
+    whileConnected(this, () =>
+      all(
+        on(document, "userMeResponse", this.onUserMe),
+        on(document, PROVISIONAL_PROGRESS_CHANGED, this.onScored),
+      ),
+    );
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     ensureProfileProgressionStyles();
-    document.addEventListener("userMeResponse", this.onUserMe);
-    document.addEventListener(PROVISIONAL_PROGRESS_CHANGED, this.onScored);
     // Back after a Claim all was cut short: its button works again, and the
     // track is read afresh (loadedFor was cleared).
     if (this.claiming) this.claiming = false;
@@ -244,8 +253,6 @@ export class ProfileProgression extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    document.removeEventListener("userMeResponse", this.onUserMe);
-    document.removeEventListener(PROVISIONAL_PROGRESS_CHANGED, this.onScored);
     this.claimToken++;
     if (this.popTimer !== null) clearTimeout(this.popTimer);
     this.popTimer = null;

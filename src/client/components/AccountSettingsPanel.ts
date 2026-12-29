@@ -15,6 +15,7 @@ import { gamePortal } from "../GamePortal";
 import { showInGameAlert } from "../InGameModal";
 import { refreshOwnHiddenLevelBadge } from "../OwnLevelBadge";
 import { steamSDK } from "../SteamSDK";
+import { noteEmailBind } from "../tracking/LoginTracking";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
 import "./baseComponents/Button";
@@ -547,6 +548,7 @@ export class AccountSettingsPanel extends LitElement {
     }
 
     const success = await sendMagicLink(this.email);
+    if (success) noteEmailBind();
     await showInGameAlert(
       success
         ? translateText("account_modal.recovery_email_sent", {

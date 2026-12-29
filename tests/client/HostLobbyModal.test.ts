@@ -37,6 +37,7 @@ import type {
   GameConfigSettings,
   ToggleOptionConfig,
 } from "../../src/client/components/GameConfigSettings";
+import { gamePortal } from "../../src/client/GamePortal";
 import { HostLobbyModal } from "../../src/client/HostLobbyModal";
 import { SendSpectateEvent } from "../../src/client/LobbyEvents";
 import {
@@ -118,10 +119,46 @@ describe("HostLobbyModal Steam invite button", () => {
   });
 });
 
+// Listing a lobby publicly needs a subscription. The web offers the Store's
+// subscriptions; a game portal has no checkout, so it only says why.
+describe("HostLobbyModal subscription-required dialog", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function dialog(): HTMLElement & { buttons: string } {
+    const modal = new HostLobbyModal();
+    (
+      modal as unknown as { showSubscriptionRequired: boolean }
+    ).showSubscriptionRequired = true;
+    const container = document.createElement("div");
+    render(
+      (modal as unknown as { renderBody(): unknown }).renderBody() as never,
+      container,
+    );
+    return [...container.querySelectorAll("confirm-dialog")].find(
+      (d) =>
+        (d as unknown as { heading: string }).heading ===
+        translateText("host_modal.subscription_required_title"),
+    ) as HTMLElement & { buttons: string };
+  }
+
+  it("offers the subscriptions on the web", () => {
+    expect(dialog().buttons).toBe("confirmOnly");
+  });
+
+  it("offers no Store on a game portal", () => {
+    vi.spyOn(gamePortal, "isOnGamePortal").mockReturnValue(true);
+    expect(dialog().buttons).toBe("none");
+  });
+});
+
 describe("HostLobbyModal disableClanTags", () => {
   type HostLobbyModalTestAccess = {
     gameMode: GameMode;
     disableClanTags: boolean;
+    winThreshold: boolean;
+    winThresholdValue: number | undefined;
     lobbyId: string;
     renderBody(): unknown;
     putGameConfig(): Promise<void>;
@@ -250,6 +287,26 @@ describe("HostLobbyModal disableClanTags", () => {
 
     access(target).onClose();
     expect(access(target).disableClanTags).toBe(false);
+  });
+
+  it("preserves the win threshold across preset save and load", async () => {
+    const source = new HostLobbyModal();
+    access(source).winThreshold = true;
+    access(source).winThresholdValue = 60;
+    const preset = LobbyPresetConfigSchema.parse(
+      access(source).exportPresetConfig(),
+    );
+
+    const target = new HostLobbyModal();
+    access(target).lobbyId = "WXYZ5678";
+    vi.spyOn(access(target), "loadNationCount").mockResolvedValue();
+    const dispatched: GameConfigPatch[] = [];
+    target.addEventListener("update-game-config", (e: Event) => {
+      dispatched.push((e as CustomEvent).detail.config);
+    });
+    await access(target).importPresetConfig(preset);
+
+    expect(dispatched[0]?.winThresholdTenths).toBe(600);
   });
 
   it("surfaces disable_clan_tags in notableLobbySettings only when Team mode and enabled", () => {

@@ -17,7 +17,7 @@ import {
 } from "../../src/client/Cosmetics";
 import "../../src/client/Store";
 import type { StoreModal } from "../../src/client/Store";
-import { StoreTracker } from "../../src/client/StoreTracking";
+import { StoreTracker } from "../../src/client/tracking/StoreTracking";
 
 // The store season's tabs (Season, then Last chance in its final days, or
 // Last chance alone for a limited item's window), the refetch when a season
