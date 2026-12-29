@@ -296,6 +296,9 @@ curl "https://api.openfront.io/public/players/recently-deleted?since=2026-09-14T
 
 ### Verify Account Ownership (Identity Tokens)
 
+For a new site, use [Log in with OpenFront](#log-in-with-openfront) instead:
+players press a button and don't copy anything.
+
 Third-party sites can let a player prove which OpenFront account they own. The
 player picks your site under **Account settings → Link to a third-party site**,
 generates a token, and pastes it into your site. You check the token, link the
@@ -364,6 +367,87 @@ The player's public ID is the `sub` claim.
   "aud": "ofstats.io"
 }
 ```
+
+## Log in with OpenFront
+
+Your site can let players log in with their OpenFront account. It is standard OpenID Connect (the authorization code flow with PKCE), so an ordinary login library does most of the work. You get the player's public ID and nothing else: no email, no linked accounts and no access to the account. Use the ID with the [player endpoints](#players) to get their username, stats and games.
+
+You need a server, because the client secret can't be in a web page or an app.
+
+### Set up your site
+
+1. Apply for API access at [api.openfront.io/developers](https://api.openfront.io/developers/), as for an [API key](#rate-limits-and-api-keys). Skip this if you're already approved.
+2. On the same page, add your redirect URIs, such as `https://example.com/callback`. They must be `https`, or `http` on `localhost` or `127.0.0.1` for development, and they must match what your site sends exactly. You can have up to 10 and change them at any time.
+3. Create a client secret. It is shown once. Creating a new one replaces the old one right away.
+
+Then give your login library these settings:
+
+| Setting       | Value                                    |
+| ------------- | ---------------------------------------- |
+| Issuer        | `https://api.openfront.io/public/oauth`  |
+| Client ID     | Your bot name (the one you applied with) |
+| Client secret | `ofoauth_...`                            |
+| Scope         | `openid`                                 |
+| PKCE          | Required, `S256`                         |
+
+The library finds the rest at `https://api.openfront.io/public/oauth/.well-known/openid-configuration`.
+
+### Example
+
+With Node.js and [openid-client](https://www.npmjs.com/package/openid-client) version 6:
+
+```js
+import * as client from "openid-client";
+
+const REDIRECT_URI = "https://example.com/callback";
+
+const config = await client.discovery(
+  new URL("https://api.openfront.io/public/oauth"),
+  "my-stats-site", // your bot name
+  process.env.OPENFRONT_CLIENT_SECRET,
+);
+
+// When the player presses "Log in with OpenFront". Keep `checks` in their
+// session on your server, then redirect them to `url`.
+export async function startLogin() {
+  const checks = {
+    pkceCodeVerifier: client.randomPKCECodeVerifier(),
+    expectedState: client.randomState(),
+    expectedNonce: client.randomNonce(),
+  };
+  const url = client.buildAuthorizationUrl(config, {
+    redirect_uri: REDIRECT_URI,
+    scope: "openid",
+    state: checks.expectedState,
+    nonce: checks.expectedNonce,
+    code_challenge: await client.calculatePKCECodeChallenge(
+      checks.pkceCodeVerifier,
+    ),
+    code_challenge_method: "S256",
+  });
+  return { url: url.href, checks };
+}
+
+// When the player comes back to REDIRECT_URI. `currentUrl` is the full URL of
+// that request, as a URL object, and `checks` is what startLogin() returned.
+export async function finishLogin(currentUrl, checks) {
+  const tokens = await client.authorizationCodeGrant(config, currentUrl, {
+    ...checks,
+    idTokenExpected: true,
+  });
+  return tokens.claims().sub; // the player's public ID, e.g. "HabCsQYR"
+}
+```
+
+Store the public ID as the player's account on your site, and start your own session for them.
+
+### Good to know
+
+- The player is asked to confirm on every login. If they press Cancel, they come back with `error=access_denied` in place of a `code`.
+- Players need an OpenFront account with Discord, Google or Steam linked. Guests are asked to log in first.
+- A `code` works once, within 60 seconds. If anything about the exchange is wrong, start the login again.
+- There are no refresh tokens. How long a player stays logged in to your site is up to you.
+- If your API access is revoked, new logins stop working.
 
 ## Leaderboards
 
