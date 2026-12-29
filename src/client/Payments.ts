@@ -15,6 +15,7 @@ import {
 } from "./Api";
 import { currentSessionSub, getCachedPublicId } from "./Auth";
 import {
+  type CheckoutEndDetail,
   checkoutItem,
   endFromPurchaseOutcome,
   trackCheckout,
@@ -356,6 +357,12 @@ export type PurchaseRequest = (
   placement?: StorePlacement;
 };
 
+/** What a cancelled Steam purchase was for, and our own id for the order. */
+export interface CancelledSteamOrder {
+  item: string;
+  orderId: string;
+}
+
 export type PurchaseOutcome =
   // Navigation to the rail has been triggered; the page is going away.
   | { outcome: "redirecting" }
@@ -366,8 +373,9 @@ export type PurchaseOutcome =
   | { outcome: "completed" }
   // The player dismissed the Steam overlay. Nothing was charged and nothing
   // was finalized. `quiet`: nothing to tell them (they closed Play's sheet, or
-  // a purchase was already running).
-  | { outcome: "cancelled"; quiet?: true }
+  // a purchase was already running). `steamOrder`: the order they turned down
+  // in Steam's window.
+  | { outcome: "cancelled"; quiet?: true; steamOrder?: CancelledSteamOrder }
   // The order is real and durable but its settlement is not ours to observe --
   // the server-side sweeper owns it. Say "check your order history"; never
   // "purchase failed". `message` replaces that line where the rail has a more
@@ -581,24 +589,39 @@ export async function startPurchase(
   const reserved = provider === "steam";
   if (reserved) steamPurchaseInFlight = true;
   try {
+    const item = checkoutItem(request);
+    const attempt = (cashAttempts.get(item) ?? 0) + 1;
+    cashAttempts.set(item, attempt);
+    const startedAt = performance.now();
     const end = trackCheckout({
-      item: checkoutItem(request),
+      item,
       placement: request.placement,
       currency: "cash",
       provider,
     });
-    const outcome = await runPurchase(provider, request, navigate);
-    endFromPurchaseOutcome(end, outcome);
+    const detail: CheckoutEndDetail = { provider, attempt };
+    const outcome = await runPurchase(provider, request, navigate, detail);
+    detail.seconds = Math.min(
+      Math.round((performance.now() - startedAt) / 1000),
+      86_400,
+    );
+    endFromPurchaseOutcome(end, outcome, detail);
     return outcome;
   } finally {
     if (reserved) steamPurchaseInFlight = false;
   }
 }
 
+// Real-money checkouts started per item since the page loaded (analytics).
+const cashAttempts = new Map<string, number>();
+
+// `detail`: the order's id and where it stopped are added to it, for
+// analytics.
 async function runPurchase(
   provider: PaymentsProvider,
   request: PurchaseRequest,
   navigate: (url: string) => void,
+  detail: CheckoutEndDetail,
 ): Promise<PurchaseOutcome> {
   // Leaving "client_overlay" out is what asks the server for Steam's web
   // approval page instead of a dialog nobody would see.
@@ -609,9 +632,14 @@ async function runPurchase(
     ...request,
     ...(withoutOverlay ? { handoffs: ["redirect"] } : {}),
   } as PaymentsCheckoutRequest);
-  if (!result.ok) return checkoutError(result, request);
+  if (!result.ok) {
+    // The API drops an event whose reason is longer.
+    detail.reason = result.code.slice(0, 32);
+    return checkoutError(result, request);
+  }
 
   const { handoff, redirectUrl, orderId } = result.data;
+  if (orderId !== null) detail.order_id = orderId;
 
   if (handoff === "redirect") {
     // Verbatim. The URL is the rail's, signed and parameterised by it -- do
@@ -635,6 +663,7 @@ async function runPurchase(
       "startPurchase: client_overlay handoff without a usable bridge/order id",
       { hasBridge: bridge !== null, orderId },
     );
+    detail.reason = "steam_unobservable";
     return { outcome: "pending" };
   }
 
@@ -646,13 +675,28 @@ async function runPurchase(
   // SAFETY: finalize only on a reported authorization. A client-channel order
   // skips the server's abandon rule and settles unconditionally, so finalizing
   // a cancelled or unanswered dialog charges a player who walked away.
-  if (authorization === "timeout") return { outcome: "pending" };
-  if (!authorization.authorized) return { outcome: "cancelled" };
+  if (authorization === "timeout") {
+    detail.reason = "steam_no_answer";
+    return { outcome: "pending" };
+  }
+  if (!authorization.authorized) {
+    detail.reason = "steam_declined";
+    return {
+      outcome: "cancelled",
+      steamOrder: { item: checkoutItem(request), orderId },
+    };
+  }
 
   const finalized = await finalizeSteamOrder(orderId);
   // Steam authorized the purchase, so the money settles regardless of whether
   // our finalize call landed. An unreachable finalize is pending, not failed.
-  if (!finalized.ok) return { outcome: "pending" };
+  if (!finalized.ok) {
+    detail.reason = "finalize_failed";
+    return { outcome: "pending" };
+  }
+  if (finalized.resolution !== "settled") {
+    detail.reason = `finalize_${finalized.resolution}`;
+  }
 
   switch (finalized.resolution) {
     case "settled":
