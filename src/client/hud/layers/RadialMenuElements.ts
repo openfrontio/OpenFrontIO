@@ -32,6 +32,7 @@ import {
   SendUpgradeStructureIntentEvent,
 } from "../../Transport";
 const allianceIcon = assetUrl("images/AllianceIconWhite.svg");
+const blitzIcon = assetUrl("images/BlitzIconWhite.svg");
 const boatIcon = assetUrl("images/BoatIconWhite.svg");
 const buildIcon = assetUrl("images/BuildIconWhite.svg");
 const chatIcon = assetUrl("images/ChatIconWhite.svg");
@@ -104,6 +105,7 @@ export const COLORS = {
   info: "#475569",
   target: "#ef4444",
   attack: "#ef4444",
+  blitz: "#ea580c",
   infoDetails: "#7f8c8d",
   infoEmoji: "#fbbf24",
   trade: "#0891b2",
@@ -596,6 +598,28 @@ function createMenuElements(
     });
 }
 
+export const blitzMenuElement: MenuElement = {
+  id: "attack_blitz",
+  name: "blitz",
+  disabled: (params: MenuElementParams) =>
+    params.selected === null || !params.playerActions.canAttack,
+  icon: blitzIcon,
+  color: COLORS.blitz,
+  tooltipKeys: [
+    { key: "radial_menu.blitz_title", className: "title" },
+    { key: "radial_menu.blitz_description", className: "description" },
+  ],
+  action: (params: MenuElementParams) => {
+    if (params.selected === null) return;
+    params.playerActionHandler.handleBlitzAttack(
+      params.myPlayer,
+      params.selected.id(),
+      params.tile,
+    );
+    params.closeMenu();
+  },
+};
+
 export const attackMenuElement: MenuElement = {
   id: Slot.Attack,
   name: "radial_attack",
@@ -605,7 +629,10 @@ export const attackMenuElement: MenuElement = {
 
   subMenu: (params: MenuElementParams) => {
     if (params === undefined) return [];
-    return createMenuElements(params, "attack", "attack");
+    const elements = createMenuElements(params, "attack", "attack");
+    return params.game.config().blitzkrieg()
+      ? [blitzMenuElement, ...elements]
+      : elements;
   },
 };
 

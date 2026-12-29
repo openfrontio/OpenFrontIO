@@ -31,10 +31,15 @@ export class AttackImpl implements Attack {
     private _sourceTile: TileRef | null,
     private _border: Set<number>,
     private _mg: GameImpl,
+    private _focusTile: TileRef | null = null,
   ) {}
 
   sourceTile(): TileRef | null {
     return this._sourceTile;
+  }
+
+  focusTile(): TileRef | null {
+    return this._focusTile;
   }
 
   target(): Player | TerraNullius {
@@ -208,6 +213,7 @@ export class AttackImpl implements Attack {
       attacker: w.player(this._attacker),
       troops: this._troops,
       sourceTile: this._sourceTile,
+      focusTile: this._focusTile,
       border: w.tiles(this._border),
       borderSize: this._borderSize,
       isActive: this._isActive,
@@ -224,6 +230,7 @@ export class AttackImpl implements Attack {
     this._attacker = r.player(s.attacker);
     this._troops = s.troops;
     this._sourceTile = s.sourceTile;
+    this._focusTile = s.focusTile;
     this._border = new Set(s.border);
     this._borderSize = s.borderSize;
     this._isActive = s.isActive;
@@ -234,18 +241,23 @@ export class AttackImpl implements Attack {
 
 export const AttackSnapshot = snapshotType({
   name: "Attack",
-  version: 1,
+  version: 2,
   schema: z.object({
     id: z.string(),
     target: zPlayerRef(),
     attacker: zPlayerRef(),
     troops: zFinite(),
     sourceTile: zTile().nullable(),
+    focusTile: zTile().nullable(),
     border: zTiles(),
     borderSize: zInt(),
     isActive: z.boolean(),
     retreating: z.boolean(),
     retreated: z.boolean(),
   }),
+  migrations: {
+    // v2 added blitz attacks.
+    1: (d: object) => ({ ...d, focusTile: null }),
+  },
 });
 export type AttackState = z.infer<typeof AttackSnapshot.schema>;

@@ -173,6 +173,11 @@ export function notableLobbySettings(
       label: translateText("game_settings.water_nukes"),
       value: enabled,
     });
+  if (c.blitzkrieg)
+    items.push({
+      label: translateText("game_settings.blitzkrieg"),
+      value: enabled,
+    });
   if (c.doomsdayClock?.enabled)
     items.push({
       label: translateText("game_settings.doomsday_clock"),

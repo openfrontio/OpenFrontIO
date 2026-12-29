@@ -1808,6 +1808,16 @@ export class UserSettingModal extends BaseModal {
       ></setting-keybind>
 
       <setting-keybind
+        action="blitzAttack"
+        label=${translateText("user_setting.blitz_attack")}
+        description=${translateText("user_setting.blitz_attack_desc")}
+        defaultKey=${this.defaultKeybinds.blitzAttack}
+        .value=${this.getKeyValue("blitzAttack")}
+        .display=${this.getKeyChar("blitzAttack")}
+        @change=${this.handleKeybindChange}
+      ></setting-keybind>
+
+      <setting-keybind
         action="retaliateAttack"
         label=${translateText("user_setting.retaliate_attack")}
         description=${translateText("user_setting.retaliate_attack_desc")}

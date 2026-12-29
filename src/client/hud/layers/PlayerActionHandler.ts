@@ -32,6 +32,16 @@ export class PlayerActionHandler {
     );
   }
 
+  handleBlitzAttack(player: PlayerView, targetId: string, focusTile: TileRef) {
+    this.eventBus.emit(
+      new SendAttackIntentEvent(
+        targetId,
+        this.uiState.attackRatio * player.troops(),
+        focusTile,
+      ),
+    );
+  }
+
   handleBoatAttack(player: PlayerView, targetTile: TileRef) {
     this.eventBus.emit(
       new SendBoatAttackIntentEvent(

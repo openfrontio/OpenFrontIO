@@ -119,6 +119,8 @@ export class SendAttackIntentEvent implements GameEvent {
   constructor(
     public readonly targetID: PlayerID | null,
     public readonly troops: number,
+    /** Set for a blitz: the tile it drives at. */
+    public readonly focusTile?: TileRef,
   ) {}
 }
 
@@ -976,6 +978,7 @@ export class Transport {
       type: "attack",
       targetID: event.targetID,
       troops: event.troops,
+      focusTile: event.focusTile,
     });
   }
 

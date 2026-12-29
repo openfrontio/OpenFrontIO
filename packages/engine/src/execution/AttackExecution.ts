@@ -38,6 +38,9 @@ const malusForRetreat = 25;
 /** A player under this many tiles falls whole to the first tile an attack takes from it */
 export const INSTANT_CONQUEST_TILES = 100;
 
+/** A blitz conquers only tiles this close to the line from breach to focus. */
+export const BLITZ_HALF_WIDTH = 8;
+
 export class AttackExecution implements Execution {
   private active: boolean = true;
   private toConquer = new FlatBinaryHeap();
@@ -55,6 +58,8 @@ export class AttackExecution implements Execution {
   // Cached smallIDs for integer owner comparisons in hot loops.
   private ownerSmallID: number;
   private targetSmallID: number;
+  // Where a blitz broke into the target; set together with focusTile.
+  private breachTile: TileRef | null = null;
   // Reusable neighbor buffers to avoid closures/allocation in hot loops.
   private nbuf: TileRef[] = [0, 0, 0, 0];
   private nbuf2: TileRef[] = [0, 0, 0, 0];
@@ -65,6 +70,8 @@ export class AttackExecution implements Execution {
     private _targetID: PlayerID | null,
     private sourceTile: TileRef | null = null,
     private removeTroops: boolean = true,
+    /** Makes this a blitz: a narrow corridor driven at this tile. */
+    private focusTile: TileRef | null = null,
   ) {}
 
   public targetID(): PlayerID | null {
@@ -130,6 +137,12 @@ export class AttackExecution implements Execution {
       return;
     }
 
+    if (this.focusTile !== null) {
+      this.breachTile = this.findBreachTile(this.focusTile);
+      // Not a blitz after all: fight it as an ordinary attack.
+      if (this.breachTile === null) this.focusTile = null;
+    }
+
     this.startTroops ??= this.mg
       .config()
       .attackAmount(this._owner, this.target);
@@ -146,6 +159,7 @@ export class AttackExecution implements Execution {
       this.startTroops,
       this.sourceTile,
       new Set<TileRef>(),
+      this.focusTile,
     );
 
     if (this.sourceTile !== null) {
@@ -176,7 +190,8 @@ export class AttackExecution implements Execution {
         outgoing !== this.attack &&
         outgoing.target() === this.attack.target() &&
         // Boat attacks (sourceTile is not null) are not combined with other attacks
-        this.attack.sourceTile() === null
+        this.attack.sourceTile() === null &&
+        this.reinforces(outgoing)
       ) {
         this.attack.setTroops(this.attack.troops() + outgoing.troops());
         outgoing.delete();
@@ -227,6 +242,75 @@ export class AttackExecution implements Execution {
         assertNever(difficulty);
     }
     this.target.updateRelation(this._owner, relationChange);
+  }
+
+  /**
+   * The target's tile on our border nearest to the focus, or null when this
+   * attack can't be a blitz (disabled, against wilderness, no land border).
+   */
+  private findBreachTile(focus: TileRef): TileRef | null {
+    if (
+      !this.mg.config().blitzkrieg() ||
+      !this.target.isPlayer() ||
+      this.sourceTile !== null ||
+      !this.map.isValidRef(focus)
+    ) {
+      return null;
+    }
+    let best: TileRef | null = null;
+    let bestDist = Infinity;
+    this._owner.borderTiles().forEach((tile) => {
+      const n = this.map.neighbors4(tile, this.nbuf);
+      for (let i = 0; i < n; i++) {
+        const t = this.nbuf[i];
+        if (
+          this.map.ownerID(t) !== this.targetSmallID ||
+          this.map.isWater(t) ||
+          this.map.isImpassable(t)
+        ) {
+          continue;
+        }
+        const dist = this.map.euclideanDistSquared(t, focus);
+        if (dist < bestDist || (dist === bestDist && t < best!)) {
+          best = t;
+          bestDist = dist;
+        }
+      }
+    });
+    return best;
+  }
+
+  /**
+   * Whether this attack takes over the troops of an earlier one on the same
+   * target. A blitz only joins a blitz aimed at about the same place, so
+   * several can run at once (a pincer) next to an ordinary attack.
+   */
+  private reinforces(earlier: Attack): boolean {
+    const other = earlier.focusTile();
+    if (this.focusTile === null || other === null) {
+      return this.focusTile === other;
+    }
+    return (
+      this.map.euclideanDistSquared(this.focusTile, other) <=
+      BLITZ_HALF_WIDTH * BLITZ_HALF_WIDTH
+    );
+  }
+
+  /** Whether the tile is near enough to the line from breach to focus. */
+  private inCorridor(tile: TileRef, breach: TileRef, focus: TileRef): boolean {
+    const maxDist = BLITZ_HALF_WIDTH * BLITZ_HALF_WIDTH;
+    const dx = this.map.x(focus) - this.map.x(breach);
+    const dy = this.map.y(focus) - this.map.y(breach);
+    const px = this.map.x(tile) - this.map.x(breach);
+    const py = this.map.y(tile) - this.map.y(breach);
+    const along = px * dx + py * dy;
+    const lengthSquared = dx * dx + dy * dy;
+    if (along <= 0) return px * px + py * py <= maxDist;
+    if (along >= lengthSquared) {
+      return this.map.euclideanDistSquared(tile, focus) <= maxDist;
+    }
+    const cross = px * dy - py * dx;
+    return cross * cross <= maxDist * lengthSquared;
   }
 
   private refreshToConquer() {
@@ -323,6 +407,9 @@ export class AttackExecution implements Execution {
 
       if (this.toConquer.size() === 0) {
         this.refreshToConquer();
+        // A counter-attack can cut a blitz's few queued tiles off from us
+        // while the rest of its corridor is still there to take.
+        if (this.focusTile !== null && this.toConquer.size() > 0) continue;
         this.retreat();
         return;
       }
@@ -401,6 +488,7 @@ export class AttackExecution implements Execution {
                 defender.isDisconnected() && this._owner.isOnSameTeam(defender),
             },
       defenderHasDefensePost,
+      isBlitz: this.focusTile !== null,
       falloutRatio: this.mg.hasFallout(tile)
         ? this.mg.numTilesWithFallout() / this.mg.numLandTiles()
         : null,
@@ -431,6 +519,13 @@ export class AttackExecution implements Execution {
         this.map.isWater(neighbor) ||
         this.map.isImpassable(neighbor) ||
         this.map.ownerID(neighbor) !== this.targetSmallID
+      ) {
+        continue;
+      }
+      if (
+        this.focusTile !== null &&
+        this.breachTile !== null &&
+        !this.inCorridor(neighbor, this.breachTile, this.focusTile)
       ) {
         continue;
       }
@@ -531,6 +626,8 @@ export class AttackExecution implements Execution {
       targetID: this._targetID,
       sourceTile: this.sourceTile,
       removeTroops: this.removeTroops,
+      focusTile: this.focusTile,
+      breachTile: this.breachTile,
     });
   }
 
@@ -571,6 +668,8 @@ export class AttackExecution implements Execution {
     this._targetID = s.targetID;
     this.sourceTile = s.sourceTile;
     this.removeTroops = s.removeTroops;
+    this.focusTile = s.focusTile;
+    this.breachTile = s.breachTile;
   }
 }
 
@@ -595,12 +694,18 @@ const AttackExecutionStateSchema = z.object({
   targetID: z.string().nullable(),
   sourceTile: zTile().nullable(),
   removeTroops: z.boolean(),
+  focusTile: zTile().nullable(),
+  breachTile: zTile().nullable(),
 });
 type AttackExecutionState = z.infer<typeof AttackExecutionStateSchema>;
 
 export const AttackExecutionSnapshot = execSnapshotType({
   name: "Attack",
-  version: 1,
+  version: 2,
   schema: AttackExecutionStateSchema,
+  migrations: {
+    // v2 added blitz attacks.
+    1: (d: object) => ({ ...d, focusTile: null, breachTile: null }),
+  },
   cls: () => AttackExecution,
 });

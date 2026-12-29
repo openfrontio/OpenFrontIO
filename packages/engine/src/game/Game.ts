@@ -155,6 +155,8 @@ export interface Attack {
   delete(): void;
   // The tile the attack originated from, mostly used for boat attacks.
   sourceTile(): TileRef | null;
+  // The tile a blitz is driving at, null for an ordinary attack.
+  focusTile(): TileRef | null;
   addBorderTile(tile: TileRef): void;
   removeBorderTile(tile: TileRef): void;
   clearBorder(): void;
@@ -519,6 +521,7 @@ export interface Player extends PlayerLike {
     troops: number,
     sourceTile: TileRef | null,
     border: Set<number>,
+    focusTile?: TileRef | null,
   ): Attack;
   outgoingAttacks(): Attack[];
   incomingAttacks(): Attack[];

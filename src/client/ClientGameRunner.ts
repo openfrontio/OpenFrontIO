@@ -66,6 +66,7 @@ import {
   AutoUpgradeEvent,
   DoBoatAttackEvent,
   DoBreakAllianceEvent,
+  DoBlitzAttackEvent,
   DoGroundAttackEvent,
   DoRequestAllianceEvent,
   DoRetaliateAttackEvent,
@@ -1488,6 +1489,11 @@ export class ClientGameRunner {
     this.eventBus.on(DoGroundAttackEvent, () =>
       this.doGroundAttackUnderCursor(),
     );
+    this.eventBus.on(DoBlitzAttackEvent, () => {
+      if (this.gameView.config().blitzkrieg()) {
+        this.doGroundAttackUnderCursor(true);
+      }
+    });
     this.eventBus.on(DoRetaliateAttackEvent, () =>
       this.doRetaliateAttackMostRecent(),
     );
@@ -1947,7 +1953,7 @@ export class ClientGameRunner {
       });
   }
 
-  private doGroundAttackUnderCursor(): void {
+  private doGroundAttackUnderCursor(blitz: boolean = false): void {
     const tile = this.getTileUnderCursor();
     if (tile === null) {
       return;
@@ -1968,6 +1974,7 @@ export class ClientGameRunner {
             new SendAttackIntentEvent(
               this.gameView.owner(tile).id(),
               this.myPlayer!.troops() * this.renderer.uiState.attackRatio,
+              blitz ? tile : undefined,
             ),
           );
         }

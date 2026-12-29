@@ -22,6 +22,26 @@ import {
 } from "@openfront/engine-lib/Util";
 import type { EngineUnitInfo, Game, Player, Unit } from "../game/Game";
 
+/** Extra troops a blitz pays per tile, whatever the terrain. */
+const BLITZ_LOSS_MULT = 1.25;
+
+/**
+ * How much faster than an ordinary attack a blitz advances. It is made for
+ * open ground: rough terrain slows it, and mountains or a defense post stop
+ * the bonus altogether, which is how a defender counters one.
+ */
+function blitzSpeed(terrain: TerrainType, hasDefensePost: boolean): number {
+  if (hasDefensePost) return 1;
+  switch (terrain) {
+    case TerrainType.Plains:
+      return 2;
+    case TerrainType.Highland:
+      return 1.5;
+    default:
+      return 1;
+  }
+}
+
 export interface AttackLogicInput {
   terrain: TerrainType;
   attackTroops: number;
@@ -39,6 +59,8 @@ export interface AttackLogicInput {
   defenderHasDefensePost: boolean;
   /** Fraction of land tiles with fallout, or null if the tile has no fallout. */
   falloutRatio: number | null;
+  /** The attack is a blitz: a narrow thrust that trades troops for speed. */
+  isBlitz?: boolean;
   /** Tiles on the attack front this tick (plus jitter); fixed for the tick. */
   borderSize: number;
 }
@@ -569,6 +591,10 @@ export class EngineConfig extends Config {
       defender.type === PlayerType.Bot
     ) {
       mag *= BOT_DEFENDER_LOSS_MULT;
+    }
+    if (input.isBlitz) {
+      mag *= BLITZ_LOSS_MULT;
+      tileCost /= blitzSpeed(input.terrain, input.defenderHasDefensePost);
     }
 
     // Big territories are cheaper and faster to attack from and into, so

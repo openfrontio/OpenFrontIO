@@ -1931,6 +1931,7 @@ export class PlayerImpl implements Player {
     troops: number,
     sourceTile: TileRef | null,
     border: Set<number>,
+    focusTile: TileRef | null = null,
   ): Attack {
     const attack = new AttackImpl(
       this._pseudo_random.nextID(),
@@ -1940,6 +1941,7 @@ export class PlayerImpl implements Player {
       sourceTile,
       border,
       this.mg,
+      focusTile,
     );
     this._outgoingAttacks.push(attack);
     if (target.isPlayer()) {

@@ -378,6 +378,8 @@ export const GameConfigSchema = z.compile(
     // Made by a matchmaking queue. Set on casual (unrated) 1v1/2v2 matches,
     // which have no rankedType but play by the ranked rules (MatchRules.ts).
     matchmade: z.boolean().optional(),
+    // Lets players aim an attack at a tile (AttackIntent.focusTile).
+    blitzkrieg: z.boolean().nullable().optional(),
   }),
 );
 
@@ -456,6 +458,9 @@ export const AttackIntentSchema = z.object({
   type: z.literal("attack"),
   targetID: MappedID.nullable(),
   troops: zb.float({ min: 0 }).nullable(),
+  // Blitz: push down a narrow corridor to this tile instead of along the
+  // whole border. Ignored unless the game has `blitzkrieg` on.
+  focusTile: zb.uint().optional(),
 });
 
 export const SpawnIntentSchema = z.object({

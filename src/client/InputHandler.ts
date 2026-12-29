@@ -284,6 +284,8 @@ export class DoBoatAttackEvent implements GameEvent {
 
 export class DoGroundAttackEvent implements GameEvent {}
 
+export class DoBlitzAttackEvent implements GameEvent {}
+
 export class DoRetaliateAttackEvent implements GameEvent {}
 
 export class DoRequestAllianceEvent implements GameEvent {
@@ -568,6 +570,9 @@ export class InputHandler {
     });
     this.addKeybindAndEvent(this.keybinds.groundAttack, () => {
       this.eventBus.emit(new DoGroundAttackEvent());
+    });
+    this.addKeybindAndEvent(this.keybinds.blitzAttack, () => {
+      this.eventBus.emit(new DoBlitzAttackEvent());
     });
     this.addKeybindAndEvent(this.keybinds.retaliateAttack, () => {
       this.eventBus.emit(new DoRetaliateAttackEvent());

@@ -190,6 +190,10 @@ export class Config {
       (this._gameConfig.disableAlliances ?? false)
     );
   }
+  /** Whether players may aim an attack at a tile (a blitz). */
+  blitzkrieg(): boolean {
+    return this._gameConfig.blitzkrieg ?? false;
+  }
   isRandomSpawn(): boolean {
     return this._gameConfig.randomSpawn;
   }

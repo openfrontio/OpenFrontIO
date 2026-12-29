@@ -1546,6 +1546,7 @@
   },
   "game_settings": {
     "advanced_settings": "Advanced settings",
+    "blitzkrieg": "Blitzkrieg",
     "bots": "Tribes: ",
     "bots_high_warning": "High tribe counts (>400) may cause lag on lower-end devices.",
     "compact_map": "Compact Map",
@@ -3187,6 +3188,8 @@
     "visit_store": "Visit store"
   },
   "radial_menu": {
+    "blitz_description": "Drive a fast, narrow attack at this spot",
+    "blitz_title": "Blitz",
     "delete_unit_description": "Click to delete the nearest unit",
     "delete_unit_title": "Delete Unit",
     "upgrade_x": "Upgrade x{amount}"
@@ -4223,6 +4226,8 @@
     "audio_test": "Test",
     "audio_test_master_muted": "Turn the master volume up to hear test sounds.",
     "audio_test_muted": "Turn this category up to hear the test sound.",
+    "blitz_attack": "Blitz",
+    "blitz_attack_desc": "Drive a fast, narrow attack at the tile under your cursor. Needs the Blitzkrieg game setting.",
     "boat_attack": "Boat Attack",
     "boat_attack_desc": "Send a boat attack to the tile under your cursor.",
     "box_select_warships": "Box-Select Warships",
