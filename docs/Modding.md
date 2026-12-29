@@ -185,6 +185,29 @@ first components ship.
 `landHeld` shows why hard-coded rules become components: a building that
 stands on water simply leaves it out.
 
+### Managers
+
+A component on a unit is only data: its settings and its state. The behaviour
+lives in one manager per component type, which handles every unit that has it.
+
+Today each building has its own execution, so each SAM searches for nukes and
+works out intercepts by itself, and marks its target so that the next SAM skips
+it. An `interceptor` manager sees every launcher and every incoming unit at
+once, so it can share that work and assign targets in one place.
+
+- **Idle units cost nothing.** A manager runs on events, on a timer or every
+  tick, whichever its component needs. City and factory executions still run
+  every tick today, only to check that the building exists.
+- **Managers never name a unit type.** The `interceptor` manager reads range,
+  reload and target traits from the definition, so a mod's launcher or bomb
+  works with it.
+- **Managers run in a fixed order**, and each goes through its units in a fixed
+  order. Both can change the result of a game.
+- **State that outlives a tick is saved**, on the unit or in the manager's own
+  snapshot record. Caches are rebuilt.
+
+Executions stay for one-off actions, such as an attack or a player's order.
+
 ### Custom components
 
 A script can define its own:
@@ -208,6 +231,19 @@ defineComponent("hangar", {
     unit.state.ready--;
     const plane = unit.spawn(unit.config.launches, { linkedTo: unit });
     plane.moveTo(order.tile, { by: "air", then: "strike" });
+  },
+});
+```
+
+These handlers get one unit at a time, which is simplest. A component whose
+units work together can use a group handler instead, and act as their manager:
+
+```js
+defineComponent("radar", {
+  config: { range: int() },
+  every: 10,
+  onInterval(units) {
+    // Runs once every 10 ticks, with every unit that has a radar.
   },
 });
 ```
@@ -262,7 +298,8 @@ change how it stores things, and the script language could be replaced.
 
 Handlers run in mod order, then in the order they were registered.
 
-There is no hook per tile or per unit per tick.
+There is no hook per tile or per unit per tick. A component's group handler
+runs once for all of its units.
 
 ### When mods clash
 
@@ -433,8 +470,10 @@ Each step is its own PR or set of PRs.
    build time, upgrades. `UnitType` stays as named constants, but the type
    becomes an open string.
 2. **Component spike.** Build planes and oil on a throwaway branch, to settle
-   the component and ability lists before anything depends on them.
-3. **Traits and components.** Core units move across, one component at a time.
+   the component and ability lists, and how managers work, before anything
+   depends on them.
+3. **Traits and components.** Core units move across, one component and its
+   manager at a time.
 4. **Client.** Build menu, atlases, previews, stats and nation hints read the
    registry.
 5. **Data mods.** The loader, patches and local files. First release.
@@ -459,6 +498,8 @@ will conflict on the files it touches.
   it. Reordering a trait's types can change a game.
 - `ExecutionRegistry` is a fixed list of classes. Custom components need one
   generic entry whose record names the component and holds its state.
+- Moving a component from executions to a manager changes the order things
+  happen in a tick, so it can change results even when the rules are the same.
 - `disabledUnits` and the build intents use `z.enum(UnitType)`. Singleplayer
   can validate against the registry; multiplayer will need a type table in the
   start info.
