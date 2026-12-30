@@ -685,6 +685,20 @@ describe("WinCheckExecution - Overtime", () => {
     expect(config.percentageTilesOwnedToWin(60 + 41 * 60)).toBe(0);
   });
 
+  test("a configured drop rate replaces the 2%/min default", async () => {
+    const game = await setup("big_plains", {
+      gameMode: GameMode.FFA,
+      overtime: { enabled: true, startMinutes: 1, dropPercentPerMinute: 4 },
+    });
+    const config = game.config();
+    expect(config.percentageTilesOwnedToWin(60)).toBe(80);
+    // 4%/min -> one 1% step every 15 seconds.
+    expect(config.percentageTilesOwnedToWin(74)).toBe(80);
+    expect(config.percentageTilesOwnedToWin(75)).toBe(79);
+    expect(config.percentageTilesOwnedToWin(60 + 5 * 60)).toBe(60);
+    expect(config.percentageTilesOwnedToWin(60 + 20 * 60)).toBe(0);
+  });
+
   test("threshold never decays when the mode is off", async () => {
     const game = await setup("big_plains", { gameMode: GameMode.FFA });
     expect(game.config().percentageTilesOwnedToWin(10_000)).toBe(80);
