@@ -745,11 +745,18 @@ let playPurchaseInFlight = false;
 let playDrainAfterPurchase: string | null = null;
 
 /**
- * The server's answer to one token a drain pass posted. "pending" includes a
- * purchase it could not decide yet; "refused" one it will never credit. The
- * bridge does not say which product a token is for.
+ * The server's answer to one token a drain pass posted. "credited" is a
+ * purchase this post credited, "settled" one credited earlier (or by an API
+ * that does not say which). "pending" includes a purchase it could not decide
+ * yet; "refused" one it will never credit. The bridge does not say which
+ * product a token is for.
  */
-type PlayDrainAnswer = "settled" | "pending" | "wrong_account" | "refused";
+type PlayDrainAnswer =
+  | "credited"
+  | "settled"
+  | "pending"
+  | "wrong_account"
+  | "refused";
 
 // The newest pass, the account it drains for, and its answers in order (null
 // when Play could not list the unconsumed purchases).
@@ -830,6 +837,11 @@ async function buyOnPlay(
       // A list Play could not give says neither, so it is not bought again.
       // The list is read afresh, after the error: a pass already running read
       // it before Play refreshed its cache.
+      //
+      // But a purchase this drain credited is the pack the player tapped for,
+      // paid for earlier and only now received: buying again would open a
+      // second payment screen for it. One credited before is still listed
+      // only because its consume failed, so the tap is a new purchase.
       case "already_owned": {
         if (retried) return error(translateText("store.play_rebuy_too_soon"));
         const answers = await startPlayDrain(request.accountId);
@@ -846,6 +858,9 @@ async function buyOnPlay(
         }
         if (all("wrong_account", "refused")) {
           return error(translateText("store.play_purchase_refused"));
+        }
+        if (answers.includes("credited") && all("credited", "settled")) {
+          return { outcome: "completed" };
         }
         if (answers.length === 0 || all("settled")) {
           return buyOnPlay(billing, request, true);
@@ -981,7 +996,11 @@ async function runPlayDrain(): Promise<PlayDrainAnswer[] | null> {
   for (const token of unconsumed.purchaseTokens) {
     const finalized = await finalizeGooglePurchase(token);
     if (finalized.ok) {
-      answers.push(finalized.status);
+      answers.push(
+        finalized.status === "settled" && finalized.credited === true
+          ? "credited"
+          : finalized.status,
+      );
       continue;
     }
     if (finalized.code === "refused") {
@@ -999,7 +1018,9 @@ async function runPlayDrain(): Promise<PlayDrainAnswer[] | null> {
       break;
     }
   }
-  if (answers.includes("settled")) await refreshAccount();
+  if (answers.includes("settled") || answers.includes("credited")) {
+    await refreshAccount();
+  }
   return answers;
 }
 

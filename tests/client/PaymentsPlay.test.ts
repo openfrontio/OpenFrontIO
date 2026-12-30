@@ -204,30 +204,71 @@ describe("startPlayPurchase", () => {
     });
   });
 
-  it("posts the earlier purchase on already_owned, then buys again once it settles", async () => {
-    const play = installPlay();
-    play.purchase.mockResolvedValueOnce({
-      status: "error",
-      code: "already_owned",
-    });
-    play.unconsumed.mockResolvedValue({
-      status: "ok",
-      purchaseTokens: ["tok-old"],
-    });
-    finalizeMock.mockResolvedValue({ ok: true, status: "settled" });
+  // Credited earlier, so still listed only because its consume failed: the
+  // tap is a new purchase. An API that predates `credited` is treated alike.
+  it.each<[string, FinalizeGooglePurchaseResult]>([
+    ["credited earlier", { ok: true, status: "settled", credited: false }],
+    ["settled by an older API", { ok: true, status: "settled" }],
+  ])(
+    "posts the earlier purchase on already_owned, then buys again once it is %s",
+    async (_label, settled) => {
+      const play = installPlay();
+      play.purchase.mockResolvedValueOnce({
+        status: "error",
+        code: "already_owned",
+      });
+      play.unconsumed.mockResolvedValue({
+        status: "ok",
+        purchaseTokens: ["tok-old"],
+      });
+      finalizeMock.mockResolvedValueOnce(settled);
+      finalizeMock.mockResolvedValue({ ok: true, status: "settled" });
 
-    expect(await startPlayPurchase("p1")).toEqual({ outcome: "completed" });
-    expect(play.purchase).toHaveBeenCalledTimes(2);
-    expect(play.purchase).toHaveBeenNthCalledWith(2, {
-      productId: "p1",
-      accountId: "pub-1",
-    });
-    expect(finalizeMock.mock.calls.map(([t]) => t)).toEqual([
-      "tok-old",
-      "tok-new",
-    ]);
-    expect(refresh).toHaveBeenCalledTimes(1);
-  });
+      expect(await startPlayPurchase("p1")).toEqual({ outcome: "completed" });
+      expect(play.purchase).toHaveBeenCalledTimes(2);
+      expect(play.purchase).toHaveBeenNthCalledWith(2, {
+        productId: "p1",
+        accountId: "pub-1",
+      });
+      expect(finalizeMock.mock.calls.map(([t]) => t)).toEqual([
+        "tok-old",
+        "tok-new",
+      ]);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  // The pack the player tapped for, paid for earlier and credited only now:
+  // buying again would open a second payment screen for it.
+  it.each<[string, FinalizeGooglePurchaseResult[]]>([
+    ["it", [{ ok: true, status: "settled", credited: true }]],
+    [
+      "one of several, the rest credited earlier",
+      [
+        { ok: true, status: "settled", credited: false },
+        { ok: true, status: "settled", credited: true },
+      ],
+    ],
+  ])(
+    "on already_owned, shows the pack as bought without buying again when the drain credited %s",
+    async (_label, results) => {
+      const play = installPlay();
+      play.purchase.mockResolvedValue({
+        status: "error",
+        code: "already_owned",
+      });
+      play.unconsumed.mockResolvedValue({
+        status: "ok",
+        purchaseTokens: results.map((_, i) => `tok-old-${i}`),
+      });
+      for (const result of results) finalizeMock.mockResolvedValueOnce(result);
+
+      expect(await startPlayPurchase("p1")).toEqual({ outcome: "completed" });
+      expect(play.purchase).toHaveBeenCalledTimes(1);
+      expect(finalizeMock).toHaveBeenCalledTimes(results.length);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    },
+  );
 
   // Play's cache can still list a purchase the server has just consumed.
   it("buys again on already_owned when nothing is unconsumed", async () => {
@@ -380,6 +421,14 @@ describe("startPlayPurchase", () => {
       [
         { ok: true, status: "pending" },
         { ok: true, status: "settled" },
+      ],
+      { outcome: "pending", message: "store.play_earlier_purchase_pending" },
+    ],
+    [
+      "is one of several, and only another was credited",
+      [
+        { ok: true, status: "pending" },
+        { ok: true, status: "settled", credited: true },
       ],
       { outcome: "pending", message: "store.play_earlier_purchase_pending" },
     ],
