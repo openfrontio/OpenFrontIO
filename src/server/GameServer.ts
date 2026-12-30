@@ -2975,8 +2975,11 @@ export class GameServer {
             `Unable to find stats for clientID ${player.clientID}`,
           );
         }
-        const bg = player.card?.background;
-        const title = player.card?.title;
+        const source = this.clients.get(player.clientID)?.hideCard
+          ? undefined
+          : player.card;
+        const bg = source?.background;
+        const title = source?.title;
         const card =
           bg !== undefined || title !== undefined
             ? {

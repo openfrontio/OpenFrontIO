@@ -378,6 +378,9 @@ describe("archiveGame: player card background and title", () => {
     const archive = vi.fn().mockResolvedValue(undefined);
     const game = makeGame();
     (game as any).deps = { ...(game as any).deps, archive };
+    (game as any).clients = {
+      get: (id: string) => (id === "hidden" ? { hideCard: true } : undefined),
+    };
     (game as any).gameStartInfo = {
       gameID: "g1",
       lobbyCreatedAt: 1,
@@ -396,6 +399,12 @@ describe("archiveGame: player card background and title", () => {
             trackers: [{ stat: "cases_resolved", value: 42 }],
           },
         },
+        {
+          clientID: "hidden",
+          username: "Anon1",
+          clanTag: null,
+          card: { background: "bg_pacific", title: "t_veteran", trackers: [] },
+        },
         { clientID: "bob", username: "Bob", clanTag: null },
       ],
       tribes: [],
@@ -408,5 +417,6 @@ describe("archiveGame: player card background and title", () => {
       trackers: [],
     });
     expect(players[1].card).toBeUndefined();
+    expect(players[2].card).toBeUndefined();
   });
 });
