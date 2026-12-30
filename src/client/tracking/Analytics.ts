@@ -22,6 +22,7 @@ import { all, type Cleanup, on } from "../Lifecycle";
 import { Platform } from "../Platform";
 import type { CtaVariant } from "../scenario/MakeYourOwn";
 import { generateCryptoRandomUUID } from "../Utils";
+import type { CheckoutAnswer } from "./CheckoutTracking";
 import type {
   LoginFailReason,
   LoginMethod,
@@ -121,7 +122,28 @@ export type AnalyticsEvent =
       currency: "plutonium" | "caps" | "cash";
       provider?: "stripe" | "steam" | "google";
     }
-  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" }
+  | {
+      event: "checkout_end";
+      outcome?: "paid" | "cancelled" | "failed";
+      provider?: "stripe" | "steam";
+      reason?: string;
+      seconds?: number;
+      attempt?: number;
+      order_id?: string;
+    }
+  | {
+      event: "checkout_question_view";
+      item: string;
+      provider: "steam";
+      order_id: string;
+    }
+  | {
+      event: "checkout_question_answer";
+      item: string;
+      provider: "steam";
+      order_id: string;
+      answer: CheckoutAnswer | "skipped";
+    }
   | {
       event: "buy_click";
       item: string;

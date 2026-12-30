@@ -325,6 +325,7 @@ declare global {
     "matchmaking-requeue": CustomEvent<{ mode?: MatchmakingMode } | undefined>;
     userMeResponse: CustomEvent<UserMeResponse | false>;
     "session-cleared": CustomEvent;
+    "session-signed-in": CustomEvent;
     "leave-lobby": CustomEvent;
     "game-starting": CustomEvent;
     "menu-restored": CustomEvent;
@@ -1362,6 +1363,16 @@ class Client {
           ? applyUserMe(generation)(false)
           : getUserMe().then(applyUserMe(generation)),
       );
+    });
+
+    // The Android app's in-place Google sign-in before a Play purchase
+    // (Auth's googleSignInInPlace) has replaced the session: the same
+    // re-read, for the new account.
+    document.addEventListener("session-signed-in", () => {
+      invalidateUserMe();
+      snapshotLapseMarker();
+      const generation = ++authGeneration;
+      void getUserMe().then(applyUserMe(generation));
     });
 
     // Subscribe to the bridge directly rather than to the status bar's
@@ -3043,6 +3054,13 @@ const bootstrap = () => {
   // (onUserMe also refreshes them after auth and on mid-session sign-in).
   setTimeout(() => void updatePortalNavButton(), 500);
 };
+
+// The manifest makes the site installable, so Chrome on Android offers to
+// install it. Players should get the Android app instead, so cancel that
+// prompt. Registered at load because Chrome can fire it before bootstrap.
+// Installing from Chrome's menu still works, and existing installs keep
+// working.
+window.addEventListener("beforeinstallprompt", (e) => e.preventDefault());
 
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", bootstrap);

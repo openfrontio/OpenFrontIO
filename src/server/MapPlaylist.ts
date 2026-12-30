@@ -235,10 +235,10 @@ export class MapPlaylist {
       spawnImmunityDuration: this.getSpawnImmunityDuration(playerTeams),
       disabledUnits: [],
       disableClanTags: mode === GameMode.FFA ? true : undefined,
-      // Overtime (the win threshold sinking after 25 minutes) is the default
+      // Overtime (the win threshold sinking after 20 minutes) is the default
       // for every public FFA game, so it carries no lobby modifier badge.
       overtime:
-        mode === GameMode.FFA ? { enabled: true, startMinutes: 25 } : undefined,
+        mode === GameMode.FFA ? { enabled: true, startMinutes: 20 } : undefined,
     } satisfies GameConfig;
   }
 

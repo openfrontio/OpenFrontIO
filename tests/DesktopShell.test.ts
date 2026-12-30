@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  appBuild,
+  composeAppBuildDisplay,
   composeVersionDisplay,
   desktopAppleSignIn,
   desktopDiscordSignIn,
@@ -120,6 +122,76 @@ describe("desktopVersion", () => {
     const result = desktopVersion();
     await vi.advanceTimersByTimeAsync(500);
     await expect(result).resolves.toBeNull();
+  });
+});
+
+describe("appBuild", () => {
+  afterEach(() => {
+    window.openfrontDesktop = undefined;
+    vi.useRealTimers();
+  });
+
+  it("resolves null in the browser, with no bridge present", async () => {
+    await expect(appBuild()).resolves.toBeNull();
+  });
+
+  it("resolves null on Steam, which has no shell.platform", async () => {
+    window.openfrontDesktop = {
+      steam: {},
+      shell: { api: 7, version: () => Promise.resolve("0.2.0") },
+    };
+    await expect(appBuild()).resolves.toBeNull();
+  });
+
+  it("resolves null in an app older than shell.build", async () => {
+    window.openfrontDesktop = { shell: { platform: "android", api: 7 } };
+    await expect(appBuild()).resolves.toBeNull();
+  });
+
+  it("resolves the platform and build in the Android app", async () => {
+    window.openfrontDesktop = {
+      shell: { platform: "android", build: () => Promise.resolve("8") },
+    };
+    await expect(appBuild()).resolves.toEqual({
+      platform: "android",
+      build: "8",
+    });
+  });
+
+  it("resolves null when build() rejects or answers nothing", async () => {
+    window.openfrontDesktop = {
+      shell: { platform: "ios", build: () => Promise.reject(new Error("x")) },
+    };
+    await expect(appBuild()).resolves.toBeNull();
+    window.openfrontDesktop = {
+      shell: { platform: "ios", build: () => Promise.resolve(null) },
+    };
+    await expect(appBuild()).resolves.toBeNull();
+  });
+
+  it("resolves null via the timeout when build() never settles", async () => {
+    vi.useFakeTimers();
+    window.openfrontDesktop = {
+      shell: { platform: "android", build: () => new Promise(() => {}) },
+    };
+    const result = appBuild();
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(result).resolves.toBeNull();
+  });
+});
+
+describe("composeAppBuildDisplay", () => {
+  it("names the app and its build", () => {
+    expect(
+      composeAppBuildDisplay("v0.38.6", { platform: "android", build: "8" }),
+    ).toBe("v0.38.6 (Android build 8)");
+    expect(
+      composeAppBuildDisplay("v0.38.6", { platform: "ios", build: "3" }),
+    ).toBe("v0.38.6 (iOS build 3)");
+  });
+
+  it("is the game version alone without a build", () => {
+    expect(composeAppBuildDisplay("v0.38.6", null)).toBe("v0.38.6");
   });
 });
 

@@ -85,7 +85,7 @@ describe("settings toggle", () => {
 
   it("is hidden outside the season", async () => {
     const el = await mountAt(AFTER_SEASON);
-    expect(el.querySelector("#christmas-theme-toggle")).not.toBeNull();
+    expect(el.querySelector("#help-messages-toggle")).not.toBeNull();
     expect(el.querySelector("#new-year-effects-toggle")).toBeNull();
   });
 });

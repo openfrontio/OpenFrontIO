@@ -85,6 +85,9 @@ export class PlayPage extends LitElement {
             <div
               class="christmas-icicles-strip relative w-full h-0 overflow-visible"
             ></div>
+            <div
+              class="new-year-bunting relative w-full h-0 overflow-visible"
+            ></div>
           </div>
         </div>
 

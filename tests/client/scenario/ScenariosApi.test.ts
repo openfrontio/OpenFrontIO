@@ -46,6 +46,7 @@ import {
   renameScenarioDraft,
   reportScenario,
   saveScenarioDocument,
+  type ScenarioApiError,
   ScenarioSaver,
   uploadVersionDocument,
   voteOnScenario,
@@ -145,7 +146,9 @@ describe("ScenariosApi", () => {
       400,
       "rejected",
     ],
-    [{}, 500, "request_failed"],
+    [{}, 500, "server_error"],
+    [{ reason: "down" }, 503, "server_error"],
+    [{}, 429, "rate_limited"],
   ])("maps a create's %o %i to %s", async (body, status, error) => {
     fetchMock.mockResolvedValue(json(body, status));
     await expect(createScenario({ name: "a", description: "" })).resolves.toBe(
@@ -167,6 +170,21 @@ describe("ScenariosApi", () => {
     await expect(loadScenarioDocument(SCENARIO.id)).resolves.toBe(
       "request_failed",
     );
+  });
+
+  it("blames the connection only when no answer came", async () => {
+    const publish = () =>
+      publishScenarioVersion(SCENARIO.id, new Uint8Array([1]));
+    // Test texts are the translation keys.
+    const text = async () =>
+      apiErrorText((await publish()) as ScenarioApiError);
+
+    fetchMock.mockResolvedValue(json({ error: "Internal server error" }, 500));
+    expect(await text()).toBe("scenario_editor.error_server_error");
+    fetchMock.mockResolvedValue(json({}, 429));
+    expect(await text()).toBe("scenario_editor.error_rate_limited");
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    expect(await text()).toBe("scenario_editor.error_request_failed");
   });
 
   it("saves the document gzipped, with its name in the query", async () => {
@@ -706,16 +724,14 @@ describe("ScenariosApi", () => {
       );
     });
 
-    it("reports any other refusal, or no answer, as request_failed", async () => {
+    it("tells a failing server from no answer", async () => {
       fetchMock.mockImplementation(async () => json({ reason: "down" }, 503));
-      await expect(listPublishedScenarios(1, 20)).resolves.toBe(
-        "request_failed",
-      );
+      await expect(listPublishedScenarios(1, 20)).resolves.toBe("server_error");
       await expect(getPublishedScenario(SCENARIO.id)).resolves.toBe(
-        "request_failed",
+        "server_error",
       );
       await expect(downloadScenarioBundle(SCENARIO.id, 3)).resolves.toBe(
-        "request_failed",
+        "server_error",
       );
 
       fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
@@ -747,7 +763,7 @@ describe("ScenariosApi", () => {
       [{ reason: "something else" }, 403, "request_failed"],
       [{ reason: "Unauthorized" }, 401, "unauthorized"],
       [{ reason: "Unknown scenario" }, 404, "not_found"],
-      [{ reason: "down" }, 503, "request_failed"],
+      [{ reason: "down" }, 503, "server_error"],
     ])("maps %j (%i) to %s", async (body, status, expected) => {
       fetchMock.mockResolvedValue(json(body, status));
       await expect(reportScenario(SCENARIO.id, "copyright")).resolves.toBe(
@@ -872,7 +888,7 @@ describe("ScenariosApi", () => {
           json({}, 500),
           new Response(null, { status: 204 }),
         ],
-        "request_failed",
+        "server_error",
       ],
     ])("keeps the local copy when %s", async (_, responses, error) => {
       const { docs, drafts } = memoryDrafts();

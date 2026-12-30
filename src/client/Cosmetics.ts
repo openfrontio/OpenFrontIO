@@ -30,6 +30,7 @@ import {
   PlayerEffect,
   PlayerPattern,
 } from "@openfront/shared/WireSchemas";
+import { responseHasLinkedIdentity } from "./AccountIdentity";
 import {
   changeSubscriptionTier,
   getApiBase,
@@ -42,6 +43,7 @@ import {
 import {
   currentPublicId,
   currentSessionSub,
+  googleSignInInPlace,
   isOtherSession,
   knownSignedOut,
   sessionUncertain,
@@ -76,12 +78,12 @@ import { on } from "./Lifecycle";
 import {
   classifyPurchaseReturn,
   paymentsProvider,
-  purchaseOutcomeMessage,
   sellsOnlyThroughPlay,
   startPlayPurchase,
   startPurchase,
 } from "./Payments";
 import { PURCHASE_REFUSED } from "./PurchaseRefused";
+import { showPurchaseOutcome } from "./PurchaseResult";
 import { currentPrice } from "./SalePrice";
 import { noteServerDate, serverNow } from "./ServerClock";
 import { staffTagProfileRead, staffTagReadEpoch } from "./StaffTagEvents";
@@ -93,7 +95,12 @@ import {
   trackCheckout,
   trackCheckoutEnd,
 } from "./tracking/CheckoutTracking";
-import { trackLoginPrompt } from "./tracking/LoginTracking";
+import {
+  forgetLoginTrigger,
+  noteLoginTrigger,
+  trackLoginPrompt,
+  trackLoginStart,
+} from "./tracking/LoginTracking";
 import { storeItemKey, storePlatform } from "./tracking/StoreTracking";
 import {
   UserSettings,
@@ -654,11 +661,7 @@ async function purchaseOverGrant(
   if (outcome.outcome === "error" && outcome.manageBilling) {
     return promptManageBilling(outcome.message);
   }
-  const message = purchaseOutcomeMessage(
-    outcome,
-    "store.subscription_purchase_success",
-  );
-  if (message !== null) await showInGameAlert(message);
+  await showPurchaseOutcome(outcome, "store.subscription_purchase_success");
 }
 
 /**
@@ -687,6 +690,41 @@ async function promptManageBilling(message: string): Promise<void> {
     return;
   }
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/**
+ * Play tells the server nothing about who paid, so a guest's pack would stay
+ * on an account that clearing the app's data loses (OPE-1228). A guest signs
+ * in with Google first, in place, and the pack goes to that account (an
+ * existing OpenFront account when the Google account has one). Any login
+ * buys straight away. False when nothing is to be bought: the sign-in
+ * didn't happen (a dismissed sheet says nothing), or the profile couldn't
+ * be read to tell.
+ */
+async function readyForPlay(): Promise<boolean> {
+  let me = await getUserMe();
+  if (me === false) {
+    // getUserMe answers (and caches) false for a failed read too: only the
+    // session says signed out, and not a refresh that got no answer
+    // (sessionUncertain). A session that may be a login is never swapped
+    // for Google's: read once more, and if that fails too nothing is
+    // bought. Not left to startPlayPurchase's own read, which could find
+    // the guest this one missed (a timeout isn't cached).
+    const session = await userAuth();
+    if (session !== false || sessionUncertain()) {
+      invalidateUserMe();
+      me = await getUserMe();
+      if (me === false) {
+        await showInGameAlert(translateText("common.backend_unreachable"));
+        return false;
+      }
+    }
+  }
+  if (responseHasLinkedIdentity(me)) return true;
+  noteLoginTrigger("store");
+  trackLoginStart("google");
+  forgetLoginTrigger();
+  return googleSignInInPlace();
 }
 
 /** What a currency purchase is short of, for the insufficient-funds box. */
@@ -1168,11 +1206,7 @@ export async function purchaseCosmetic(
         if (outcome.outcome === "error" && outcome.refetchCatalog) {
           invalidateCosmetics();
         }
-        const message = purchaseOutcomeMessage(
-          outcome,
-          "store.change_tier_success_steam",
-        );
-        if (message !== null) await showInGameAlert(message);
+        await showPurchaseOutcome(outcome, "store.change_tier_success_steam");
         return;
       }
 
@@ -1216,17 +1250,18 @@ export async function purchaseCosmetic(
     if (resolved.type === "pack" || resolved.type === "subscription") {
       const isPack = resolved.type === "pack";
       // In the Android app a currency pack is a Play product instead.
-      const outcome =
-        isPack && paymentsProvider() === "google"
-          ? await startPlayPurchase((c as Pack).googleProductId, {
-              item: `pack:${c.name}`,
-              placement,
-            })
-          : await startPurchase(
-              isPack
-                ? { kind: "currency_pack", packName: c.name, placement }
-                : { kind: "subscription_tier", tierName: c.name, placement },
-            );
+      const onPlay = isPack && paymentsProvider() === "google";
+      if (onPlay && !(await readyForPlay())) return;
+      const outcome = onPlay
+        ? await startPlayPurchase((c as Pack).googleProductId, {
+            item: `pack:${c.name}`,
+            placement,
+          })
+        : await startPurchase(
+            isPack
+              ? { kind: "currency_pack", packName: c.name, placement }
+              : { kind: "subscription_tier", tierName: c.name, placement },
+          );
       if (outcome.outcome === "completed") {
         // Not just invalidateUserMe(): that clears the cache and nothing more.
         // On the overlay path the page never navigates, so an open StoreModal
@@ -1244,7 +1279,7 @@ export async function purchaseCosmetic(
       if (outcome.outcome === "error" && outcome.manageBilling) {
         return promptManageBilling(outcome.message);
       }
-      const message = purchaseOutcomeMessage(
+      await showPurchaseOutcome(
         outcome,
         isStarterPack(resolved)
           ? "store.starter_pack_purchase_success"
@@ -1252,7 +1287,6 @@ export async function purchaseCosmetic(
             ? "store.currency_pack_purchase_success"
             : "store.subscription_purchase_success",
       );
-      if (message !== null) await showInGameAlert(message);
       // After the message, so the store changing under it can't be what the
       // player sees first.
       if (outcome.outcome === "error" && outcome.refreshAccount) {

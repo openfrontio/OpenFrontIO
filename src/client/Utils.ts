@@ -317,7 +317,14 @@ export async function copyToClipboard(
   timeout = 2000,
 ): Promise<void> {
   try {
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (err) {
+      // The async API is missing outside secure contexts and refused in
+      // frames that don't delegate clipboard-write (some game portals). The
+      // legacy copy command isn't gated by either.
+      if (!copyWithExecCommand(text)) throw err;
+    }
     if (onSuccess) onSuccess();
     if (onReset) {
       setTimeout(() => {
@@ -328,6 +335,30 @@ export async function copyToClipboard(
     console.warn("Failed to copy to clipboard", err);
     throw err;
   }
+}
+
+function copyWithExecCommand(text: string): boolean {
+  // Focus inside a shadow root reports as its host; restore the inner control.
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  }
+  textarea.remove();
+  if (active instanceof HTMLElement) active.focus();
+  return copied;
 }
 
 export function formatPercentage(value: number): string {
