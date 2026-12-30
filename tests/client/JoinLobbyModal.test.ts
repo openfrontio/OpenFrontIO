@@ -183,19 +183,35 @@ describe("JoinLobbyModal server time offset", () => {
     const dispatchSpy = vi.spyOn(window, "dispatchEvent");
 
     (modal as any).isModalOpen = true;
-    (modal as any).isConnecting = true;
-    (modal as any).handledJoinTimeout = false;
+    (modal as any).startLobbyUpdates = vi.fn();
+    (modal as any).syncCountdownTimer = vi.fn();
 
-    // Local clock is +60s ahead of server clock.
+    // The card has a start time but no serverTime until lobby_info arrives.
     nowMs = 160_000;
-    (modal as any).lobbyStartAt = 105_000;
-    (modal as any).serverTimeOffset = -60_000;
+    const card = { gameID: "g1", numClients: 3, startsAt: 105_000 };
+    (modal as any).startTrackingLobby("g1", card, -60_000);
+    expect((modal as any).serverTimeOffset).toBe(-60_000);
 
     (modal as any).checkForJoinTimeout();
 
     expect(closeSpy).not.toHaveBeenCalled();
     expect(dispatchSpy).not.toHaveBeenCalled();
     expect((modal as any).handledJoinTimeout).toBe(false);
+
+    (modal as any).updateFromLobby({ serverTime: 101_000, clients: [] });
+    expect((modal as any).serverTimeOffset).toBe(-59_000);
+  });
+
+  it("uses the hosted list's clock while joining a hosted lobby", async () => {
+    const m = new JoinLobbyModal() as any;
+    m.startLobbyUpdates = vi.fn();
+    m.syncCountdownTimer = vi.fn();
+    m.checkActiveLobby = vi.fn().mockResolvedValue(true);
+    m.hostedServerTimeOffset = 12_000;
+
+    await m.joinHostedLobby({ gameID: "g1", numClients: 3, startsAt: 105_000 });
+
+    expect(m.serverTimeOffset).toBe(12_000);
   });
 
   it("triggers join timeout once adjusted server time reaches lobbyStartAt", () => {

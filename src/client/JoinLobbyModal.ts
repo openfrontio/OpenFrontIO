@@ -896,7 +896,7 @@ export class JoinLobbyModal extends BaseModal {
 
   private async joinHostedLobby(lobby: PublicGameInfo) {
     const lobbyId = lobby.gameID;
-    this.startTrackingLobby(lobbyId, lobby);
+    this.startTrackingLobby(lobbyId, lobby, this.hostedServerTimeOffset);
     try {
       const gameExists = await this.checkActiveLobby(lobbyId);
       if (!gameExists) {
@@ -931,7 +931,9 @@ export class JoinLobbyModal extends BaseModal {
     const lobbyId = typeof args?.lobbyId === "string" ? args.lobbyId : "";
     const lobbyInfo = args?.lobbyInfo as GameInfo | PublicGameInfo | undefined;
     if (lobbyId) {
-      this.startTrackingLobby(lobbyId, lobbyInfo);
+      const offset =
+        typeof args?.serverTimeOffset === "number" ? args.serverTimeOffset : 0;
+      this.startTrackingLobby(lobbyId, lobbyInfo, offset);
       // If opened with lobbyId but no lobbyInfo (URL join case), auto-join the lobby
       if (!lobbyInfo) {
         void this.handleUrlJoin(lobbyId, args?.spectate === true);
@@ -983,6 +985,7 @@ export class JoinLobbyModal extends BaseModal {
   private startTrackingLobby(
     lobbyId: string,
     lobbyInfo?: GameInfo | PublicGameInfo,
+    initialServerTimeOffset = 0,
   ) {
     this.currentLobbyId = lobbyId;
     // clientID will be assigned by server via lobby_info message
@@ -996,7 +999,7 @@ export class JoinLobbyModal extends BaseModal {
     this.nationCount = null;
     this.scenario = null;
     this.lobbyStartAt = null;
-    this.serverTimeOffset = 0;
+    this.serverTimeOffset = initialServerTimeOffset;
     this.lobbyCreatorClientID = null;
     this.resetBoost();
     this.gameStartAlert.reset();

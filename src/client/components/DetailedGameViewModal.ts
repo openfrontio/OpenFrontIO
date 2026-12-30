@@ -1009,6 +1009,7 @@ export class DetailedGameViewModal extends BaseModal {
           gameID: lobby.gameID,
           source: "public",
           publicLobbyInfo: lobby,
+          serverTimeOffset: this.serverTimeOffset,
         } as JoinLobbyEvent,
         bubbles: true,
         composed: true,
