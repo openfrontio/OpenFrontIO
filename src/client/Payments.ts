@@ -743,6 +743,10 @@ export async function fetchPlayPrices(
 // for it to finish.
 let playPurchaseInFlight = false;
 let playDrainAfterPurchase: string | null = null;
+// Whether any post has credited a purchase since the running purchase began:
+// a drain pass already running when the player tapped, or a follow-up post,
+// can credit the very purchase Play then answers already_owned for.
+let playCreditedDuringPurchase = false;
 
 /**
  * The server's answer to one token a drain pass posted. "credited" is a
@@ -785,6 +789,7 @@ export async function startPlayPurchase(
   if (playPurchaseInFlight) return { outcome: "cancelled", quiet: true };
   // Reserved before the first await, like steamPurchaseInFlight.
   playPurchaseInFlight = true;
+  playCreditedDuringPurchase = false;
   try {
     const userMe = await getUserMe();
     if (userMe === false) return error(translateText("store.login_required"));
@@ -838,10 +843,11 @@ async function buyOnPlay(
       // The list is read afresh, after the error: a pass already running read
       // it before Play refreshed its cache.
       //
-      // But a purchase this drain credited is the pack the player tapped for,
-      // paid for earlier and only now received: buying again would open a
-      // second payment screen for it. One credited before is still listed
-      // only because its consume failed, so the tap is a new purchase.
+      // But a purchase credited since the tap (by this drain, a pass already
+      // running, or a follow-up post) is the pack the player tapped for, paid
+      // for earlier and only now received: buying again would open a second
+      // payment screen for it. One credited before is still listed only
+      // because its consume failed, so the tap is a new purchase.
       case "already_owned": {
         if (retried) return error(translateText("store.play_rebuy_too_soon"));
         const answers = await startPlayDrain(request.accountId);
@@ -859,7 +865,10 @@ async function buyOnPlay(
         if (all("wrong_account", "refused")) {
           return error(translateText("store.play_purchase_refused"));
         }
-        if (answers.includes("credited") && all("credited", "settled")) {
+        if (
+          (answers.length === 0 || all("credited", "settled")) &&
+          (answers.includes("credited") || playCreditedDuringPurchase)
+        ) {
           return { outcome: "completed" };
         }
         if (answers.length === 0 || all("settled")) {
@@ -938,6 +947,7 @@ async function followUpPlayPurchase(token: string): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, delay));
     const finalized = await finalizeGooglePurchase(token);
     if (finalized.ok && finalized.status === "settled") {
+      if (finalized.credited === true) playCreditedDuringPurchase = true;
       await refreshAccount();
       return;
     }
@@ -1018,6 +1028,7 @@ async function runPlayDrain(): Promise<PlayDrainAnswer[] | null> {
       break;
     }
   }
+  if (answers.includes("credited")) playCreditedDuringPurchase = true;
   if (answers.includes("settled") || answers.includes("credited")) {
     await refreshAccount();
   }
