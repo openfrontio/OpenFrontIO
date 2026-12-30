@@ -19,15 +19,12 @@ const STAGING_APP: AndroidApp = {
   siteHost: "openfront.dev",
 };
 
-// The app a page's players would install: prod for openfront.io, staging for
-// openfront.dev and its branch previews. Anywhere else (localhost, a portal)
-// has no app to offer.
+// The app whose site this page is. Only the site itself: every other host
+// (main.openfront.dev, a branch preview, localhost) is a deployment with its
+// own lobbies, which the app, opening its own site, would not find.
 export function androidAppFor(hostname: string): AndroidApp | null {
-  if (hostname === "openfront.io" || hostname.endsWith(".openfront.io")) {
-    return PROD_APP;
-  }
-  if (hostname === "openfront.dev" || hostname.endsWith(".openfront.dev")) {
-    return STAGING_APP;
+  for (const app of [PROD_APP, STAGING_APP]) {
+    if (hostname === app.siteHost) return app;
   }
   return null;
 }

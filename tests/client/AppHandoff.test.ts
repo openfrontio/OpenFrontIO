@@ -24,17 +24,18 @@ const STAGING = {
 describe("androidAppFor", () => {
   it("offers the prod app on openfront.io", () => {
     expect(androidAppFor("openfront.io")).toEqual(PROD);
-    expect(androidAppFor("www.openfront.io")).toEqual(PROD);
   });
 
-  it("offers the staging app on openfront.dev and its previews", () => {
+  it("offers the staging app on openfront.dev", () => {
     expect(androidAppFor("openfront.dev")).toEqual(STAGING);
-    expect(androidAppFor("main.openfront.dev")).toEqual(STAGING);
   });
 
-  it("offers nothing anywhere else", () => {
+  // Each is a deployment with its own lobbies, which the app can't reach.
+  it("offers nothing on other deployments", () => {
+    expect(androidAppFor("main.openfront.dev")).toBeNull();
+    expect(androidAppFor("my-branch.openfront.dev")).toBeNull();
+    expect(androidAppFor("blue.openfront.io")).toBeNull();
     expect(androidAppFor("localhost")).toBeNull();
-    expect(androidAppFor("notopenfront.io")).toBeNull();
   });
 });
 
