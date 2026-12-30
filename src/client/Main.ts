@@ -3055,6 +3055,13 @@ const bootstrap = () => {
   setTimeout(() => void updatePortalNavButton(), 500);
 };
 
+// The manifest makes the site installable, so Chrome on Android offers to
+// install it. Players should get the Android app instead, so cancel that
+// prompt. Registered at load because Chrome can fire it before bootstrap.
+// Installing from Chrome's menu still works, and existing installs keep
+// working.
+window.addEventListener("beforeinstallprompt", (e) => e.preventDefault());
+
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", bootstrap);
 } else {
