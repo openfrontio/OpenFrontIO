@@ -372,3 +372,41 @@ describe("lobby roster: the card background", () => {
     expect(byId(back.lobby, "nobg0001")).not.toHaveProperty("cardBackground");
   });
 });
+
+describe("archiveGame: player card background and title", () => {
+  it("records only background and title on archived PlayerRecord", () => {
+    const archive = vi.fn().mockResolvedValue(undefined);
+    const game = makeGame();
+    (game as any).deps = { ...(game as any).deps, archive };
+    (game as any).gameStartInfo = {
+      gameID: "g1",
+      lobbyCreatedAt: 1,
+      visibleAt: 1,
+      config: { gameType: GameType.Private, gameMap: "World" },
+      players: [
+        {
+          clientID: "alice",
+          username: "Alice",
+          clanTag: null,
+          card: {
+            background: "bg_pacific",
+            title: "t_veteran",
+            taunt: "taunt_wave",
+            publicId: "alice-pub",
+            trackers: [{ stat: "cases_resolved", value: 42 }],
+          },
+        },
+        { clientID: "bob", username: "Bob", clanTag: null },
+      ],
+      tribes: [],
+    };
+    (game as any).archiveGame(null, false);
+    const players = archive.mock.calls[0][0].info.players;
+    expect(players[0].card).toEqual({
+      background: "bg_pacific",
+      title: "t_veteran",
+      trackers: [],
+    });
+    expect(players[1].card).toBeUndefined();
+  });
+});

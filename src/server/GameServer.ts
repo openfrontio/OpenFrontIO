@@ -2975,6 +2975,16 @@ export class GameServer {
             `Unable to find stats for clientID ${player.clientID}`,
           );
         }
+        const bg = player.card?.background;
+        const title = player.card?.title;
+        const card =
+          bg !== undefined || title !== undefined
+            ? {
+                ...(bg !== undefined && { background: bg }),
+                ...(title !== undefined && { title }),
+                trackers: [],
+              }
+            : undefined;
         return {
           clientID: player.clientID,
           username: player.username,
@@ -2984,6 +2994,8 @@ export class GameServer {
           ...(platform !== undefined && { platform }),
           stats,
           cosmetics: player.cosmetics,
+          // Only background and title are archived (no publicId, taunt, or trackers).
+          ...(card !== undefined && { card }),
           // Simulation inputs: teamIndex pins teams (both matchmade and
           // start-resolved), isLobbyCreator gates host cheats. Friends are
           // omitted so public game records never expose third-party friendships;
