@@ -419,6 +419,34 @@ describe("applyGameApiCorsHeaders with a load balancer site host", () => {
     applyGameApiCorsHeaders("https://openfront.io", setHeader);
     expect(headers.has("Access-Control-Allow-Origin")).toBe(false);
   });
+
+  test("allows the iOS app's capacitor origin for the site host", () => {
+    vi.stubEnv("SITE_HOST", "openfront.io");
+    const { headers, setHeader } = collect();
+    applyGameApiCorsHeaders("capacitor://openfront.io", setHeader);
+    expect(headers.get("Access-Control-Allow-Origin")).toBe(
+      "capacitor://openfront.io",
+    );
+  });
+
+  test("does not allow a capacitor origin for another host", () => {
+    vi.stubEnv("SITE_HOST", "openfront.io");
+    for (const origin of [
+      "capacitor://evil.openfront.io",
+      "capacitor://other.example",
+    ]) {
+      const { headers, setHeader } = collect();
+      applyGameApiCorsHeaders(origin, setHeader);
+      expect(headers.has("Access-Control-Allow-Origin")).toBe(false);
+    }
+  });
+
+  test("allows no capacitor origin without a site host", () => {
+    vi.stubEnv("SITE_HOST", "");
+    const { headers, setHeader } = collect();
+    applyGameApiCorsHeaders("capacitor://openfront.io", setHeader);
+    expect(headers.has("Access-Control-Allow-Origin")).toBe(false);
+  });
 });
 
 describe("applyGameApiCorsHeaders and the rest of the fleet", () => {
