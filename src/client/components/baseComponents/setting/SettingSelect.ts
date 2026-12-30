@@ -22,7 +22,14 @@ export class SettingSelect extends LitElement {
     return this;
   }
 
+  /**
+   * This component renders into light DOM, so the inner <select>'s native
+   * `change` would bubble to the parent's `@change` listener alongside the
+   * CustomEvent dispatched here, with no `detail`. Stop it; the CustomEvent
+   * (which bubbles) is the one change event the host emits.
+   */
   private handleChange(e: Event) {
+    e.stopPropagation();
     const input = e.target as HTMLSelectElement;
     const selected = this.options.find(
       (option) => String(option.value) === input.value,
