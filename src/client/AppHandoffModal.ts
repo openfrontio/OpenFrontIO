@@ -3,6 +3,7 @@ import { customElement, state } from "lit/decorators.js";
 import { type AndroidApp, openAndroidApp } from "./AppHandoff";
 import { BaseModal } from "./components/BaseModal";
 import { modalHeader } from "./components/ui/ModalHeader";
+import { type Cleanup, on } from "./Lifecycle";
 import { translateText } from "./Utils";
 
 const BUTTON_BASE =
@@ -22,6 +23,7 @@ export class AppHandoffModal extends BaseModal {
   private app: AndroidApp | null = null;
   private lobbyId: string | null = null;
   private onPlayInBrowser: (() => void) | null = null;
+  private stopWatchingRoute: Cleanup | null = null;
 
   protected modalConfig() {
     return { maxWidth: "480px" };
@@ -47,6 +49,11 @@ export class AppHandoffModal extends BaseModal {
     this.onPlayInBrowser = onPlayInBrowser;
     this.launched = false;
     this.open();
+    // Back or forward away from the lobby leaves nothing to offer.
+    this.stopWatchingRoute?.();
+    this.stopWatchingRoute = on(window, "popstate", () => {
+      if (!window.location.pathname.includes(`/game/${lobbyId}`)) this.close();
+    });
   }
 
   public open(args?: Record<string, unknown>): void {
@@ -55,6 +62,8 @@ export class AppHandoffModal extends BaseModal {
   }
 
   protected onClose(): void {
+    this.stopWatchingRoute?.();
+    this.stopWatchingRoute = null;
     // Still set means the player dismissed the offer rather than choosing the
     // browser, so the lobby URL must go too or the next hashchange re-offers.
     if (

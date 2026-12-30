@@ -80,4 +80,16 @@ describe("AppHandoffModal", () => {
     expect(resume).not.toHaveBeenCalled();
     expect(replaceState).toHaveBeenCalledWith(null, "", "/");
   });
+
+  it("closes when the player navigates away from the lobby", async () => {
+    const resume = vi.fn();
+    history.pushState(null, "", `/w0/game/${LOBBY}`);
+    modal.offer(LOBBY, APP, resume);
+    await modal.updateComplete;
+    history.pushState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(modal.isOpen()).toBe(false);
+    expect(resume).not.toHaveBeenCalled();
+    expect(openAndroidAppMock).not.toHaveBeenCalled();
+  });
 });
