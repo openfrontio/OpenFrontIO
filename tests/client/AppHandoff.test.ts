@@ -47,12 +47,6 @@ describe("androidAppJoinUrl", () => {
         "io.openfront.android;end",
     );
   });
-
-  it("drops the /v/<version>/ prefix the app's link filter lacks", () => {
-    expect(androidAppJoinUrl(STAGING, "/v/abc123/game/aB3xY9zQ12")).toMatch(
-      /^intent:\/\/openfront\.dev\/game\/aB3xY9zQ12#Intent;/,
-    );
-  });
 });
 
 describe("androidAppOffer", () => {

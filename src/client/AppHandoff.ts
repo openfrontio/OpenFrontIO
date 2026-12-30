@@ -38,11 +38,9 @@ export function androidAppFor(hostname: string): AndroidApp | null {
 // to the app's Play Store page. Unlike a plain https link, this also leaves an
 // in-app browser (Messenger, Discord), which keeps https links to itself.
 export function androidAppJoinUrl(app: AndroidApp, path: string): string {
-  // The app's filter has no /v/<version>/ prefix; invites never carry one.
-  const appPath = path.replace(/^\/v\/[^/]+/, "");
   const store = `https://play.google.com/store/apps/details?id=${app.packageName}`;
   return (
-    `intent://${app.siteHost}${appPath}#Intent;scheme=https;` +
+    `intent://${app.siteHost}${path}#Intent;scheme=https;` +
     `package=${app.packageName};` +
     `S.browser_fallback_url=${encodeURIComponent(store)};end`
   );

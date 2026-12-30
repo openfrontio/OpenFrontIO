@@ -1812,16 +1812,25 @@ class Client {
   // when there is one to offer. Returns whether it did; "Play in browser"
   // then re-runs handleUrl, which joins here.
   private offerHandoff(lobbyId: string): boolean {
+    // Invites are version-free, so a /v/<commit>/ lobby page is the version
+    // redirect below landing, after the player already chose the browser.
+    if (window.location.pathname.startsWith("/v/")) return false;
     const decline = () => {
       this.handoffDeclinedFor = lobbyId;
       void this.handleUrl();
     };
     const show = (tag: string, offer: () => void) => {
-      loadModal(tag).then(offer, (err) => {
-        // Join in the browser rather than leave the link doing nothing.
-        console.error(`${tag} failed to load:`, err);
-        decline();
-      });
+      loadModal(tag).then(
+        () => {
+          // The player may have navigated away while the modal loaded.
+          if (window.location.pathname.includes(`/game/${lobbyId}`)) offer();
+        },
+        (err) => {
+          // Join in the browser rather than leave the link doing nothing.
+          console.error(`${tag} failed to load:`, err);
+          decline();
+        },
+      );
     };
     const steam = steamHandoffMode(this.userSettings, window.location.search);
     const steamModal = this.steamHandoffModal;
