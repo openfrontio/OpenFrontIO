@@ -18,7 +18,6 @@ import {
 } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { assertNever } from "@openfront/engine-lib/Util";
 import { z } from "zod";
-import { MIRV_BASE_COST } from "../../configuration/EngineConfig";
 import { Attack, Game, Player, Unit } from "../../game/Game";
 import type {
   SnapshotReader,
@@ -1223,7 +1222,10 @@ export class NationStructureBehavior implements NukeFund {
     let reserve = this.startingNukeReserve();
     for (const type of NUKE_TYPES) {
       if (reserve <= 0n) return 0n;
-      const price = type === UnitType.MIRV ? MIRV_BASE_COST : this.cost(type);
+      const price =
+        type === UnitType.MIRV
+          ? BigInt(this.game.config().unitDef(type).cost?.base ?? 0)
+          : this.cost(type);
       reserve -= BigInt(this.player.unitsConstructed(type)) * price;
     }
     return reserve > 0n ? reserve : 0n;

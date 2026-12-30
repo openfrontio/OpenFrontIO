@@ -15,9 +15,9 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameConfig, TeamCountConfig } from "@openfront/engine-api/Schemas";
-import { SAM_CONSTRUCTION_TICKS } from "@openfront/engine-lib/configuration/Config";
 import { namedTeamSize } from "@openfront/engine-lib/game/TeamAssignment";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
+import { CORE_UNITS } from "@openfront/engine-lib/units/CoreUnits";
 import { mapPlayerCounts } from "@openfront/shared/MapPlayerCounts";
 import { ScheduledPublicGameType } from "@openfront/shared/WireSchemas";
 import { logger } from "./Logger";
@@ -875,7 +875,7 @@ export class MapPlaylist {
     if (startingGold !== undefined && startingGold >= 25_000_000)
       return 150 * 10;
     if (startingGold !== undefined && startingGold >= 5_000_000)
-      return SAM_CONSTRUCTION_TICKS + 15 * 10;
+      return CORE_UNITS[UnitType.SAMLauncher].constructionDuration + 15 * 10;
     return 5 * 10;
   }
 

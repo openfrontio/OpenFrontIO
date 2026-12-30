@@ -13,7 +13,8 @@ import { PlayerLike } from "@openfront/engine-api/game/ReadViews";
 import { TeamCountConfig } from "@openfront/engine-api/Schemas";
 import { NukeType } from "@openfront/engine-api/StatsSchemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
-import { exp, log, pow2 } from "@openfront/engine-lib/DetMath";
+import { exp, log } from "@openfront/engine-lib/DetMath";
+import { unitPrice } from "@openfront/engine-lib/units/UnitRegistry";
 import {
   assertNever,
   sigmoid,
@@ -55,9 +56,6 @@ export interface AttackLogicResult {
 }
 
 // attackLogic tunables
-/** The first MIRV's price; each MIRV launched raises it */
-export const MIRV_BASE_COST = 25_000_000n;
-
 const LARGE_TERRITORY_MIDPOINT = 300_000;
 const LARGE_TERRITORY_STEEPNESS = 2.5;
 // Floors: a huge attacker's bonus bottoms at 0.3x (losses; speed uses the
@@ -348,65 +346,31 @@ export class EngineConfig extends Config {
   }
 
   private unitCost(type: UnitType): EngineUnitInfo["cost"] {
-    switch (type) {
-      case UnitType.Warship:
-        return this.costWrapper(
-          (numUnits: number) => Math.min(1_000_000, (numUnits + 1) * 250_000),
-          UnitType.Warship,
-        );
-      case UnitType.Port:
-        return this.costWrapper(
-          (numUnits: number) => Math.min(1_000_000, pow2(numUnits) * 125_000),
-          UnitType.Port,
-          UnitType.Factory,
-        );
-      case UnitType.AtomBomb:
-        return this.costWrapper(() => 750_000, UnitType.AtomBomb);
-      case UnitType.HydrogenBomb:
-        return this.costWrapper(() => 5_000_000, UnitType.HydrogenBomb);
-      case UnitType.MIRV:
-        return (game: Game, player: Player) => {
-          if (
-            player.type() === PlayerType.Human &&
-            this.hasInfiniteGoldFor(player)
-          ) {
-            return 0n;
-          }
-          return MIRV_BASE_COST + BigInt(game.mirvsLaunched()) * 15_000_000n;
-        };
-      case UnitType.MissileSilo:
-        return this.costWrapper(() => 1_000_000, UnitType.MissileSilo);
-      case UnitType.DefensePost:
-        return this.costWrapper(
-          (numUnits: number) => Math.min(250_000, (numUnits + 1) * 50_000),
-          UnitType.DefensePost,
-        );
-      case UnitType.SAMLauncher:
-        return this.costWrapper(
-          (numUnits: number) => Math.min(3_000_000, (numUnits + 1) * 1_500_000),
-          UnitType.SAMLauncher,
-        );
-      case UnitType.City:
-        return this.costWrapper(
-          (numUnits: number) => Math.min(1_000_000, pow2(numUnits) * 125_000),
-          UnitType.City,
-        );
-      case UnitType.Factory:
-        return this.costWrapper(
-          (numUnits: number) => Math.min(1_000_000, pow2(numUnits) * 125_000),
-          UnitType.Factory,
-          UnitType.Port,
-        );
-      case UnitType.TransportShip:
-      case UnitType.Shell:
-      case UnitType.SAMMissile:
-      case UnitType.MIRVWarhead:
-      case UnitType.TradeShip:
-      case UnitType.Train:
-        return () => 0n;
-      default:
-        assertNever(type);
-    }
+    const cost = this.unitDef(type).cost;
+    if (cost === undefined) return () => 0n;
+
+    const counts = cost.counts ?? [type];
+    return (game: Game, player: Player, extraUnits: number = 0) => {
+      if (
+        player.type() === PlayerType.Human &&
+        this.hasInfiniteGoldFor(player)
+      ) {
+        return 0n;
+      }
+      if (counts === "mirvsLaunched") {
+        return BigInt(unitPrice(cost, game.mirvsLaunched()));
+      }
+      const numUnits = counts.reduce(
+        (acc, counted) =>
+          acc +
+          Math.min(
+            player.unitsOwned(counted),
+            player.unitsConstructed(counted),
+          ),
+        0,
+      );
+      return BigInt(unitPrice(cost, numUnits + extraUnits));
+    };
   }
 
   private hasInfiniteTroopsForInfo(playerInfo: PlayerInfo): boolean {
@@ -444,27 +408,6 @@ export class EngineConfig extends Config {
       return base + BigInt(hc.startingGold);
     }
     return base;
-  }
-
-  private costWrapper(
-    costFn: (units: number) => number,
-    ...types: UnitType[]
-  ): (g: Game, p: Player, extraUnits?: number) => bigint {
-    return (game: Game, player: Player, extraUnits: number = 0) => {
-      if (
-        player.type() === PlayerType.Human &&
-        this.hasInfiniteGoldFor(player)
-      ) {
-        return 0n;
-      }
-      const numUnits = types.reduce(
-        (acc, type) =>
-          acc +
-          Math.min(player.unitsOwned(type), player.unitsConstructed(type)),
-        0,
-      );
-      return BigInt(costFn(numUnits + extraUnits));
-    };
   }
 
   defaultDonationAmount(sender: PlayerLike): number {
