@@ -31,6 +31,8 @@ import {
   markMessageSeen,
   markNoticeSeen,
 } from "./Api";
+import { androidAppOffer } from "./AppHandoff";
+import type { AppHandoffModal } from "./AppHandoffModal";
 import {
   getDesktopSessionState,
   reauthAfterPortalChange,
@@ -419,6 +421,7 @@ class Client {
   private rewardsModal: RewardsModal;
   private steamLinkModal: SteamLinkModal;
   private steamHandoffModal: SteamHandoffModal | null = null;
+  private appHandoffModal: AppHandoffModal | null = null;
   // The Steam link modal loads on demand (see LazyModals), so it's opened
   // through this, which loads it first.
   private readonly steamLink: PendingLinkModal = {
@@ -431,7 +434,7 @@ class Client {
       await this.steamLinkModal?.openForCodeEntry();
     },
   };
-  private steamHandoffDeclinedFor: string | null = null;
+  private handoffDeclinedFor: string | null = null;
   private mostRecentJoinEvent: number;
   // A join the player has committed to but that has not reached a lobbyHandle
   // yet. `lobbyHandle` alone does not cover this: a public-lobby join awaits
@@ -916,6 +919,7 @@ class Client {
     }
 
     this.steamHandoffModal = document.querySelector("steam-handoff-modal");
+    this.appHandoffModal = document.querySelector("app-handoff-modal");
 
     // Assigned before the userAuth() await below, which can take seconds (on
     // Poki it waits on the SDK): the join-lobby listener is already live, and
@@ -1621,6 +1625,7 @@ class Client {
       "token-login",
       "steam-link-modal",
       "steam-handoff-modal",
+      "app-handoff-modal",
       "jj-pack-modal",
       "matchmaking-modal",
       "clan-modal",
@@ -1803,6 +1808,41 @@ class Client {
     }
   }
 
+  // Offers to join a lobby link in the Steam app or the Android app instead,
+  // when there is one to offer. Returns whether it did; "Play in browser"
+  // then re-runs handleUrl, which joins here.
+  private offerHandoff(lobbyId: string): boolean {
+    const decline = () => {
+      this.handoffDeclinedFor = lobbyId;
+      void this.handleUrl();
+    };
+    const show = (tag: string, offer: () => void) => {
+      loadModal(tag).then(offer, (err) => {
+        // Join in the browser rather than leave the link doing nothing.
+        console.error(`${tag} failed to load:`, err);
+        decline();
+      });
+    };
+    const steam = steamHandoffMode(this.userSettings, window.location.search);
+    const steamModal = this.steamHandoffModal;
+    if (steam !== "none" && steamModal !== null) {
+      show("steam-handoff-modal", () =>
+        steamModal.offer(lobbyId, steam, decline),
+      );
+      return true;
+    }
+    const app = androidAppOffer(
+      window.location.hostname,
+      window.location.search,
+    );
+    const appModal = this.appHandoffModal;
+    if (app !== null && appModal !== null) {
+      show("app-handoff-modal", () => appModal.offer(lobbyId, app, decline));
+      return true;
+    }
+    return false;
+  }
+
   private async handleUrl() {
     // Portals carry the invite in their own URL, not our hash.
     if (gamePortal.isOnGamePortal()) {
@@ -1950,24 +1990,7 @@ class Client {
     const lobbyId =
       pathMatch && GAME_ID_REGEX.test(pathMatch[1]) ? pathMatch[1] : null;
     if (lobbyId) {
-      const handoff =
-        this.steamHandoffDeclinedFor === lobbyId
-          ? "none"
-          : steamHandoffMode(this.userSettings, window.location.search);
-      if (handoff !== "none" && this.steamHandoffModal !== null) {
-        const modal = this.steamHandoffModal;
-        const decline = () => {
-          this.steamHandoffDeclinedFor = lobbyId;
-          void this.handleUrl();
-        };
-        loadModal("steam-handoff-modal").then(
-          () => modal.offer(lobbyId, handoff, decline),
-          (err) => {
-            // Join in the browser rather than leave the link doing nothing.
-            console.error("steam-handoff-modal failed to load:", err);
-            decline();
-          },
-        );
+      if (this.handoffDeclinedFor !== lobbyId && this.offerHandoff(lobbyId)) {
         return;
       }
       // Joining needs the API's server list (multi-server v2): the id's

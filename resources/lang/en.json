@@ -196,6 +196,14 @@
   "account_settings_modal": {
     "title": "Account Settings"
   },
+  "app_handoff": {
+    "launched": "Opening this lobby in the OpenFront app. If you don't have it yet, Google Play opens so you can install it.",
+    "open_in_app": "Open in the app",
+    "play_in_browser": "Play in browser",
+    "prompt": "OpenFront has an Android app. Where do you want to join this lobby?",
+    "title": "Join Lobby",
+    "try_again": "Try again"
+  },
   "ban_notice": {
     "appeal_prompt": "Think this is a mistake or want to appeal?",
     "category": {
