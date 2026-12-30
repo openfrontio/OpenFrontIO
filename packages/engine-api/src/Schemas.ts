@@ -227,13 +227,13 @@ export const DoomsdayClockConfigSchema = z.object({
 });
 
 // Overtime (anti-stalemate). After startMinutes of game time the tile share
-// required to win drops steadily from the 80% base at a fixed rate (see
-// OVERTIME_DEFAULTS in Config.ts), so the leading side eventually crosses the
-// shrinking bar and a stalled game is guaranteed to end. Only `enabled` and
-// `startMinutes` are wire-configurable.
+// required to win drops steadily from the 80% base by dropPercentPerMinute
+// (defaults in OVERTIME_DEFAULTS in Config.ts), so the leading side eventually
+// crosses the shrinking bar and a stalled game is guaranteed to end.
 export const OvertimeConfigSchema = z.object({
   enabled: z.boolean().optional(),
   startMinutes: zb.uint({ min: 1, max: 120 }).optional(),
+  dropPercentPerMinute: zb.uint({ min: 1, max: 10 }).optional(),
 });
 
 // 8–10: today's ids are 8 chars; multi-server ids (docs/MultiServer.md) will

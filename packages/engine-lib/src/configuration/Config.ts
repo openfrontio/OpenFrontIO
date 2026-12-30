@@ -76,8 +76,7 @@ const PERCENT_TILES_OWNED_TO_WIN = 80;
 // Overtime tunables (anti-stalemate). Off unless enabled in GameConfig.
 // After startMinutes the percentage of tiles required to win falls from the
 // base by dropPercentPerMinute, with no floor: the bar keeps sinking until the
-// leading side crosses it, so a stalled game always ends. Only `enabled` and
-// `startMinutes` are wire-configurable.
+// leading side crosses it, so a stalled game always ends.
 const OVERTIME_DEFAULTS = {
   enabled: false,
   startMinutes: 30,
@@ -139,8 +138,7 @@ export class Config {
     return {
       enabled: c?.enabled ?? d.enabled,
       startMinutes: c?.startMinutes ?? d.startMinutes,
-      // The drop rate is internal (not wire-configurable): always the default.
-      dropPercentPerMinute: d.dropPercentPerMinute,
+      dropPercentPerMinute: c?.dropPercentPerMinute ?? d.dropPercentPerMinute,
     };
   }
   spawnImmunityDuration(): Tick {
