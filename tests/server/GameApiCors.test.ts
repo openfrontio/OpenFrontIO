@@ -419,8 +419,34 @@ describe("applyGameApiCorsHeaders with a load balancer site host", () => {
     applyGameApiCorsHeaders("https://openfront.io", setHeader);
     expect(headers.has("Access-Control-Allow-Origin")).toBe(false);
   });
+});
 
-  test("allows the iOS app's capacitor origin for the site host", () => {
+describe("applyGameApiCorsHeaders and the mobile apps", () => {
+  // The apps' WebViews serve from the API audience's hostname: Android as
+  // https://<domain>, iOS as capacitor://<domain>. On staging that is not the
+  // site host, which is the branch page.
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("allows both apps' origins on the staging main deployment", () => {
+    vi.stubEnv("DOMAIN", "openfront.dev");
+    vi.stubEnv("GAME_DOMAIN", "server.openfront.dev");
+    vi.stubEnv("SUBDOMAIN", "main");
+    vi.stubEnv("SITE_HOST", "main.openfront.dev");
+    for (const origin of [
+      "https://openfront.dev",
+      "capacitor://openfront.dev",
+    ]) {
+      const { headers, setHeader } = collect();
+      applyGameApiCorsHeaders(origin, setHeader);
+      expect(headers.get("Access-Control-Allow-Origin")).toBe(origin);
+    }
+  });
+
+  test("allows the iOS app's origin in prod", () => {
+    vi.stubEnv("DOMAIN", "openfront.io");
+    vi.stubEnv("SUBDOMAIN", "blue");
     vi.stubEnv("SITE_HOST", "openfront.io");
     const { headers, setHeader } = collect();
     applyGameApiCorsHeaders("capacitor://openfront.io", setHeader);
@@ -430,9 +456,12 @@ describe("applyGameApiCorsHeaders with a load balancer site host", () => {
   });
 
   test("does not allow a capacitor origin for another host", () => {
+    vi.stubEnv("DOMAIN", "openfront.io");
+    vi.stubEnv("SUBDOMAIN", "blue");
     vi.stubEnv("SITE_HOST", "openfront.io");
     for (const origin of [
       "capacitor://evil.openfront.io",
+      "capacitor://blue.openfront.io",
       "capacitor://other.example",
     ]) {
       const { headers, setHeader } = collect();
@@ -441,11 +470,18 @@ describe("applyGameApiCorsHeaders with a load balancer site host", () => {
     }
   });
 
-  test("allows no capacitor origin without a site host", () => {
+  test("allows no app origin without a domain", () => {
+    vi.stubEnv("DOMAIN", "");
     vi.stubEnv("SITE_HOST", "");
-    const { headers, setHeader } = collect();
-    applyGameApiCorsHeaders("capacitor://openfront.io", setHeader);
-    expect(headers.has("Access-Control-Allow-Origin")).toBe(false);
+    for (const origin of [
+      "capacitor://",
+      "https://",
+      "capacitor://localhost",
+    ]) {
+      const { headers, setHeader } = collect();
+      applyGameApiCorsHeaders(origin, setHeader);
+      expect(headers.has("Access-Control-Allow-Origin")).toBe(false);
+    }
   });
 });
 

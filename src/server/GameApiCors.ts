@@ -12,16 +12,21 @@ function isAllowedOrigin(origin: string): boolean {
   if (origin === DESKTOP_APP_ORIGIN) return true;
   const siteHost = ServerEnv.siteHost();
   if (siteHost !== undefined && origin === `https://${siteHost}`) return true;
-  // The iOS app's WebView serves the same site from `capacitor://<site host>`
-  // (the desktop repo's apps/mobile/capacitor.config.js). Android serves
-  // from `https://<site host>`, which the line above already allows.
-  if (siteHost !== undefined && origin === `capacitor://${siteHost}`) {
-    return true;
-  }
 
   // Replay shell host: replay.openfront.io (or replay.<domain>)
   const audience = ServerEnv.domain();
   if (audience && origin === `https://replay.${audience}`) return true;
+  // The mobile apps' WebViews serve from the API audience's hostname (the
+  // desktop repo's apps/mobile/flavors.js): Android as `https://<domain>`,
+  // iOS as `capacitor://<domain>`. In prod that is also the site host; on
+  // staging it is `openfront.dev`, while this server's site host is its
+  // branch page (`main.openfront.dev`).
+  if (
+    audience &&
+    (origin === `https://${audience}` || origin === `capacitor://${audience}`)
+  ) {
+    return true;
+  }
   // This server's own game host — harmless (same-origin requests skip CORS)
   // and what a page rendered by this server pins itself to — and its own
   // PAGE host when GAME_DOMAIN splits the two names (`main.openfront.dev`
@@ -52,8 +57,8 @@ function isAllowedOrigin(origin: string): boolean {
  * origins, so every `/api` call the page makes is cross-origin — which is why
  * the page host is allowed here alongside this server's own game host. The
  * desktop client's renderer is cross-origin for a different reason: it loads
- * from `app://openfront`, and so is the iOS app's, from
- * `capacitor://<site host>`. The POSTs send Authorization and Content-Type,
+ * from `app://openfront`, and the mobile apps' from `https://<domain>` and
+ * `capacitor://<domain>`. The POSTs send Authorization and Content-Type,
  * which makes them non-simple, so the browser preflights.
  *
  * Deliberately no `Access-Control-Allow-Credentials`: the play token travels
