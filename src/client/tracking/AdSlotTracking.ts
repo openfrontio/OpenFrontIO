@@ -1,4 +1,4 @@
-import { adGatekeeper } from "./AdGatekeeper";
+import { adGatekeeper } from "../AdGatekeeper";
 import { analytics, type EventTracker } from "./Analytics";
 
 // Ad exposure analytics (OPE-929): one ad_slot event per slot, summing the

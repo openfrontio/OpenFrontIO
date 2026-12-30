@@ -1,11 +1,11 @@
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { analytics } from "../Analytics";
 import { steamLogo } from "../components/SteamLogo";
 import { steamDeluxeUrl, steamStoreUrl } from "../components/SteamWishlist";
 import { usernameText } from "../components/ui/UsernameText";
 import { showInGameConfirm } from "../InGameModal";
+import { analytics } from "../tracking/Analytics";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AnalyticsEvent } from "../../src/client/Analytics";
+import type { AnalyticsEvent } from "../../../src/client/tracking/Analytics";
 import {
   storeItemKey,
   storeOpenSource,
   StoreTracker,
-} from "../../src/client/StoreTracking";
+} from "../../../src/client/tracking/StoreTracking";
 
 type Entry = {
   target: Element;

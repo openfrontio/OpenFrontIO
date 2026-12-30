@@ -1,6 +1,13 @@
 import { base64url } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { uuidToBase64url } from "../../packages/shared/src/Base64";
+import { uuidToBase64url } from "../../../packages/shared/src/Base64";
+import { getApiBase } from "../../../src/client/ApiBase";
+import {
+  clearLocalSession,
+  peekAuthHeader,
+  userAuth,
+} from "../../../src/client/Auth";
+import { ClientEnv } from "../../../src/client/ClientEnv";
 import {
   analyticsPlatform,
   EventTracker,
@@ -9,14 +16,7 @@ import {
   type EventsBody,
   type SendResult,
   withClientPlatform,
-} from "../../src/client/Analytics";
-import { getApiBase } from "../../src/client/ApiBase";
-import {
-  clearLocalSession,
-  peekAuthHeader,
-  userAuth,
-} from "../../src/client/Auth";
-import { ClientEnv } from "../../src/client/ClientEnv";
+} from "../../../src/client/tracking/Analytics";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

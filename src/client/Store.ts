@@ -147,7 +147,7 @@ import {
   CUSTOM_AMOUNT_ITEM_KEY,
   StoreTracker,
   storeOpenSource,
-} from "./StoreTracking";
+} from "./tracking/StoreTracking";
 import { lastUserMeResponse } from "./UserMeBroadcast";
 import type { UsernameInput } from "./UsernameInput";
 import { translateText } from "./Utils";

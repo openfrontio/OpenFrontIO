@@ -9,7 +9,7 @@ import {
   loginFailReason,
   noteLoginSucceeded,
   trackLoginFail,
-} from "./LoginTracking";
+} from "./tracking/LoginTracking";
 import { translateText } from "./Utils";
 
 // Sign in with Apple, on the website (OPE-852) and in the iOS app (OPE-838).

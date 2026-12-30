@@ -1,18 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AdblockState } from "../../src/client/AdGatekeeper";
+import type { AdblockState } from "../../../src/client/AdGatekeeper";
 import {
   EventTracker,
   type AnalyticsEvent,
   type EventsBody,
   type SendResult,
-} from "../../src/client/Analytics";
+} from "../../../src/client/tracking/Analytics";
 import {
   AnalyticsSession,
   firstSession,
   isRevisit,
   sessionEntry,
   type AdblockSource,
-} from "../../src/client/AnalyticsSession";
+} from "../../../src/client/tracking/AnalyticsSession";
 
 const HOST = "openfront.io";
 

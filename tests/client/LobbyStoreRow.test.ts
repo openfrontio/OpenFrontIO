@@ -27,8 +27,10 @@ const tracker = vi.hoisted(() => ({
   dispose: vi.fn(),
 }));
 
-vi.mock("../../src/client/StoreTracking", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/StoreTracking")>()),
+vi.mock("../../src/client/tracking/StoreTracking", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../src/client/tracking/StoreTracking")
+  >()),
   StoreTracker: class {
     observe = tracker.observe;
     click = tracker.click;

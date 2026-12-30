@@ -5,7 +5,7 @@ import type {
 } from "@openfront/shared/CosmeticSchemas";
 import type { ResolvedCosmetic } from "./Cosmetics";
 import { storeGroups } from "./FeaturedPicks";
-import { storeItemKey } from "./StoreTracking";
+import { storeItemKey } from "./tracking/StoreTracking";
 
 // The calendar season's Featured row (cosmetics.json `seasonal`): Christmas,
 // Halloween or Valentine's Day. Display only; the API picks the keys.

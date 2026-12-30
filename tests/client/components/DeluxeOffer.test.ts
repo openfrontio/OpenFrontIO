@@ -4,7 +4,7 @@ import type { DeluxeOffer } from "../../../src/client/components/deluxe/DeluxeOf
 import { hideFloatingTooltip } from "../../../src/client/components/FloatingTooltip";
 
 const track = vi.hoisted(() => vi.fn());
-vi.mock("../../../src/client/Analytics", () => ({
+vi.mock("../../../src/client/tracking/Analytics", () => ({
   analytics: () => ({ track }),
   analyticsPlatform: () => "web",
 }));

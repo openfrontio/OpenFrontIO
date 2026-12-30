@@ -10,8 +10,8 @@ import {
 } from "../Api";
 import { userAuth } from "../Auth";
 import { gamePortal } from "../GamePortal";
-import { openSignIn } from "../LoginTracking";
 import type { MatchmakingMode } from "../Matchmaking";
+import { openSignIn } from "../tracking/LoginTracking";
 import { translateText } from "../Utils";
 import { BaseModal } from "./BaseModal";
 import { seasonTiming } from "./ffaRating/FfaSeason";

@@ -19,6 +19,8 @@ import {
 } from "./DesktopShell";
 import { gamePortal, type GamePortalName } from "./GamePortal";
 import { showInGameAlert } from "./InGameModal";
+import type { SteamTicketResult } from "./SteamSDK";
+import { steamSDK } from "./SteamSDK";
 import {
   loginBody,
   loginFailReason,
@@ -26,9 +28,7 @@ import {
   noteLoginSucceeded,
   trackGuestSignedIn,
   trackLoginFail,
-} from "./LoginTracking";
-import type { SteamTicketResult } from "./SteamSDK";
-import { steamSDK } from "./SteamSDK";
+} from "./tracking/LoginTracking";
 import { generateCryptoRandomUUID, translateText } from "./Utils";
 
 export type UserAuth = { jwt: string; claims: TokenPayload } | false;

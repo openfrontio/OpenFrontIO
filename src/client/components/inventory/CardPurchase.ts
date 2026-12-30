@@ -10,7 +10,7 @@ import {
   trackStoppedTap,
 } from "../../Cosmetics";
 import { showInGameAlert } from "../../InGameModal";
-import { openSignIn } from "../../LoginTracking";
+import { openSignIn } from "../../tracking/LoginTracking";
 import { translateText } from "../../Utils";
 import type { CardItem, CardItemType } from "../card/CardItems";
 

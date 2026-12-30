@@ -17,7 +17,6 @@ import { GameStartAlertController } from "./components/GameStartAlertController"
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
 import { broadcastFreshUserMe } from "./Cosmetics";
 import { gamePortal } from "./GamePortal";
-import { openSignIn } from "./LoginTracking";
 import type { JoinLobbyEvent } from "./Main";
 import {
   ensureServerList,
@@ -25,6 +24,7 @@ import {
   redirectToGameVersion,
 } from "./ServerList";
 import { describeSocketClose } from "./SocketClose";
+import { openSignIn } from "./tracking/LoginTracking";
 import type { UsernameInput } from "./UsernameInput";
 import { translateText } from "./Utils";
 

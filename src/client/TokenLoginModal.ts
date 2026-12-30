@@ -5,7 +5,7 @@ import { BaseModal } from "./components/BaseModal";
 import { modalHeader } from "./components/ui/ModalHeader";
 import "./components/Difficulties";
 import { showInGameAlert } from "./InGameModal";
-import { trackEmailLoginFail } from "./LoginTracking";
+import { trackEmailLoginFail } from "./tracking/LoginTracking";
 import { translateText } from "./Utils";
 
 @customElement("token-login")

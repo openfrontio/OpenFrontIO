@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // sent or what stopped it. Cash buys are covered with trackCheckout
 // (CheckoutTracking.test.ts).
 
-vi.mock("../../src/client/Api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/Api")>()),
+vi.mock("../../../src/client/Api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/client/Api")>()),
   getUserMe: vi.fn(),
   invalidateUserMe: vi.fn(),
   purchaseWithCurrency: vi.fn(),
@@ -16,32 +16,34 @@ const auth = vi.hoisted(() => ({
   signedOut: false,
   publicId: null as string | null,
 }));
-vi.mock("../../src/client/Auth", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/Auth")>()),
+vi.mock("../../../src/client/Auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/client/Auth")>()),
   userAuth: vi.fn(async () =>
     auth.session ? { jwt: "j", claims: {} } : false,
   ),
   knownSignedOut: vi.fn(() => auth.signedOut),
   currentPublicId: vi.fn(() => auth.publicId),
 }));
-vi.mock("../../src/client/InGameModal", () => ({
+vi.mock("../../../src/client/InGameModal", () => ({
   showInGameAlert: vi.fn().mockResolvedValue(true),
   showInGameConfirm: vi.fn().mockResolvedValue(true),
 }));
 const tracked = vi.hoisted(() => [] as Record<string, unknown>[]);
-vi.mock("../../src/client/Analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/client/Analytics")>()),
+vi.mock("../../../src/client/tracking/Analytics", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/client/tracking/Analytics")
+  >()),
   analytics: () => ({
     track: (e: Record<string, unknown>) => tracked.push(e),
   }),
 }));
 
 const { getUserMe, purchaseCosmeticPack, purchaseWithCurrency } =
-  await import("../../src/client/Api");
+  await import("../../../src/client/Api");
 const { checkInPlacePurchase, purchaseCosmetic, purchaseCosmeticInPlace } =
-  await import("../../src/client/Cosmetics");
+  await import("../../../src/client/Cosmetics");
 const { checkCardPurchase } =
-  await import("../../src/client/components/inventory/CardPurchase");
+  await import("../../../src/client/components/inventory/CardPurchase");
 
 const STORM = {
   type: "cardBackground",

@@ -1,6 +1,6 @@
 import type { GameXpResponse } from "@openfront/shared/ApiSchemas";
+import type { GameXpPanelState } from "../components/GameXpPanel";
 import { analytics, type EventTracker } from "./Analytics";
-import type { GameXpPanelState } from "./components/GameXpPanel";
 
 // Progression analytics (OPE-942): whether players look at their level and
 // XP at all. A progression_view when a Progression tab shows, and an

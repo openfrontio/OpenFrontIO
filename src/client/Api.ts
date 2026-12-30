@@ -74,7 +74,6 @@ import jingleJamFallback from "resources/jinglejam.json";
 import newsItemsFallback from "resources/news.json";
 import streamsFallback from "resources/streams.json";
 import { z } from "zod";
-import { withClientPlatform } from "./Analytics";
 import { getApiBase, getAudience } from "./ApiBase";
 import {
   getAuthHeader,
@@ -86,15 +85,16 @@ import {
   sessionSubOf,
   userAuth,
 } from "./Auth";
+import { ClientEnv } from "./ClientEnv";
+import type { CardItemType } from "./components/card/CardItems";
+import { ensureServerList } from "./ServerList";
+import { withClientPlatform } from "./tracking/Analytics";
 import {
   currencyOf,
   endFromCurrencyResult,
   trackCheckout,
-} from "./CheckoutTracking";
-import { ClientEnv } from "./ClientEnv";
-import type { CardItemType } from "./components/card/CardItems";
-import { ensureServerList } from "./ServerList";
-import { storeItemKey } from "./StoreTracking";
+} from "./tracking/CheckoutTracking";
+import { storeItemKey } from "./tracking/StoreTracking";
 import { UserSettings } from "./UserSettings";
 
 export async function fetchPlayerById(

@@ -36,7 +36,7 @@ vi.mock("../../src/client/Auth", () => ({
   getPersistentID: () => "8f1d2c3e-4b5a-4c6d-8e7f-90a1b2c3d4e5",
 }));
 const analyticsMock = vi.hoisted(() => ({ track: vi.fn(), flush: vi.fn() }));
-vi.mock("../../src/client/Analytics", async (importOriginal) => ({
+vi.mock("../../src/client/tracking/Analytics", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   analytics: () => analyticsMock,
 }));

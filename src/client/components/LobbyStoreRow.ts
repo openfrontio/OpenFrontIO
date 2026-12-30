@@ -17,7 +17,7 @@ import { showInGameAlert } from "../InGameModal";
 import { serverNow } from "../ServerClock";
 import { type PricedItem, shownPrice } from "../ShownPrice";
 import { availableAt } from "../StoreAvailability";
-import { StoreTracker } from "../StoreTracking";
+import { StoreTracker } from "../tracking/StoreTracking";
 import { translateText } from "../Utils";
 import {
   cosmeticDisplayName,
