@@ -3,6 +3,7 @@ import fs from "fs";
 import { createRequire } from "module";
 import os from "os";
 import path from "path";
+import { build } from "vite";
 import { afterAll, describe, expect, test } from "vitest";
 import { CHECKS_DTS, indexDts } from "../scripts/cosmeticPreviewTypes";
 import * as checksEntry from "../src/client/cosmetic-preview/checks";
@@ -138,6 +139,8 @@ both<typeof D.EFFECT_SETTINGS, typeof R.EFFECT_SETTINGS>(id, id);
 both<typeof D.effectStyle, typeof R.effectStyle>(id, id);
 both<typeof D.perBomb, typeof R.perBomb>(id, id);
 both<typeof D.checkEffectAttributes, typeof R.checkEffectAttributes>(id, id);
+both<typeof D.effectLimits, typeof R.effectLimits>(id, id);
+both<D.EffectLimits, R.EffectLimits>(id, id);
 both<D.PerBomb<number>, R.PerBomb<number>>(id, id);
 both<D.EffectSetting, R.EffectSetting>(id, id);
 both<D.EffectStyle, R.EffectStyle>(id, id);
@@ -170,6 +173,8 @@ same<typeof D.EFFECT_SETTINGS, typeof R.EFFECT_SETTINGS>(true);
 same<typeof D.effectStyle, typeof R.effectStyle>(true);
 same<typeof D.perBomb, typeof R.perBomb>(true);
 same<typeof D.checkEffectAttributes, typeof R.checkEffectAttributes>(true);
+same<typeof D.effectLimits, typeof R.effectLimits>(true);
+same<D.EffectLimits, R.EffectLimits>(true);
 same<D.PerBomb<number>, R.PerBomb<number>>(true);
 same<D.EffectSetting, R.EffectSetting>(true);
 same<D.EffectStyle, R.EffectStyle>(true);
@@ -329,6 +334,7 @@ checkCardBackground(files, {}, { allowedLayerHosts: "https://cdn.example.com" })
         "CardIssueCode",
         "CardLayerAnimation",
         "EffectKind",
+        "EffectLimits",
         "EffectSetting",
         "EffectStyle",
         "LayerSrcOptions",
@@ -347,6 +353,40 @@ checkCardBackground(files, {}, { allowedLayerHosts: "https://cdn.example.com" })
     ]);
   });
 });
+
+// It runs on a host's server, so nothing of the renderer may come along but the
+// two tables that effectLimits() reads.
+test("the checks entry is built without the renderer", async () => {
+  const built = await build({
+    configFile: path.join(root, "vite.cosmetic-preview.config.ts"),
+    logLevel: "silent",
+    build: {
+      write: false,
+      lib: {
+        entry: path.join(
+          root,
+          "src",
+          "client",
+          "cosmetic-preview",
+          "checks.ts",
+        ),
+      },
+    },
+  });
+  const outputs = (Array.isArray(built) ? built : [built]) as {
+    output: { moduleIds?: string[] }[];
+  }[];
+  const ids = outputs
+    .flatMap(({ output }) => output.flatMap((o) => o.moduleIds ?? []))
+    .map((id) => id.split(path.sep).join("/"));
+  const from = (folder: string) =>
+    ids.filter((id) => id.includes(folder)).map((id) => path.basename(id));
+  expect(from("/src/client/cosmetic-preview/")).toEqual(["checks.ts"]);
+  expect(from("/src/client/render/").sort()).toEqual([
+    "BlastLimits.ts",
+    "BlastStyles.ts",
+  ]);
+}, 60_000);
 
 /**
  * The names a module exports, values and types alike, read from its text: the

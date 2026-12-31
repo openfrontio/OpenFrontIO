@@ -25,6 +25,7 @@ function createMockGl() {
     STATIC_DRAW: 0x88e4,
     FLOAT: 0x1406,
     TRIANGLES: 0x0004,
+    isContextLost: () => false,
     createShader: vi.fn(() => ({}) as WebGLShader),
     shaderSource: vi.fn(),
     compileShader: vi.fn(),
