@@ -2026,6 +2026,10 @@ export type SteamFinalizeResponse = z.infer<typeof SteamFinalizeResponseSchema>;
 // purchase is credited when it completes). A refusal is a 409, not a 200.
 export const GoogleFinalizeResponseSchema = z.object({
   status: z.enum(["settled", "pending"]),
+  // On "settled": true when this post credited the purchase, false when an
+  // earlier one (or Google's notification) did. Absent from an API that
+  // predates it.
+  credited: z.boolean().optional(),
 });
 
 // A saved singleplayer game (/users/@me/saved_games, /public/saved_games).

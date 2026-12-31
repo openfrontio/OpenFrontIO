@@ -63,6 +63,15 @@ describe("finalizeGooglePurchase", () => {
     expect(JSON.parse(init.body)).toEqual({ purchaseToken: "secret-token" });
   });
 
+  it.each([true, false])("passes credited: %s through", async (credited) => {
+    fetchSpy.mockResolvedValue(response(200, { status: "settled", credited }));
+    expect(await finalizeGooglePurchase("secret-token")).toEqual({
+      ok: true,
+      status: "settled",
+      credited,
+    });
+  });
+
   it("passes pending through", async () => {
     fetchSpy.mockResolvedValue(response(200, { status: "pending" }));
     expect(await finalizeGooglePurchase("secret-token")).toEqual({

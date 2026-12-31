@@ -699,13 +699,26 @@ export async function fetchPlayPrices(
 // for it to finish.
 let playPurchaseInFlight = false;
 let playDrainAfterPurchase: string | null = null;
+// Whether any post has credited a purchase since the running purchase began:
+// a drain pass already running when the player tapped, or a follow-up post
+// for the same product, can credit the very purchase Play then answers
+// already_owned for.
+let playCreditedDuringPurchase = false;
+let playPurchaseProductId: string | null = null;
 
 /**
- * The server's answer to one token a drain pass posted. "pending" includes a
- * purchase it could not decide yet; "refused" one it will never credit. The
- * bridge does not say which product a token is for.
+ * The server's answer to one token a drain pass posted. "credited" is a
+ * purchase this post credited, "settled" one credited earlier (or by an API
+ * that does not say which). "pending" includes a purchase it could not decide
+ * yet; "refused" one it will never credit. The bridge does not say which
+ * product a token is for.
  */
-type PlayDrainAnswer = "settled" | "pending" | "wrong_account" | "refused";
+type PlayDrainAnswer =
+  | "credited"
+  | "settled"
+  | "pending"
+  | "wrong_account"
+  | "refused";
 
 // The newest pass, the account it drains for, and its answers in order (null
 // when Play could not list the unconsumed purchases).
@@ -734,6 +747,8 @@ export async function startPlayPurchase(
   if (playPurchaseInFlight) return { outcome: "cancelled", quiet: true };
   // Reserved before the first await, like steamPurchaseInFlight.
   playPurchaseInFlight = true;
+  playCreditedDuringPurchase = false;
+  playPurchaseProductId = productId;
   try {
     const userMe = await getUserMe();
     if (userMe === false) return error(translateText("store.login_required"));
@@ -786,6 +801,12 @@ async function buyOnPlay(
       // A list Play could not give says neither, so it is not bought again.
       // The list is read afresh, after the error: a pass already running read
       // it before Play refreshed its cache.
+      //
+      // But a purchase credited since the tap (by this drain, a pass already
+      // running, or a follow-up post for that pack) is the pack the player
+      // tapped for, paid for earlier and only now received: buying again
+      // would open a second payment screen for it. One credited before is still listed only
+      // because its consume failed, so the tap is a new purchase.
       case "already_owned": {
         if (retried) return error(translateText("store.play_rebuy_too_soon"));
         const answers = await startPlayDrain(request.accountId);
@@ -802,6 +823,12 @@ async function buyOnPlay(
         }
         if (all("wrong_account", "refused")) {
           return error(translateText("store.play_purchase_refused"));
+        }
+        if (
+          (answers.length === 0 || all("credited", "settled")) &&
+          playCreditedDuringPurchase
+        ) {
+          return { outcome: "completed" };
         }
         if (answers.length === 0 || all("settled")) {
           return buyOnPlay(billing, request, true);
@@ -821,7 +848,7 @@ async function buyOnPlay(
   const finalized = await finalizeGooglePurchase(purchase.purchaseToken);
   // Not awaited: the purchase answers now, and the follow-up runs on its own.
   if (mayStillSettle(finalized)) {
-    void followUpPlayPurchase(purchase.purchaseToken);
+    void followUpPlayPurchase(purchase.purchaseToken, request.productId);
   }
   if (finalized.ok) {
     return finalized.status === "settled"
@@ -874,11 +901,17 @@ function mayStillSettle(finalized: FinalizeGooglePurchaseResult): boolean {
 }
 
 /** Re-posts the token a few times; refreshes the account once it settles. */
-async function followUpPlayPurchase(token: string): Promise<void> {
+async function followUpPlayPurchase(
+  token: string,
+  productId: string,
+): Promise<void> {
   for (const delay of PLAY_FOLLOW_UP_DELAYS_MS) {
     await new Promise((resolve) => setTimeout(resolve, delay));
     const finalized = await finalizeGooglePurchase(token);
     if (finalized.ok && finalized.status === "settled") {
+      if (finalized.credited === true && productId === playPurchaseProductId) {
+        playCreditedDuringPurchase = true;
+      }
       await refreshAccount();
       return;
     }
@@ -937,7 +970,11 @@ async function runPlayDrain(): Promise<PlayDrainAnswer[] | null> {
   for (const token of unconsumed.purchaseTokens) {
     const finalized = await finalizeGooglePurchase(token);
     if (finalized.ok) {
-      answers.push(finalized.status);
+      const credited =
+        finalized.status === "settled" && finalized.credited === true;
+      // As it arrives: a credit from before the tap is not this purchase's.
+      if (credited) playCreditedDuringPurchase = true;
+      answers.push(credited ? "credited" : finalized.status);
       continue;
     }
     if (finalized.code === "refused") {
@@ -955,7 +992,9 @@ async function runPlayDrain(): Promise<PlayDrainAnswer[] | null> {
       break;
     }
   }
-  if (answers.includes("settled")) await refreshAccount();
+  if (answers.includes("settled") || answers.includes("credited")) {
+    await refreshAccount();
+  }
   return answers;
 }
 
