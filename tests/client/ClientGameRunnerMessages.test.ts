@@ -274,6 +274,7 @@ import {
 } from "../../src/client/InputHandler";
 import { deepAssign, MapRenderer } from "../../src/client/render/gl";
 import { loadCachedTerrainMap } from "../../src/client/TerrainMapFileLoader";
+import { GoToPlayerEvent } from "../../src/client/TransformHandler";
 import { SendHashEvent, Transport } from "../../src/client/Transport";
 import {
   GRAPHICS_KEY,
@@ -1703,6 +1704,42 @@ describe("ClientGameRunner lifecycle idempotency and cleanup", () => {
     expect(worker.cleanup).toHaveBeenCalled();
     vi.advanceTimersByTime(30_000);
     expect(transport.reconnect).not.toHaveBeenCalled();
+  });
+});
+
+describe("ClientGameRunner random spawn camera", () => {
+  it("moves to the player's random spawn once, not again after a reconnect", () => {
+    const eventBus = new EventBus();
+    const goTo = vi.fn();
+    eventBus.on(GoToPlayerEvent, goTo);
+    const updateCallback = vi.fn();
+    const runner = new ClientGameRunner(
+      makeLobbyConfig(true),
+      "c0000001",
+      eventBus.scope(),
+      { initialize: vi.fn(), tick: vi.fn() } as never,
+      { initialize: vi.fn(), destroy: vi.fn() } as never,
+      { updateCallback, rejoinGame: vi.fn(), leaveGame: vi.fn() } as never,
+      { start: vi.fn(), sendTurn: vi.fn(), cleanup: vi.fn() } as never,
+      {
+        config: () => ({ isRandomSpawn: () => true, isReplay: () => false }),
+        isCatchingUp: () => false,
+        inSpawnPhase: () => false,
+        myPlayer: () => ({ hasSpawned: () => true }),
+      } as never,
+      { playBackgroundMusic: vi.fn(), dispose: vi.fn() } as never,
+      { goToPlayer: () => false } as never,
+    );
+    startedRunners.push(runner);
+    runner.start();
+    const onmessage = updateCallback.mock.calls[0][1];
+
+    onmessage({ type: "start", turns: [] });
+    expect(goTo).toHaveBeenCalledTimes(1);
+
+    // The socket dropped and came back: the server sends start again.
+    onmessage({ type: "start", turns: [] });
+    expect(goTo).toHaveBeenCalledTimes(1);
   });
 });
 
