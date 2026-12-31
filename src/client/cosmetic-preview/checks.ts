@@ -26,6 +26,20 @@ export {
   MAX_SET_BYTES,
 } from "@openfront/shared/CardBackgroundChecks";
 export type { LayerSrcOptions } from "@openfront/shared/CardBackgroundChecks";
+// Every cosmetic effect's settings, and the check against them.
+export {
+  checkEffectAttributes,
+  EFFECT_SETTINGS,
+  effectStyle,
+  perBomb,
+} from "@openfront/shared/EffectSettings";
+
+export type {
+  EffectKind,
+  EffectSetting,
+  EffectStyle,
+  PerBomb,
+} from "@openfront/shared/EffectSettings";
 // The card check types, as the package root also exports them, so a server
 // can import everything it needs from this entry.
 export type {

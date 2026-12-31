@@ -134,6 +134,14 @@ both<typeof D.CARD_ART_WIDTH, typeof R.CARD_ART_WIDTH>(id, id);
 both<typeof D.CARD_ART_HEIGHT, typeof R.CARD_ART_HEIGHT>(id, id);
 both<typeof D.MAX_SET_BYTES, typeof R.MAX_SET_BYTES>(id, id);
 both<typeof D.MAX_LAYERS, typeof R.MAX_LAYERS>(id, id);
+both<typeof D.EFFECT_SETTINGS, typeof R.EFFECT_SETTINGS>(id, id);
+both<typeof D.effectStyle, typeof R.effectStyle>(id, id);
+both<typeof D.perBomb, typeof R.perBomb>(id, id);
+both<typeof D.checkEffectAttributes, typeof R.checkEffectAttributes>(id, id);
+both<D.PerBomb<number>, R.PerBomb<number>>(id, id);
+both<D.EffectSetting, R.EffectSetting>(id, id);
+both<D.EffectStyle, R.EffectStyle>(id, id);
+both<D.EffectKind, R.EffectKind>(id, id);
 
 // Identical: also catches an optional member or parameter added on one side.
 type Same<A, B> =
@@ -158,6 +166,14 @@ same<typeof D.CARD_ART_WIDTH, typeof R.CARD_ART_WIDTH>(true);
 same<typeof D.CARD_ART_HEIGHT, typeof R.CARD_ART_HEIGHT>(true);
 same<typeof D.MAX_SET_BYTES, typeof R.MAX_SET_BYTES>(true);
 same<typeof D.MAX_LAYERS, typeof R.MAX_LAYERS>(true);
+same<typeof D.EFFECT_SETTINGS, typeof R.EFFECT_SETTINGS>(true);
+same<typeof D.effectStyle, typeof R.effectStyle>(true);
+same<typeof D.perBomb, typeof R.perBomb>(true);
+same<typeof D.checkEffectAttributes, typeof R.checkEffectAttributes>(true);
+same<D.PerBomb<number>, R.PerBomb<number>>(true);
+same<D.EffectSetting, R.EffectSetting>(true);
+same<D.EffectStyle, R.EffectStyle>(true);
+same<D.EffectKind, R.EffectKind>(true);
 `;
 
 afterAll(() => {
@@ -312,7 +328,11 @@ checkCardBackground(files, {}, { allowedLayerHosts: "https://cdn.example.com" })
         "CardIssue",
         "CardIssueCode",
         "CardLayerAnimation",
+        "EffectKind",
+        "EffectSetting",
+        "EffectStyle",
         "LayerSrcOptions",
+        "PerBomb",
       ].sort(),
     );
   });
