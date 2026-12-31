@@ -16,6 +16,7 @@ import { Executor } from "@openfront/engine/execution/ExecutionManager";
 import { MirvExecution } from "@openfront/engine/execution/MIRVExecution";
 import { MissileSiloExecution } from "@openfront/engine/execution/MissileSiloExecution";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
+import { TransportShipExecution } from "@openfront/engine/execution/TransportShipExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
 import { snapshotGame } from "@openfront/engine/snapshot/GameSnapshot";
 import {
@@ -588,6 +589,25 @@ describe("NukeExecution", () => {
     expect(hbomb?.[BOMB_INDEX_LAUNCH]).toBe(1n);
     expect(hbomb?.[BOMB_INDEX_LAND]).toBe(1n);
   });
+});
+
+test("nuke hits a boat's troops whatever tick they land in", async () => {
+  const info = new PlayerInfo("p", PlayerType.Human, "p", "p");
+  for (let delay = 0; delay < 20; delay++) {
+    const game = await setup("half_land_half_ocean", {}, [info]);
+    const p = game.player("p");
+    for (let y = 0; y < 4; y++) p.conquer(game.ref(7, y));
+    p.setTroops(1000);
+    const nuke = [UnitType.HydrogenBomb, p, game.ref(7, 0)] as const;
+    game.addExecution(
+      new TransportShipExecution(p, game.ref(7, 15), 900),
+      new NukeExecution(...nuke, game.ref(7, 0), -1, delay, true, true),
+    );
+    executeTicks(game, delay + 3);
+    const away = [...p.outgoingAttacks(), ...p.units(UnitType.TransportShip)];
+    const total = away.reduce((sum, a) => sum + a.troops(), p.troops());
+    expect(total, `delay ${delay}`).toBeLessThan(500);
+  }
 });
 
 describe("NukeExecution kill credit", () => {
