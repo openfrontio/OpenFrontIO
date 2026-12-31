@@ -1382,7 +1382,8 @@ export function readSetting(
  * stays out. Any other unknown key is refused.
  *
  * `stored` is what an existing effect holds now. An effect may only have a
- * retired style if it is already stored with it.
+ * retired style if it is already stored with it. While its style and bomb stay
+ * the same, a stored number outside its limits is kept until it is changed.
  */
 export function checkEffectAttributes(
   effectType: EffectType,
@@ -1419,7 +1420,8 @@ export function checkEffectAttributes(
   }
   if (
     !Array.isArray(colors) ||
-    !colors.every((c) => typeof c === "string" && c !== "")
+    // Spread, as every() skips the gaps in a list.
+    ![...colors].every((c) => typeof c === "string" && c !== "")
   ) {
     return refuse("Colours must be a list of colours");
   }
@@ -1449,6 +1451,10 @@ export function checkEffectAttributes(
   const unknown = Object.keys(input).find((key) => !known.has(key));
   if (unknown !== undefined) return refuse(`Unknown setting "${unknown}"`);
 
+  const old =
+    stored?.type === style.type && (!kind.needsBomb || stored.nukeType === bomb)
+      ? stored
+      : undefined;
   for (const s of style.settings) {
     // Only explosions have settings limited to some bombs.
     if (!offersBomb(s, bomb)) continue;
@@ -1456,11 +1462,15 @@ export function checkEffectAttributes(
     if (value === undefined && s.optional) continue;
     const min = perBomb(s.min, bomb);
     const max = perBomb(s.max, bomb);
-    if (typeof value !== "number" || !(value >= min && value <= max)) {
-      return refuse(`${s.label} must be between ${min} and ${max}`);
+    const range = `${s.label} must be between ${min} and ${max}`;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      return refuse(range);
     }
-    if (s.integer && !Number.isInteger(value)) {
-      return refuse(`${s.label} must be a whole number`);
+    if (old?.[s.key] !== value) {
+      if (value < min || value > max) return refuse(range);
+      if (s.integer && !Number.isInteger(value)) {
+        return refuse(`${s.label} must be a whole number`);
+      }
     }
     out[s.key] = value;
   }
