@@ -199,4 +199,47 @@ describe("InviteLobbyModal (/social v1)", () => {
     );
     expect(inviteButtons).toHaveLength(2);
   });
+
+  it("clears stale roster on session-reauth and reloads only after userMeResponse arrives", async () => {
+    modal.open({ lobbyId: "AbCd1234" });
+    await settle(modal);
+    expect(modal.textContent).toContain("Bob");
+    fetchFriendsMock.mockClear();
+    fetchClanMembersMock.mockClear();
+    getUserMeMock.mockClear();
+
+    // Trigger reauth: stale roster is cleared and no immediate fetch happens.
+    document.dispatchEvent(new CustomEvent("session-reauth"));
+    await settle(modal);
+    expect(modal.textContent).not.toContain("Bob");
+    expect(getUserMeMock).not.toHaveBeenCalled();
+    expect(fetchFriendsMock).not.toHaveBeenCalled();
+
+    // Reopening while awaiting the new profile stays in loading without fetching.
+    modal.close();
+    modal.open({ lobbyId: "AbCd1234" });
+    await settle(modal);
+    expect(fetchFriendsMock).not.toHaveBeenCalled();
+
+    // New account profile arrives via userMeResponse -> reload with new account.
+    fetchFriendsMock.mockResolvedValueOnce({
+      results: [{ publicId: "pubNew01", username: "Alice.9999" }],
+      total: 1,
+    });
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: {
+            publicId: "pubOther",
+            username: "Other.0002",
+            clans: [],
+          },
+        },
+      }),
+    );
+    await settle(modal);
+    expect(fetchFriendsMock).toHaveBeenCalledTimes(1);
+    expect(modal.textContent).toContain("Alice");
+    expect(modal.textContent).not.toContain("Bob");
+  });
 });

@@ -137,10 +137,19 @@ describe("GET /api/game/:id", () => {
   });
 
   describe("who may read it", () => {
-    it("answers anyone while no preview key is configured", async () => {
-      const game = makeGame();
+    it("answers anyone with statusInfo and previewInfo while no preview key is configured", async () => {
+      const game = makeGame({ gameType: GameType.Private, maxPlayers: 8 });
       seat(game);
-      expect((await get(game)).statusCode).toBe(200);
+      const res = await get(game);
+      expect(res.statusCode).toBe(200);
+      expect(res.body.started).toBe(false);
+      expect(res.body.playerCount).toBe(2);
+      expect(res.body.maxPlayers).toBe(8);
+      expect(res.body.gameMode).toBe(game.gameConfig.gameMode);
+      expect(res.body.gameMap).toBe(game.gameConfig.gameMap);
+      expect(res.body.gameConfig).toBeDefined();
+      expect(res.body.listed).toBe(false);
+      expect(JSON.stringify(res.body)).not.toContain("StreamerGuy");
     });
 
     it("treats an empty key, as an unset deploy secret leaves it, as unset", async () => {

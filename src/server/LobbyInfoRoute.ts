@@ -20,8 +20,9 @@ import { ServerEnv } from "./ServerEnv";
  *
  * Anyone else gets statusInfo(): started flag, player count, cap, mode, and
  * map — no names, clan tags, levels, or host. While LOBBY_PREVIEW_KEY is unset
- * the check is off and every caller gets previewInfo(), so a deployment can
- * ship this before its Worker sends the key.
+ * the check is off and every caller gets both statusInfo() and previewInfo()
+ * fields, so a deployment can ship this before its Worker sends the key while
+ * invite polling still detects started lobbies and player counts.
  */
 export function registerLobbyInfoRoute(opts: {
   app: express.Express;
@@ -40,7 +41,10 @@ export function registerLobbyInfoRoute(opts: {
       }
 
       const key = ServerEnv.lobbyPreviewKey();
-      if (key !== undefined && !hasPreviewKey(req, key)) {
+      if (key === undefined) {
+        return res.json({ ...game.statusInfo(), ...game.previewInfo() });
+      }
+      if (!hasPreviewKey(req, key)) {
         const persistentId = await persistentIdFromToken(req);
         if (
           persistentId === null ||

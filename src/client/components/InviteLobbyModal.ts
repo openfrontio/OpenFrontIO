@@ -46,6 +46,7 @@ export class InviteLobbyModal extends BaseModal {
   private getInLobbyUsernames: (() => ReadonlySet<string>) | null = null;
   private rosterLoadSeq = 0;
   private sessionGeneration = 0;
+  private awaitingReauthProfile = false;
 
   constructor() {
     super();
@@ -60,9 +61,15 @@ export class InviteLobbyModal extends BaseModal {
         "session-cleared",
         this.handleSessionCleared,
       );
+      const offUserMe = on(
+        document,
+        "userMeResponse",
+        this.handleUserMeResponse,
+      );
       return () => {
         offReauth();
         offCleared();
+        offUserMe();
       };
     });
   }
@@ -70,17 +77,31 @@ export class InviteLobbyModal extends BaseModal {
   private handleSessionReauth = (): void => {
     this.sessionGeneration++;
     this.rosterLoadSeq++;
+    this.awaitingReauthProfile = true;
+    this.friends = [];
+    this.clanGroups = [];
     this.invitedKeys = new Set();
     this.cooldownKeys = new Set();
     this.pendingKeys = new Set();
     if (this.isOpen()) {
-      void this.loadRoster(true);
+      this.loading = true;
+    }
+  };
+
+  private handleUserMeResponse = (event: Event): void => {
+    if (!this.awaitingReauthProfile) return;
+    this.awaitingReauthProfile = false;
+    const detail = (event as CustomEvent<UserMeResponse | false>).detail;
+    if (this.isOpen()) {
+      void this.loadRoster(detail);
     }
   };
 
   private handleSessionCleared = (): void => {
     this.sessionGeneration++;
     this.rosterLoadSeq++;
+    this.awaitingReauthProfile = false;
+    this.loading = false;
     this.friends = [];
     this.clanGroups = [];
     this.invitedKeys = new Set();
@@ -117,6 +138,10 @@ export class InviteLobbyModal extends BaseModal {
         ? inviteArgs.getInLobbyUsernames
         : null;
     this.searchQuery = "";
+    if (this.awaitingReauthProfile) {
+      this.loading = true;
+      return;
+    }
     void this.loadRoster();
   }
 
@@ -149,14 +174,17 @@ export class InviteLobbyModal extends BaseModal {
   /**
    * Loads all pages of friends and clan members for the authenticated player.
    */
-  private async loadRoster(forceFreshProfile = false): Promise<void> {
+  private async loadRoster(
+    profileOverride?: UserMeResponse | false,
+  ): Promise<void> {
     const loadSeq = ++this.rosterLoadSeq;
     this.loading = true;
     try {
-      let userMe: UserMeResponse | false | null = forceFreshProfile
-        ? null
-        : (lastUserMeResponse()?.response ?? null);
-      userMe ??= await getUserMe();
+      let userMe: UserMeResponse | false | null =
+        profileOverride ?? lastUserMeResponse()?.response ?? null;
+      if (profileOverride === undefined) {
+        userMe ??= await getUserMe();
+      }
       if (loadSeq !== this.rosterLoadSeq) return;
       if (!userMe) {
         this.friends = [];
