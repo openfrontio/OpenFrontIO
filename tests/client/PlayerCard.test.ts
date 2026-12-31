@@ -16,6 +16,7 @@ import {
   buildPlayerCardView,
   defaultPlayerCardView,
   formatTracker,
+  formatTrackerValue,
   type PlayerCardView,
 } from "../../src/client/components/card/PlayerCardModel";
 
@@ -166,6 +167,16 @@ describe("formatTracker", () => {
     expect(formatTracker(1234567, true)).toBe("1.2M");
     expect(formatTracker(38912, true)).toBe("38.9k");
     expect(formatTracker(840, true)).toBe("840");
+    expect(formatTracker(999_999_999, true)).toBe("999.9M");
+    expect(formatTracker(8_849_496_377, true)).toBe("8.8B");
+  });
+  it("gold is short even where other stats show in full", () => {
+    expect(formatTrackerValue("gold_earned", 8_849_496_377, false)).toBe(
+      "8.8B",
+    );
+    expect(formatTrackerValue("cities_built", 7429, false)).toBe(
+      (7429).toLocaleString(),
+    );
   });
 });
 
@@ -213,29 +224,33 @@ describe("<player-card>", () => {
   it.each([
     ["cases_reviewed", "Cases"],
     ["players_banned", "Players banned"],
-  ] as const)(
-    "shows the %s staff tracker with its count",
-    async (stat, label) => {
-      const en = (await import("../../resources/lang/en.json")).default as any;
-      expect(en.player_card[`tracker_${stat}`]).toBe(label);
-      await render(
-        buildPlayerCardView(
-          {
-            username: "bob",
-            clanTag: null,
-            badge: null,
-            card: {
-              background: "bg_frontline",
-              trackers: [{ stat, value: 42 }],
-            },
+    ["betrayals", "Betrayals"],
+    ["cities_built", "Cities"],
+    ["gold_earned", "Gold"],
+    ["trade_ships_captured", "Trade ships"],
+    ["warships_sunk", "Warships"],
+    ["nukes_shot_down", "Intercepts"],
+    ["maps_won", "Maps won"],
+  ] as const)("shows the %s tracker with its count", async (stat, label) => {
+    const en = (await import("../../resources/lang/en.json")).default as any;
+    expect(en.player_card[`tracker_${stat}`]).toBe(label);
+    await render(
+      buildPlayerCardView(
+        {
+          username: "bob",
+          clanTag: null,
+          badge: null,
+          card: {
+            background: "bg_frontline",
+            trackers: [{ stat, value: 42 }],
           },
-          COSMETICS,
-        ),
-      );
-      expect(card.textContent).toContain(`player_card.tracker_${stat}`);
-      expect(card.textContent).toContain("42");
-    },
-  );
+        },
+        COSMETICS,
+      ),
+    );
+    expect(card.textContent).toContain(`player_card.tracker_${stat}`);
+    expect(card.textContent).toContain("42");
+  });
 
   it("a saved taunt is never shown (held back)", async () => {
     await render(VOLT);

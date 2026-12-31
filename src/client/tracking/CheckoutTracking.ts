@@ -14,6 +14,34 @@ import { CUSTOM_AMOUNT_ITEM_KEY } from "./StoreTracking";
 
 export type CheckoutOutcome = "paid" | "cancelled" | "failed";
 
+/** "What stopped you?", asked after a cancelled Steam purchase, in order. */
+export const CHECKOUT_ANSWERS = [
+  "checking_price",
+  "wallet_funds",
+  "payment_failed",
+  "no_window",
+  "changed_mind",
+] as const;
+export type CheckoutAnswer = (typeof CHECKOUT_ANSWERS)[number];
+
+/**
+ * Where and when a real-money checkout ended, for its checkout_end. Only
+ * startPurchase gives it: not Google Play, the inline card form, or a landing
+ * back from the rail's page.
+ */
+export interface CheckoutEndDetail {
+  provider?: "stripe" | "steam";
+  // Where it stopped: checkout's refusal code, or a step of Steam's. Lower
+  // case, digits and underscores only, at most 32.
+  reason?: string;
+  // From the press to the end.
+  seconds?: number;
+  // Which try at this item it was since the page loaded, from 1.
+  attempt?: number;
+  // Our own purchase id, never the provider's.
+  order_id?: string;
+}
+
 export interface CheckoutStart {
   // A catalog item key (`pack:<name>`, `subscription:<tier>`, `pattern:<name>`).
   item: string;
@@ -28,7 +56,10 @@ export interface CheckoutStart {
 }
 
 // Tracks the checkout's end, once. No outcome: not settled yet.
-export type CheckoutEnd = (outcome?: CheckoutOutcome) => void;
+export type CheckoutEnd = (
+  outcome?: CheckoutOutcome,
+  detail?: CheckoutEndDetail,
+) => void;
 
 type Events = Pick<EventTracker, "track">;
 
@@ -59,10 +90,10 @@ export function trackCheckout(
     return () => {};
   }
   let ended = false;
-  return (outcome) => {
+  return (outcome, detail) => {
     if (ended) return;
     ended = true;
-    trackCheckoutEnd(outcome, events);
+    trackCheckoutEnd(outcome, events, detail);
   };
 }
 
@@ -109,11 +140,55 @@ function isCount(n: number | undefined): n is number {
 export function trackCheckoutEnd(
   outcome: CheckoutOutcome | undefined,
   events: Events = analytics(),
+  detail: CheckoutEndDetail = {},
 ): void {
   try {
     events.track({
       event: "checkout_end",
       ...(outcome !== undefined ? { outcome } : {}),
+      ...detail,
+    });
+  } catch {
+    // Analytics must never break a purchase.
+  }
+}
+
+/** The cancelled order the question is about. */
+export interface QuestionedOrder {
+  item: string;
+  orderId: string;
+}
+
+/** The question was shown. */
+export function trackCheckoutQuestion(
+  order: QuestionedOrder,
+  events: Events = analytics(),
+): void {
+  try {
+    events.track({
+      event: "checkout_question_view",
+      item: order.item,
+      provider: "steam",
+      order_id: order.orderId,
+    });
+  } catch {
+    // Analytics must never break a purchase.
+  }
+}
+
+/** It was answered, or closed without an answer. */
+export function trackCheckoutAnswer(
+  order: QuestionedOrder,
+  answer: CheckoutAnswer | "skipped",
+  events: Events = analytics(),
+): void {
+  try {
+    events.track({
+      event: "checkout_question_answer",
+      item: order.item,
+      provider: "steam",
+      order_id: order.orderId,
+      answer,
     });
   } catch {
     // Analytics must never break a purchase.
@@ -148,16 +223,17 @@ export function checkoutItem(
 export function endFromPurchaseOutcome(
   end: CheckoutEnd,
   outcome: { outcome: string },
+  detail?: CheckoutEndDetail,
 ): void {
   switch (outcome.outcome) {
     case "completed":
-      return end("paid");
+      return end("paid", detail);
     case "cancelled":
-      return end("cancelled");
+      return end("cancelled", detail);
     case "error":
-      return end("failed");
+      return end("failed", detail);
     case "pending":
-      return end();
+      return end(undefined, detail);
   }
 }
 

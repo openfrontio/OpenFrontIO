@@ -42,6 +42,33 @@ function askedBefore(account: string): boolean {
   }
 }
 
+// The accounts the question has gone ahead of the feedback poll for. Once
+// each: a player who ignores it would otherwise never reach the poll.
+const wentFirstKey = (account: string) =>
+  `prestige-reason-went-first:${account}`;
+
+/**
+ * Uses up that turn. False when it can't be saved: the next page would give the
+ * question another one, so the poll should go first instead.
+ */
+export function markPrestigeReasonWentFirst(account: string): boolean {
+  try {
+    localStorage.setItem(wentFirstKey(account), "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the question still has its one turn ahead of the poll. */
+export function prestigeReasonGoesFirst(account: string): boolean {
+  try {
+    return localStorage.getItem(wentFirstKey(account)) === null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The account to ask after this game, or null. Only one that was at level 100
  * before the game too: nobody is asked in the game that got them there.

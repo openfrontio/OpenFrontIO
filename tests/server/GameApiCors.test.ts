@@ -421,6 +421,70 @@ describe("applyGameApiCorsHeaders with a load balancer site host", () => {
   });
 });
 
+describe("applyGameApiCorsHeaders and the mobile apps", () => {
+  // The apps' WebViews serve from the API audience's hostname: Android as
+  // https://<domain>, iOS as capacitor://<domain>. On staging that is not the
+  // site host, which is the branch page.
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("allows both apps' origins on the staging main deployment", () => {
+    vi.stubEnv("DOMAIN", "openfront.dev");
+    vi.stubEnv("GAME_DOMAIN", "server.openfront.dev");
+    vi.stubEnv("SUBDOMAIN", "main");
+    vi.stubEnv("SITE_HOST", "main.openfront.dev");
+    for (const origin of [
+      "https://openfront.dev",
+      "capacitor://openfront.dev",
+    ]) {
+      const { headers, setHeader } = collect();
+      applyGameApiCorsHeaders(origin, setHeader);
+      expect(headers.get("Access-Control-Allow-Origin")).toBe(origin);
+    }
+  });
+
+  test("allows the iOS app's origin in prod", () => {
+    vi.stubEnv("DOMAIN", "openfront.io");
+    vi.stubEnv("SUBDOMAIN", "blue");
+    vi.stubEnv("SITE_HOST", "openfront.io");
+    const { headers, setHeader } = collect();
+    applyGameApiCorsHeaders("capacitor://openfront.io", setHeader);
+    expect(headers.get("Access-Control-Allow-Origin")).toBe(
+      "capacitor://openfront.io",
+    );
+  });
+
+  test("does not allow a capacitor origin for another host", () => {
+    vi.stubEnv("DOMAIN", "openfront.io");
+    vi.stubEnv("SUBDOMAIN", "blue");
+    vi.stubEnv("SITE_HOST", "openfront.io");
+    for (const origin of [
+      "capacitor://evil.openfront.io",
+      "capacitor://blue.openfront.io",
+      "capacitor://other.example",
+    ]) {
+      const { headers, setHeader } = collect();
+      applyGameApiCorsHeaders(origin, setHeader);
+      expect(headers.has("Access-Control-Allow-Origin")).toBe(false);
+    }
+  });
+
+  test("allows no app origin without a domain", () => {
+    vi.stubEnv("DOMAIN", "");
+    vi.stubEnv("SITE_HOST", "");
+    for (const origin of [
+      "capacitor://",
+      "https://",
+      "capacitor://localhost",
+    ]) {
+      const { headers, setHeader } = collect();
+      applyGameApiCorsHeaders(origin, setHeader);
+      expect(headers.has("Access-Control-Allow-Origin")).toBe(false);
+    }
+  });
+});
+
 describe("applyGameApiCorsHeaders and the rest of the fleet", () => {
   // Per-game routing (docs/MultiServer.md): a page reaches a foreign game
   // cross-origin, but every such page is served by the site host, which is

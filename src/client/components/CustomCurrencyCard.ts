@@ -1,8 +1,8 @@
 import type { StorePlacement } from "@openfront/shared/ApiSchemas";
 import { html, LitElement } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { showInGameAlert } from "../InGameModal";
-import { purchaseOutcomeMessage, startPurchase } from "../Payments";
+import { startPurchase } from "../Payments";
+import { showPurchaseOutcome } from "../PurchaseResult";
 import { translateText } from "../Utils";
 import "./PlutoniumIcon";
 import "./PurchaseButton";
@@ -71,11 +71,10 @@ export class CustomCurrencyCard extends LitElement {
       hardAmount: this.amount,
       ...(placement ? { placement } : {}),
     });
-    const message = purchaseOutcomeMessage(
+    await showPurchaseOutcome(
       outcome,
       "store.custom_currency_purchase_success",
     );
-    if (message !== null) await showInGameAlert(message);
   };
 
   // On the capture phase: the purchase button stops its click from

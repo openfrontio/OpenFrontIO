@@ -37,9 +37,9 @@ const pointerOnly = args.includes(VERSION_POINTER);
 
 // stdout is this program's DATA channel: whatever lands there is uploaded
 // verbatim as release.json. Several things on the import path below write to
-// it as if it were a log — dotenv's "injected env" banner and Logger.ts's OTEL
-// line at module evaluation, and winston's Console transport (which defaults to
-// stdout for every level) if buildDescriptor warns about an empty cdnBase. Any
+// it as if it were a log — dotenv's "injected env" banner at module evaluation,
+// and winston's Console transport (which defaults to stdout for every level) if
+// buildDescriptor warns about an empty cdnBase. Any
 // one of them prefixes the JSON with prose and publishes a descriptor no Steam
 // client can parse.
 //

@@ -2559,9 +2559,11 @@ export async function refreshSteamEntitlements(
 }
 
 export type FinalizeGooglePurchaseResult =
-  // "settled": credited. "pending": Play has not taken the money yet; the
+  // "settled": credited, by this post when `credited` is true (absent from an
+  // API that predates it). "pending": Play has not taken the money yet; the
   // server credits it when the purchase completes.
-  | { ok: true; status: "settled" | "pending" }
+  | { ok: true; status: "settled"; credited?: boolean }
+  | { ok: true; status: "pending" }
   // 409: the server will never credit this purchase. `reason` is the server's.
   | { ok: false; code: "refused"; reason: string }
   | { ok: false; code: "rate_limited" }
@@ -2623,7 +2625,7 @@ export async function finalizeGooglePurchase(
       );
       return { ok: false, code: "retry_later" };
     }
-    return { ok: true, status: parsed.data.status };
+    return { ok: true, ...parsed.data };
   } catch (e) {
     console.error("finalizeGooglePurchase: request failed", e);
     return { ok: false, code: "retry_later" };

@@ -122,6 +122,53 @@ export async function desktopVersion(): Promise<string | null> {
   }
 }
 
+// The Android and iOS apps' build, on the bridge's `shell` next to the
+// platform. Narrowed locally like VersionBridge.
+type AppBuildBridge = {
+  shell?: { platform?: unknown; build?: () => Promise<unknown> };
+};
+
+export type AppBuild = { platform: "android" | "ios"; build: string };
+
+/**
+ * The Android or iOS app's build: the version code on Android, the TestFlight
+ * build number on iOS. The app's version can't tell builds apart (it is "1.0"
+ * in every Android build), so this is what a tester quotes.
+ *
+ * Null on the web, on Steam (no `shell.platform`), in an app older than
+ * `shell.build`, and on the same timeout as desktopVersion().
+ */
+export async function appBuild(): Promise<AppBuild | null> {
+  const shell = (window.openfrontDesktop as AppBuildBridge | undefined)?.shell;
+  const platform = shell?.platform;
+  if (platform !== "android" && platform !== "ios") return null;
+  if (typeof shell?.build !== "function") return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), DESKTOP_VERSION_TIMEOUT_MS);
+  });
+  try {
+    const build = await Promise.race([shell.build(), timeout]);
+    return typeof build === "string" && build.trim() !== ""
+      ? { platform, build: build.trim() }
+      : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The footer's version line in the apps: "v0.38.6 (Android build 8)". */
+export function composeAppBuildDisplay(
+  gameVersion: string,
+  app: AppBuild | null,
+): string {
+  if (!app) return gameVersion;
+  const name = app.platform === "android" ? "Android" : "iOS";
+  return `${gameVersion} (${name} build ${app.build})`;
+}
+
 /**
  * Composes the version label shown in the nav bar. On Steam the game version
  * stays primary so a player's version reads the same across web and Steam,
@@ -660,6 +707,28 @@ export interface PlayBilling {
 
 const PLAY_FAILED = { status: "error", code: "failed" } as const;
 
+// products() and unconsumed() answer in about a second once the shell is
+// connected to Play, but a connection that stalls never answers at all, and
+// nothing else gives up: the store waits on the prices, and the drain on the
+// list with later drains queued behind it (OPE-856). Past this they answer
+// `failed`. Generous, because giving up on a slow but working Play leaves the
+// player unable to buy. purchase() has no limit: Play's payment sheet stays
+// up for as long as the player needs.
+const PLAY_LIST_TIMEOUT_MS = 10_000;
+
+/** What the bridge answered, or undefined if it took too long. */
+async function playListAnswer(answer: unknown): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), PLAY_LIST_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([answer, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * The Android app's Play billing bridge, or null where there is none: the web,
  * the Steam shell, and an Android app older than the bridge.
@@ -689,7 +758,9 @@ export function desktopPlayBilling(): PlayBilling | null {
   return {
     async products(productIds) {
       try {
-        const result = (await products.call(billing, productIds)) as {
+        const result = (await playListAnswer(
+          products.call(billing, productIds),
+        )) as {
           status?: unknown;
           products?: unknown;
           code?: unknown;
@@ -746,7 +817,7 @@ export function desktopPlayBilling(): PlayBilling | null {
     },
     async unconsumed() {
       try {
-        const result = (await unconsumed.call(billing)) as {
+        const result = (await playListAnswer(unconsumed.call(billing))) as {
           status?: unknown;
           purchaseTokens?: unknown;
           code?: unknown;
