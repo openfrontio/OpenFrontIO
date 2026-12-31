@@ -309,6 +309,7 @@ export class LangSelector extends LitElement {
       "effects-grid",
       "token-login",
       "tribes-panel",
+      "tribe-stats-view",
       "steam-wishlist",
       "steam-wishlist-button",
       "make-your-own-cta",
