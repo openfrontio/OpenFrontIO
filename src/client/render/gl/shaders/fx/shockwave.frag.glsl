@@ -193,7 +193,7 @@ void sparkles() {
 void emberScatter() {
   float R = max(vRadius, 0.001);
   vec2 worldPos = vLocalPos * R; // tiles from the blast centre (grid is stable)
-  float block = max(vThickness, 0.5); // chunky pixel size, world tiles
+  float block = max(vThickness, 0.5); // chunky pixel size, world tiles (BlastLimits.ts)
   // Rotate the grid off the world axes so it never reads as a lattice.
   const mat2 ROT = mat2(0.8253, -0.5646, 0.5646, 0.8253);
   vec2 cid = floor((ROT * worldPos) / block);
