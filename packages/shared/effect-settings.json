@@ -1,0 +1,3054 @@
+{
+  "version": 1,
+  "effects": {
+    "transportShipTrail": {
+      "maxColors": 8,
+      "styles": [
+        {
+          "type": "gradient",
+          "label": "Gradient",
+          "about": "Bands of colour move along the trail.",
+          "settings": [
+            {
+              "key": "colorSize",
+              "label": "Colour band size",
+              "help": "How wide each band of colour is, in tiles.",
+              "min": 0,
+              "max": 20,
+              "step": 0.1,
+              "default": 3
+            },
+            {
+              "key": "movementSpeed",
+              "label": "Movement speed",
+              "help": "How fast the colours move, in tiles a second. 0 keeps them still.",
+              "min": -20,
+              "max": 20,
+              "step": 0.1,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "transition",
+          "label": "Transition",
+          "about": "The whole trail changes colour.",
+          "settings": [
+            {
+              "key": "frequency",
+              "label": "Colour changes",
+              "help": "How many times a second the colour changes.",
+              "min": 0,
+              "max": 10,
+              "step": 0.1,
+              "default": 1
+            }
+          ]
+        }
+      ]
+    },
+    "nukeTrail": {
+      "maxColors": 8,
+      "styles": [
+        {
+          "type": "gradient",
+          "label": "Gradient",
+          "about": "Bands of colour move along the trail.",
+          "settings": [
+            {
+              "key": "colorSize",
+              "label": "Colour band size",
+              "help": "How wide each band of colour is, in tiles.",
+              "min": 0,
+              "max": 20,
+              "step": 0.1,
+              "default": 3
+            },
+            {
+              "key": "movementSpeed",
+              "label": "Movement speed",
+              "help": "How fast the colours move, in tiles a second. 0 keeps them still.",
+              "min": -20,
+              "max": 20,
+              "step": 0.1,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "transition",
+          "label": "Transition",
+          "about": "The whole trail changes colour.",
+          "settings": [
+            {
+              "key": "frequency",
+              "label": "Colour changes",
+              "help": "How many times a second the colour changes.",
+              "min": 0,
+              "max": 10,
+              "step": 0.1,
+              "default": 1
+            }
+          ]
+        },
+        {
+          "type": "spiral",
+          "label": "Spiral",
+          "about": "Strands twist around the flight path.",
+          "settings": [
+            {
+              "key": "radius",
+              "label": "Spiral width",
+              "help": "How far the strands reach from the path, in tiles.",
+              "min": 0.1,
+              "max": 20,
+              "step": 0.1,
+              "default": 3
+            },
+            {
+              "key": "strands",
+              "label": "Strands",
+              "help": "How many strands twist around the path.",
+              "min": 1,
+              "max": 8,
+              "step": 1,
+              "default": 3,
+              "integer": true
+            },
+            {
+              "key": "rotationSpeed",
+              "label": "Spin speed",
+              "help": "How fast the spiral turns. A negative number turns it the other way.",
+              "min": -10,
+              "max": 10,
+              "step": 0.1,
+              "default": 2
+            }
+          ]
+        }
+      ]
+    },
+    "nukeExplosion": {
+      "maxColors": 4,
+      "needsBomb": true,
+      "styles": [
+        {
+          "type": "shockwave",
+          "label": "Shockwave (old)",
+          "about": "A crackling ring that spreads and fades.",
+          "retired": true,
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the effect gets.",
+              "min": 10,
+              "max": 600,
+              "step": 1,
+              "default": {
+                "atom": 210,
+                "hydro": 480,
+                "mirvWarhead": 210
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "How fast it plays. It lasts the diameter divided by this, in seconds, but never less than 0.1 or more than 15.",
+              "min": 1,
+              "max": 400,
+              "step": 1,
+              "default": {
+                "atom": 140,
+                "hydro": 320,
+                "mirvWarhead": 140
+              }
+            },
+            {
+              "key": "thickness",
+              "label": "Thickness",
+              "help": "How thick the ring is, in tiles.",
+              "min": 0.1,
+              "max": 15,
+              "step": 0.1,
+              "default": 4
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "How fast it moves through your colours. 0 keeps them still, and a negative number runs backwards.",
+              "min": -10,
+              "max": 10,
+              "step": 0.1,
+              "default": 0
+            }
+          ]
+        },
+        {
+          "type": "sparkles",
+          "label": "Sparkles (old)",
+          "about": "A burst of twinkling sparkles that spreads and fades.",
+          "retired": true,
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the effect gets.",
+              "min": 10,
+              "max": 600,
+              "step": 1,
+              "default": {
+                "atom": 210,
+                "hydro": 480,
+                "mirvWarhead": 210
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "How fast it plays. It lasts the diameter divided by this, in seconds, but never less than 0.1 or more than 15.",
+              "min": 1,
+              "max": 400,
+              "step": 1,
+              "default": {
+                "atom": 140,
+                "hydro": 320,
+                "mirvWarhead": 140
+              }
+            },
+            {
+              "key": "thickness",
+              "label": "Thickness",
+              "help": "The average size of a sparkle, in tiles.",
+              "min": 0.1,
+              "max": 15,
+              "step": 0.1,
+              "default": 4
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "How fast it moves through your colours. 0 keeps them still, and a negative number runs backwards.",
+              "min": -10,
+              "max": 10,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "density",
+              "label": "Amount",
+              "help": "Roughly how many sparkles there are.",
+              "min": 1,
+              "max": 800,
+              "step": 1,
+              "default": 300
+            }
+          ]
+        },
+        {
+          "type": "embers",
+          "label": "Embers (old)",
+          "about": "Small square embers that scatter and cool.",
+          "retired": true,
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the effect gets.",
+              "min": 10,
+              "max": 600,
+              "step": 1,
+              "default": {
+                "atom": 210,
+                "hydro": 480,
+                "mirvWarhead": 210
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "How fast it plays. It lasts the diameter divided by this, in seconds, but never less than 0.1 or more than 15.",
+              "min": 1,
+              "max": 400,
+              "step": 1,
+              "default": {
+                "atom": 140,
+                "hydro": 320,
+                "mirvWarhead": 140
+              }
+            },
+            {
+              "key": "thickness",
+              "label": "Ember size",
+              "help": "How big each ember is, in tiles.",
+              "min": 0.1,
+              "max": 15,
+              "step": 0.1,
+              "default": 4
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "How fast it moves through your colours. 0 keeps them still, and a negative number runs backwards.",
+              "min": -10,
+              "max": 10,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "density",
+              "label": "Amount",
+              "help": "Roughly how many embers there are.",
+              "min": 1,
+              "max": 800,
+              "step": 1,
+              "default": 300
+            }
+          ]
+        },
+        {
+          "type": "shockwaveRing",
+          "label": "Shockwave",
+          "about": "A layered ring with an echo ring that breaks apart.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the effect gets.",
+              "min": {
+                "atom": 10,
+                "hydro": 10,
+                "mirvWarhead": 48
+              },
+              "max": {
+                "atom": 600,
+                "hydro": 600,
+                "mirvWarhead": 96
+              },
+              "step": 1,
+              "default": {
+                "atom": 210,
+                "hydro": 480,
+                "mirvWarhead": 64
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 90
+              },
+              "max": {
+                "atom": 400,
+                "hydro": 400,
+                "mirvWarhead": 180
+              },
+              "step": 1,
+              "default": {
+                "atom": 140,
+                "hydro": 320,
+                "mirvWarhead": 120
+              }
+            },
+            {
+              "key": "thickness",
+              "label": "Ring weight",
+              "help": "How heavy the ring looks. It isn't in tiles: the ring changes as it spreads.",
+              "min": {
+                "atom": 0.1,
+                "hydro": 0.1,
+                "mirvWarhead": 1.6
+              },
+              "max": {
+                "atom": 15,
+                "hydro": 15,
+                "mirvWarhead": 3
+              },
+              "step": 0.1,
+              "default": {
+                "atom": 4,
+                "hydro": 4,
+                "mirvWarhead": 2
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -5,
+              "max": 5,
+              "step": 0.1,
+              "default": 0
+            }
+          ]
+        },
+        {
+          "type": "sparklesStars",
+          "label": "Sparkles",
+          "about": "Streaks burst out, then open into big and small stars.",
+          "bombs": [
+            "atom",
+            "hydro"
+          ],
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the effect gets.",
+              "min": {
+                "atom": 80,
+                "hydro": 200,
+                "mirvWarhead": 80
+              },
+              "max": {
+                "atom": 290,
+                "hydro": 380,
+                "mirvWarhead": 290
+              },
+              "step": 1,
+              "default": {
+                "atom": 210,
+                "hydro": 250,
+                "mirvWarhead": 210
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 90,
+                "hydro": 110,
+                "mirvWarhead": 90
+              },
+              "max": {
+                "atom": 210,
+                "hydro": 250,
+                "mirvWarhead": 210
+              },
+              "step": 1,
+              "default": {
+                "atom": 140,
+                "hydro": 160,
+                "mirvWarhead": 140
+              }
+            },
+            {
+              "key": "density",
+              "label": "Amount",
+              "help": "How many streaks fly out. The mix of big and small stars stays the same.",
+              "min": {
+                "atom": 24,
+                "hydro": 32,
+                "mirvWarhead": 24
+              },
+              "max": {
+                "atom": 112,
+                "hydro": 136,
+                "mirvWarhead": 112
+              },
+              "step": 1,
+              "default": {
+                "atom": 72,
+                "hydro": 80,
+                "mirvWarhead": 72
+              },
+              "integer": true
+            },
+            {
+              "key": "starArm",
+              "label": "Star size",
+              "help": "How far the points of the biggest stars reach, in blocks.",
+              "min": {
+                "atom": 3,
+                "hydro": 4,
+                "mirvWarhead": 3
+              },
+              "max": {
+                "atom": 7,
+                "hydro": 8,
+                "mirvWarhead": 7
+              },
+              "step": 1,
+              "default": {
+                "atom": 5,
+                "hydro": 6,
+                "mirvWarhead": 5
+              },
+              "integer": true,
+              "optional": true
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "How fast it moves through your colours. 0 keeps them still.",
+              "min": 0,
+              "max": 1,
+              "step": 0.1,
+              "default": 0
+            }
+          ]
+        },
+        {
+          "type": "pixelsSlam",
+          "label": "Pixels slam",
+          "about": "Big square blocks land all at once and throw out long spokes.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the effect gets.",
+              "min": 10,
+              "max": 600,
+              "step": 1,
+              "default": {
+                "atom": 210,
+                "hydro": 250,
+                "mirvWarhead": 80
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": 1,
+              "max": 400,
+              "step": 1,
+              "default": {
+                "atom": 140,
+                "hydro": 160,
+                "mirvWarhead": 100
+              }
+            },
+            {
+              "key": "thickness",
+              "label": "Block size",
+              "help": "How big each block is, in tiles.",
+              "min": 2,
+              "max": 12,
+              "step": 0.1,
+              "default": {
+                "atom": 4,
+                "hydro": 7,
+                "mirvWarhead": 3
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -5,
+              "max": 5,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "density",
+              "label": "Spread density",
+              "help": "How many ways the loose blocks fly out. Higher leaves smaller gaps.",
+              "min": 50,
+              "max": {
+                "atom": 400,
+                "hydro": 400,
+                "mirvWarhead": 100
+              },
+              "step": 10,
+              "default": {
+                "atom": 300,
+                "hydro": 300,
+                "mirvWarhead": 80
+              }
+            },
+            {
+              "key": "dither",
+              "label": "Dither",
+              "help": "How much neighbouring colours mix along their edges.",
+              "min": 0,
+              "max": 1.5,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": {
+                "atom": 120,
+                "hydro": 120,
+                "mirvWarhead": 80
+              },
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "pixelsSplit",
+          "label": "Pixels split",
+          "about": "Big square blocks crack into hot plates and fly apart in clusters.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the effect gets.",
+              "min": 10,
+              "max": 600,
+              "step": 1,
+              "default": {
+                "atom": 210,
+                "hydro": 250,
+                "mirvWarhead": 80
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": 1,
+              "max": 400,
+              "step": 1,
+              "default": {
+                "atom": 140,
+                "hydro": 160,
+                "mirvWarhead": 100
+              }
+            },
+            {
+              "key": "thickness",
+              "label": "Block size",
+              "help": "How big each block is, in tiles.",
+              "min": 2,
+              "max": 12,
+              "step": 0.1,
+              "default": {
+                "atom": 4,
+                "hydro": 7,
+                "mirvWarhead": 3
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -5,
+              "max": 5,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "density",
+              "label": "Spread density",
+              "help": "How many ways the loose blocks fly out. Higher leaves smaller gaps.",
+              "min": 50,
+              "max": {
+                "atom": 400,
+                "hydro": 400,
+                "mirvWarhead": 100
+              },
+              "step": 10,
+              "default": {
+                "atom": 300,
+                "hydro": 300,
+                "mirvWarhead": 80
+              }
+            },
+            {
+              "key": "dither",
+              "label": "Dither",
+              "help": "How much neighbouring colours mix along their edges.",
+              "min": 0,
+              "max": 1.5,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "pixelsSurge",
+          "label": "Pixels surge",
+          "about": "Big square blocks burn out from the middle as a broken ring races out.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the effect gets.",
+              "min": 10,
+              "max": 600,
+              "step": 1,
+              "default": {
+                "atom": 210,
+                "hydro": 250,
+                "mirvWarhead": 80
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": 1,
+              "max": 400,
+              "step": 1,
+              "default": {
+                "atom": 140,
+                "hydro": 160,
+                "mirvWarhead": 100
+              }
+            },
+            {
+              "key": "thickness",
+              "label": "Block size",
+              "help": "How big each block is, in tiles.",
+              "min": 2,
+              "max": 12,
+              "step": 0.1,
+              "default": {
+                "atom": 4,
+                "hydro": 7,
+                "mirvWarhead": 3
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -5,
+              "max": 5,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "density",
+              "label": "Spread density",
+              "help": "How many ways the loose blocks fly out. Higher leaves smaller gaps.",
+              "min": 50,
+              "max": {
+                "atom": 400,
+                "hydro": 400,
+                "mirvWarhead": 100
+              },
+              "step": 10,
+              "default": {
+                "atom": 300,
+                "hydro": 300,
+                "mirvWarhead": 80
+              }
+            },
+            {
+              "key": "dither",
+              "label": "Dither",
+              "help": "How much neighbouring colours mix along their edges.",
+              "min": 0,
+              "max": 1.5,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "boil",
+          "label": "Boil",
+          "about": "A rolling fireball that swells, opens and burns out.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 35,
+                "hydro": 83,
+                "mirvWarhead": 27
+              },
+              "max": {
+                "atom": 142,
+                "hydro": 334,
+                "mirvWarhead": 108
+              },
+              "step": 1,
+              "default": {
+                "atom": 71,
+                "hydro": 167,
+                "mirvWarhead": 54
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 3,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 3,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "lobes",
+              "label": "Lobes",
+              "help": "Number of bulges in the fireball.",
+              "min": 4,
+              "max": 10,
+              "step": 1,
+              "default": 8,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "overlap",
+              "label": "Overlap",
+              "help": "How much the bulges run into each other.",
+              "min": 0.7,
+              "max": 1.4,
+              "step": 0.05,
+              "default": 1,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "burnout",
+              "label": "Burnout",
+              "help": "How quickly the fire burns away.",
+              "min": 1,
+              "max": 2.5,
+              "step": 0.05,
+              "default": 1.69,
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "whorl",
+          "label": "Whorl",
+          "about": "One ribbon that spirals outwards, then burns away from the middle.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 35,
+                "hydro": 83,
+                "mirvWarhead": 27
+              },
+              "max": {
+                "atom": 142,
+                "hydro": 334,
+                "mirvWarhead": 108
+              },
+              "step": 1,
+              "default": {
+                "atom": 71,
+                "hydro": 167,
+                "mirvWarhead": 54
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 3,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 3,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "curl",
+              "label": "Curl",
+              "help": "How tightly the ribbon winds.",
+              "min": 0,
+              "max": 4,
+              "step": 0.05,
+              "default": 2.18,
+              "optional": true
+            },
+            {
+              "key": "armThickness",
+              "label": "Ribbon width",
+              "help": "How wide the ribbon is.",
+              "min": 0.15,
+              "max": 0.5,
+              "step": 0.01,
+              "default": 0.32,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "shatter",
+          "label": "Shatter",
+          "about": "A bright pane that cracks into uneven pieces, which slide apart.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 35,
+                "hydro": 83,
+                "mirvWarhead": 27
+              },
+              "max": {
+                "atom": 142,
+                "hydro": 334,
+                "mirvWarhead": 108
+              },
+              "step": 1,
+              "default": {
+                "atom": 71,
+                "hydro": 167,
+                "mirvWarhead": 54
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 3,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "plateWidth",
+              "label": "Plate width",
+              "help": "How closely the pieces fit. Higher closes the gaps.",
+              "min": 0.25,
+              "max": 0.48,
+              "step": 0.01,
+              "default": 0.39,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "depth",
+              "label": "Bevel depth",
+              "help": "How deep the cut edges of the pieces look.",
+              "min": 0.25,
+              "max": 0.7,
+              "step": 0.01,
+              "default": {
+                "atom": 0.46,
+                "hydro": 0.46,
+                "mirvWarhead": 0.6
+              },
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "spill",
+          "label": "Spill",
+          "about": "A ragged splash. Atom and hydrogen bombs also throw droplets.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 35,
+                "hydro": 83,
+                "mirvWarhead": 27
+              },
+              "max": {
+                "atom": 142,
+                "hydro": 334,
+                "mirvWarhead": 108
+              },
+              "step": 1,
+              "default": {
+                "atom": 71,
+                "hydro": 167,
+                "mirvWarhead": 54
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 3,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "peaks",
+              "label": "Peaks",
+              "help": "How many points the splash has.",
+              "min": 4,
+              "max": 11,
+              "step": 1,
+              "default": 7,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "droplets",
+              "label": "Drop size",
+              "help": "How big the flying droplets are. Their number stays the same.",
+              "min": 0,
+              "max": 0.16,
+              "step": 0.005,
+              "default": 0.093,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "hollowing",
+              "label": "Hollowing",
+              "help": "How soon a hole opens in the middle. Higher opens it sooner.",
+              "min": 0.6,
+              "max": {
+                "atom": 1.6,
+                "hydro": 1.6,
+                "mirvWarhead": 1.3
+              },
+              "step": 0.05,
+              "default": {
+                "atom": 1.04,
+                "hydro": 1.04,
+                "mirvWarhead": 0.7
+              },
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "crust",
+          "label": "Crust",
+          "about": "A molten ball that cools, cracks and falls apart.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 35,
+                "hydro": 83,
+                "mirvWarhead": 27
+              },
+              "max": {
+                "atom": 142,
+                "hydro": 334,
+                "mirvWarhead": 108
+              },
+              "step": 1,
+              "default": {
+                "atom": 71,
+                "hydro": 167,
+                "mirvWarhead": 54
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 3,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "plateCount",
+              "label": "Crack density",
+              "help": "How finely the crust is divided. Higher makes more and smaller plates, as far as the pixel size allows.",
+              "min": 2,
+              "max": 6,
+              "step": 0.05,
+              "default": 3.45,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "seams",
+              "label": "Seams",
+              "help": "How wide the glowing cracks are.",
+              "min": 0.05,
+              "max": 0.25,
+              "step": 0.005,
+              "default": 0.123,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "opening",
+              "label": "Opening",
+              "help": "How far the plates drift apart.",
+              "min": 0.4,
+              "max": 1.2,
+              "step": 0.05,
+              "default": 0.75,
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "thunder",
+          "label": "Thunder",
+          "about": "A crackling ring of lightning that bursts outwards.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 35,
+                "hydro": 83,
+                "mirvWarhead": 27
+              },
+              "max": {
+                "atom": 142,
+                "hydro": 334,
+                "mirvWarhead": 108
+              },
+              "step": 1,
+              "default": {
+                "atom": 71,
+                "hydro": 167,
+                "mirvWarhead": 54
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 3,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 3,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "bend",
+              "label": "Bend",
+              "help": "How jagged the lightning is.",
+              "min": 0.15,
+              "max": 0.4,
+              "step": 0.01,
+              "default": 0.4,
+              "optional": true
+            },
+            {
+              "key": "boltThickness",
+              "label": "Thickness",
+              "help": "How thick the lightning is.",
+              "min": 0.06,
+              "max": 0.2,
+              "step": 0.005,
+              "default": 0.114,
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "claw",
+          "label": "Claw",
+          "about": "Slashes bursting from one point, best for MIRVs.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 35,
+                "hydro": 83,
+                "mirvWarhead": 27
+              },
+              "max": {
+                "atom": 142,
+                "hydro": 334,
+                "mirvWarhead": 108
+              },
+              "step": 1,
+              "default": {
+                "atom": 71,
+                "hydro": 167,
+                "mirvWarhead": 54
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 3,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "cuts",
+              "label": "Cuts",
+              "help": "How many cuts there are.",
+              "min": 1,
+              "max": 5,
+              "step": 2,
+              "default": 3,
+              "optional": true,
+              "integer": true
+            },
+            {
+              "key": "spacing",
+              "label": "Spacing",
+              "help": "How far apart the cuts are. With a single cut, a low number makes it narrower.",
+              "min": 0.2,
+              "max": 0.45,
+              "step": 0.01,
+              "default": 0.32,
+              "optional": true
+            },
+            {
+              "key": "cutThickness",
+              "label": "Thickness",
+              "help": "How thick the cuts are.",
+              "min": {
+                "atom": 0.06,
+                "hydro": 0.06,
+                "mirvWarhead": 0.08
+              },
+              "max": 0.2,
+              "step": 0.005,
+              "default": 0.134,
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "mushroom",
+          "label": "Mushroom",
+          "about": "A column of fire lifts a billowing cap above a spreading dust cloud.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 29,
+                "hydro": 68,
+                "mirvWarhead": 41
+              },
+              "max": {
+                "atom": 116,
+                "hydro": 272,
+                "mirvWarhead": 164
+              },
+              "step": 1,
+              "default": {
+                "atom": 58,
+                "hydro": 136,
+                "mirvWarhead": 82
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 3,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "capWidth",
+              "label": "Cap width",
+              "help": "How wide the cap is.",
+              "min": 0.7,
+              "max": 1.2,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            },
+            {
+              "key": "stemWidth",
+              "label": "Stem width",
+              "help": "How wide the column of fire is.",
+              "min": 0.6,
+              "max": 1.6,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            },
+            {
+              "key": "puffs",
+              "label": "Puffs",
+              "help": "How many billows make up the cap. A hydrogen bomb has 4 more.",
+              "min": 4,
+              "max": 11,
+              "step": 1,
+              "default": 7,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "implode",
+          "label": "Implode",
+          "about": "Streaks plunge into a dark point that snaps open in a sideways flash.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 35,
+                "hydro": 89,
+                "mirvWarhead": 47
+              },
+              "max": {
+                "atom": 140,
+                "hydro": 358,
+                "mirvWarhead": 190
+              },
+              "step": 1,
+              "default": {
+                "atom": 70,
+                "hydro": 179,
+                "mirvWarhead": 95
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 3,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "streaks",
+              "label": "Streaks",
+              "help": "How many streaks plunge inwards. A hydrogen bomb has twice as many.",
+              "min": 8,
+              "max": 24,
+              "step": 1,
+              "default": 14,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "coreRadius",
+              "label": "Core radius",
+              "help": "How big the dark point is.",
+              "min": 0.2,
+              "max": 0.5,
+              "step": 0.01,
+              "default": 0.34,
+              "optional": true
+            },
+            {
+              "key": "flareHeight",
+              "label": "Flare height",
+              "help": "How tall the sideways flash is.",
+              "min": 0.6,
+              "max": 1.5,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "skull",
+          "label": "Skull",
+          "about": "A fireball hollows into a screaming face. Its eyes ignite and the flames carry it away.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 29,
+                "hydro": 72,
+                "mirvWarhead": 39
+              },
+              "max": {
+                "atom": 116,
+                "hydro": 288,
+                "mirvWarhead": 156
+              },
+              "step": 1,
+              "default": {
+                "atom": 58,
+                "hydro": 144,
+                "mirvWarhead": 78
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "flameHeight",
+              "label": "Flame height",
+              "help": "How tall the flames are.",
+              "min": 0.5,
+              "max": 1.5,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            },
+            {
+              "key": "eyeFire",
+              "label": "Eye fire",
+              "help": "How fiercely the eyes burn.",
+              "min": 0.5,
+              "max": 1.6,
+              "step": 0.05,
+              "default": 1,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "emberSize",
+              "label": "Ember size",
+              "help": "How big the embers are.",
+              "min": 0.5,
+              "max": 2,
+              "step": 0.05,
+              "default": 1,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "circuit",
+          "label": "Circuit",
+          "about": "A chip sends pulses along stepped tracks that light up square terminals.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 33,
+                "hydro": 81,
+                "mirvWarhead": 46
+              },
+              "max": {
+                "atom": 134,
+                "hydro": 326,
+                "mirvWarhead": 184
+              },
+              "step": 1,
+              "default": {
+                "atom": 67,
+                "hydro": 163,
+                "mirvWarhead": 92
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 4,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "tracks",
+              "label": "Tracks per side",
+              "help": "How many tracks leave each side of the chip. A hydrogen bomb has 2 more on each.",
+              "min": 2,
+              "max": 5,
+              "step": 1,
+              "default": 3,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "trackWidth",
+              "label": "Track width",
+              "help": "How wide each track is. With more tracks there is less room for wide ones.",
+              "min": 1,
+              "max": 3,
+              "step": 0.5,
+              "default": 1.5,
+              "optional": true
+            },
+            {
+              "key": "terminalSize",
+              "label": "Terminal size",
+              "help": "How big the squares at the ends are. With more tracks there is less room for big ones.",
+              "min": 0.6,
+              "max": 1.6,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "crystal",
+          "label": "Crystal",
+          "about": "A fan of quartz prisms shoots up in steps and splits at the tips.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 32,
+                "hydro": 78,
+                "mirvWarhead": 45
+              },
+              "max": {
+                "atom": 130,
+                "hydro": 312,
+                "mirvWarhead": 180
+              },
+              "step": 1,
+              "default": {
+                "atom": 65,
+                "hydro": 156,
+                "mirvWarhead": 90
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "prisms",
+              "label": "Prisms",
+              "help": "How many crystals are in the fan. A hydrogen bomb has 4 more.",
+              "min": 3,
+              "max": 9,
+              "step": 1,
+              "default": 5,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "prismWidth",
+              "label": "Prism width",
+              "help": "How wide each crystal is.",
+              "min": 0.6,
+              "max": 1.5,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            },
+            {
+              "key": "fanSpread",
+              "label": "Fan spread",
+              "help": "How far the crystals fan out.",
+              "min": 0.6,
+              "max": 1.4,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": {
+                "atom": 120,
+                "hydro": 120,
+                "mirvWarhead": 80
+              },
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "bloom",
+          "label": "Bloom",
+          "about": "Overlapping petals unfold around a bright centre and drift away in layers.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 28,
+                "hydro": 69,
+                "mirvWarhead": 40
+              },
+              "max": {
+                "atom": 114,
+                "hydro": 276,
+                "mirvWarhead": 160
+              },
+              "step": 1,
+              "default": {
+                "atom": 57,
+                "hydro": 138,
+                "mirvWarhead": 80
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 3,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "petals",
+              "label": "Petals",
+              "help": "How many petals the outer layer has.",
+              "min": 7,
+              "max": {
+                "atom": 11,
+                "hydro": 11,
+                "mirvWarhead": 8
+              },
+              "step": 1,
+              "default": 8,
+              "optional": true,
+              "integer": true
+            },
+            {
+              "key": "petalWidth",
+              "label": "Petal width",
+              "help": "How wide each petal is.",
+              "min": 0.7,
+              "max": 1.4,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            },
+            {
+              "key": "centreSize",
+              "label": "Centre size",
+              "help": "How big the bright centre is.",
+              "min": 0.1,
+              "max": 0.35,
+              "step": 0.01,
+              "default": 0.22,
+              "optional": true
+            },
+            {
+              "key": "hold",
+              "label": "Impact hold (ms)",
+              "help": "How long the opening shape holds. 0 skips the hold. The total time stays the same.",
+              "min": 0,
+              "max": 200,
+              "step": 10,
+              "default": 0,
+              "optional": true,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "glitch",
+          "label": "Glitch",
+          "about": "Strips of a bright blast slide out of alignment and vanish in horizontal cuts.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 38,
+                "hydro": 92,
+                "mirvWarhead": 50
+              },
+              "max": {
+                "atom": 152,
+                "hydro": 370,
+                "mirvWarhead": 200
+              },
+              "step": 1,
+              "default": {
+                "atom": 76,
+                "hydro": 185,
+                "mirvWarhead": 100
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 3,
+                "hydro": 6,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "slices",
+              "label": "Slices",
+              "help": "How many strips the blast is cut into. A hydrogen bomb has twice as many.",
+              "min": 6,
+              "max": 24,
+              "step": 1,
+              "default": 12,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "sideShift",
+              "label": "Side shift",
+              "help": "How far the strips slide sideways.",
+              "min": 0,
+              "max": 0.6,
+              "step": 0.01,
+              "default": 0.32,
+              "optional": true
+            },
+            {
+              "key": "echoWidth",
+              "label": "Echo width",
+              "help": "How wide the coloured echo is.",
+              "min": 0.5,
+              "max": 2,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "fireworksPeony",
+          "label": "Fireworks peony",
+          "about": "A round shell splits into glittering embers as smaller blooms open around it.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 21,
+                "hydro": 56,
+                "mirvWarhead": 34
+              },
+              "max": {
+                "atom": 86,
+                "hydro": 224,
+                "mirvWarhead": 138
+              },
+              "step": 1,
+              "default": {
+                "atom": 43,
+                "hydro": 112,
+                "mirvWarhead": 69
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 4,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "bursts",
+              "label": "Bursts",
+              "help": "How many fireworks go off. A hydrogen bomb has 3 more.",
+              "min": 2,
+              "max": 9,
+              "step": 1,
+              "default": 5,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "rays",
+              "label": "Rays",
+              "help": "How many sparks fly from each shell.",
+              "min": 20,
+              "max": 56,
+              "step": 2,
+              "default": 36,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "trailLength",
+              "label": "Trail length",
+              "help": "How long the spark trails are.",
+              "min": 0.5,
+              "max": 1.5,
+              "step": 0.05,
+              "default": 1,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "fireworksWillow",
+          "label": "Fireworks willow",
+          "about": "A canopy of fire bends into long trails that rain down through smaller shells.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 20,
+                "hydro": 52,
+                "mirvWarhead": 33
+              },
+              "max": {
+                "atom": 80,
+                "hydro": 210,
+                "mirvWarhead": 134
+              },
+              "step": 1,
+              "default": {
+                "atom": 40,
+                "hydro": 105,
+                "mirvWarhead": 67
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 4,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "branches",
+              "label": "Branches",
+              "help": "How many trails make up the canopy.",
+              "min": 20,
+              "max": 48,
+              "step": 2,
+              "default": 32,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "trailLength",
+              "label": "Trail length",
+              "help": "How long the trails are.",
+              "min": 0.5,
+              "max": 1.5,
+              "step": 0.05,
+              "default": 1,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "gravity",
+              "label": "Gravity",
+              "help": "How sharply the trails droop.",
+              "min": 0.4,
+              "max": 1.6,
+              "step": 0.05,
+              "default": 1,
+              "optional": true
+            }
+          ],
+          "bombs": [
+            "atom",
+            "hydro"
+          ]
+        },
+        {
+          "type": "fireworksFinale",
+          "label": "Fireworks finale",
+          "about": "A ring of sparks opens around a star, followed by a quick volley of coloured shells.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Diameter (tiles)",
+              "help": "How wide the blast gets. At most, it fills the damage area.",
+              "min": {
+                "atom": 24,
+                "hydro": 80,
+                "mirvWarhead": 14
+              },
+              "max": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              },
+              "step": 1,
+              "default": {
+                "atom": 60,
+                "hydro": 200,
+                "mirvWarhead": 36
+              }
+            },
+            {
+              "key": "speed",
+              "label": "Playback speed",
+              "help": "Higher values make the blast shorter. It lasts from 0.1 to 15 seconds.",
+              "min": {
+                "atom": 20,
+                "hydro": 54,
+                "mirvWarhead": 34
+              },
+              "max": {
+                "atom": 82,
+                "hydro": 216,
+                "mirvWarhead": 138
+              },
+              "step": 1,
+              "default": {
+                "atom": 41,
+                "hydro": 108,
+                "mirvWarhead": 69
+              }
+            },
+            {
+              "key": "transitionSpeed",
+              "label": "Colour change speed",
+              "help": "0 keeps the colours still. Negative values reverse the order.",
+              "min": -3,
+              "max": 3,
+              "step": 0.1,
+              "default": 0
+            },
+            {
+              "key": "pixelSize",
+              "label": "Pixel size",
+              "help": "How chunky the pixels are.",
+              "min": 1,
+              "max": {
+                "atom": 2,
+                "hydro": 4,
+                "mirvWarhead": 1
+              },
+              "step": 1,
+              "default": {
+                "atom": 1,
+                "hydro": 1,
+                "mirvWarhead": 1
+              },
+              "integer": true,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "shells",
+              "label": "Shells",
+              "help": "How many shells are in the volley. A hydrogen bomb has 3 more.",
+              "min": 3,
+              "max": 9,
+              "step": 1,
+              "default": 9,
+              "optional": true,
+              "integer": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "spread",
+              "label": "Spread",
+              "help": "How far apart the shells burst.",
+              "min": 0.6,
+              "max": 1.3,
+              "step": 0.05,
+              "default": 1,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            },
+            {
+              "key": "starSize",
+              "label": "Star size",
+              "help": "How big the star is.",
+              "min": 0.4,
+              "max": 1,
+              "step": 0.01,
+              "default": 0.73,
+              "optional": true,
+              "bombs": [
+                "atom",
+                "hydro"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "structures": {
+      "maxColors": 8,
+      "styles": [
+        {
+          "type": "gradient",
+          "label": "Gradient",
+          "about": "Bands slide across the building.",
+          "settings": [
+            {
+              "key": "colorSize",
+              "label": "Colour band size",
+              "help": "How wide each band of colour is, in tiles.",
+              "min": 0,
+              "max": 20,
+              "step": 0.1,
+              "default": 3
+            },
+            {
+              "key": "movementSpeed",
+              "label": "Movement speed",
+              "help": "How fast the colours move, in tiles a second. 0 keeps them still.",
+              "min": -20,
+              "max": 20,
+              "step": 0.1,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "transition",
+          "label": "Transition",
+          "about": "The whole building changes colour.",
+          "settings": [
+            {
+              "key": "frequency",
+              "label": "Colour changes",
+              "help": "How many times a second the colour changes.",
+              "min": 0,
+              "max": 10,
+              "step": 0.1,
+              "default": 1
+            }
+          ]
+        }
+      ]
+    },
+    "warship": {
+      "maxColors": 8,
+      "styles": [
+        {
+          "type": "gradient",
+          "label": "Gradient",
+          "about": "Bands slide across the warship.",
+          "settings": [
+            {
+              "key": "colorSize",
+              "label": "Colour band size",
+              "help": "How wide each band of colour is, in tiles.",
+              "min": 0,
+              "max": 20,
+              "step": 0.1,
+              "default": 3
+            },
+            {
+              "key": "movementSpeed",
+              "label": "Movement speed",
+              "help": "How fast the colours move, in tiles a second. 0 keeps them still.",
+              "min": -20,
+              "max": 20,
+              "step": 0.1,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "transition",
+          "label": "Transition",
+          "about": "The whole warship changes colour.",
+          "settings": [
+            {
+              "key": "frequency",
+              "label": "Colour changes",
+              "help": "How many times a second the colour changes.",
+              "min": 0,
+              "max": 10,
+              "step": 0.1,
+              "default": 1
+            }
+          ]
+        }
+      ]
+    },
+    "train": {
+      "maxColors": 8,
+      "styles": [
+        {
+          "type": "gradient",
+          "label": "Gradient",
+          "about": "Bands slide across the train.",
+          "settings": [
+            {
+              "key": "colorSize",
+              "label": "Colour band size",
+              "help": "How wide each band of colour is, in tiles.",
+              "min": 0,
+              "max": 20,
+              "step": 0.1,
+              "default": 3
+            },
+            {
+              "key": "movementSpeed",
+              "label": "Movement speed",
+              "help": "How fast the colours move, in tiles a second. 0 keeps them still.",
+              "min": -20,
+              "max": 20,
+              "step": 0.1,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "transition",
+          "label": "Transition",
+          "about": "The whole train changes colour.",
+          "settings": [
+            {
+              "key": "frequency",
+              "label": "Colour changes",
+              "help": "How many times a second the colour changes.",
+              "min": 0,
+              "max": 10,
+              "step": 0.1,
+              "default": 1
+            }
+          ]
+        }
+      ]
+    },
+    "railroad": {
+      "maxColors": 8,
+      "styles": [
+        {
+          "type": "gradient",
+          "label": "Gradient",
+          "about": "Bands slide across the stretch of track.",
+          "settings": [
+            {
+              "key": "colorSize",
+              "label": "Colour band size",
+              "help": "How wide each band of colour is, in tiles.",
+              "min": 0,
+              "max": 20,
+              "step": 0.1,
+              "default": 3
+            },
+            {
+              "key": "movementSpeed",
+              "label": "Movement speed",
+              "help": "How fast the colours move, in tiles a second. 0 keeps them still.",
+              "min": -20,
+              "max": 20,
+              "step": 0.1,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "transition",
+          "label": "Transition",
+          "about": "The whole stretch of track changes colour.",
+          "settings": [
+            {
+              "key": "frequency",
+              "label": "Colour changes",
+              "help": "How many times a second the colour changes.",
+              "min": 0,
+              "max": 10,
+              "step": 0.1,
+              "default": 1
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

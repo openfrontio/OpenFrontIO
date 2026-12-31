@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "printWidth": 80,
+  // Written by tests/EffectSettings.test.ts, which compares it byte for byte.
+  "ignorePatterns": ["packages/shared/effect-settings.json"],
   "sortImports": {
     // Sort-order equivalent of what prettier-plugin-organize-imports
     // (TypeScript's organizeImports) used to produce:
