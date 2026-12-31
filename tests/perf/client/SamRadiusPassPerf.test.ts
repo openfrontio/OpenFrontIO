@@ -42,6 +42,7 @@ function createWebGL2Stub(): WebGL2RenderingContext {
     COMPILE_STATUS: 0x8b81,
     LINK_STATUS: 0x8b82,
 
+    isContextLost: () => false,
     createProgram: () => dummyProgram,
     createShader: () => dummyShader,
     shaderSource: () => {},
