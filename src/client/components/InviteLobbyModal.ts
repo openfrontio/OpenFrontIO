@@ -7,6 +7,7 @@ import { fetchClanMembers } from "../ClanApi";
 import { desktopPresence } from "../DesktopPresence";
 import { fetchFriends } from "../FriendsApi";
 import { fuzzyMatch } from "../FuzzySearch";
+import { on, whileConnected } from "../Lifecycle";
 import { sendLobbyInvite } from "../LobbyInviteApi";
 import { lastUserMeResponse } from "../UserMeBroadcast";
 import { translateText } from "../Utils";
@@ -46,16 +47,24 @@ export class InviteLobbyModal extends BaseModal {
   private rosterLoadSeq = 0;
   private sessionGeneration = 0;
 
-  connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener("session-reauth", this.handleSessionReauth);
-    document.addEventListener("session-cleared", this.handleSessionCleared);
-  }
-
-  disconnectedCallback(): void {
-    document.removeEventListener("session-reauth", this.handleSessionReauth);
-    document.removeEventListener("session-cleared", this.handleSessionCleared);
-    super.disconnectedCallback();
+  constructor() {
+    super();
+    whileConnected(this, () => {
+      const offReauth = on(
+        document,
+        "session-reauth",
+        this.handleSessionReauth,
+      );
+      const offCleared = on(
+        document,
+        "session-cleared",
+        this.handleSessionCleared,
+      );
+      return () => {
+        offReauth();
+        offCleared();
+      };
+    });
   }
 
   private handleSessionReauth = (): void => {

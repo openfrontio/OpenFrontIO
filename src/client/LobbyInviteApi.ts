@@ -10,6 +10,7 @@ import {
 import { getApiBase } from "./Api";
 import { getAuthHeader } from "./Auth";
 import { ClientEnv } from "./ClientEnv";
+import { on } from "./Lifecycle";
 import { ensureServerList } from "./ServerList";
 
 export function decodeJwtSub(authHeader: string): string | null {
@@ -314,8 +315,9 @@ export async function fetchLobbyInviteDetails(
     return { status: "error" };
   }
   const timeoutController = new AbortController();
-  const onCallerAbort = () => timeoutController.abort();
-  signal?.addEventListener("abort", onCallerAbort, { once: true });
+  const offCallerAbort = on(signal, "abort", () => timeoutController.abort(), {
+    once: true,
+  });
   const timer = setTimeout(
     () => timeoutController.abort(),
     LOBBY_DETAILS_TIMEOUT_MS,
@@ -367,6 +369,6 @@ export async function fetchLobbyInviteDetails(
     return { status: "error" };
   } finally {
     clearTimeout(timer);
-    signal?.removeEventListener("abort", onCallerAbort);
+    offCallerAbort();
   }
 }
