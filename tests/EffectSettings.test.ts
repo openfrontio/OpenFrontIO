@@ -814,6 +814,32 @@ describe("checkEffectAttributes", () => {
     expect(check({ ...boil, colors })).toEqual(refused(error));
   });
 
+  test("refuses a colour list with gaps", () => {
+    const colors = ["#fff"];
+    colors.length = 2;
+    expect(check({ ...boil, colors })).toEqual(
+      refused("Colours must be a list of colours"),
+    );
+  });
+
+  test("keeps a stored number outside its limits while it is unchanged", () => {
+    const stored = { ...defaults("nukeExplosion", "shockwave"), size: 800 };
+    const edited = { ...stored, colors: ["#00ff00"] };
+    expect(check(stored, stored)).toEqual({ ok: true, attributes: stored });
+    expect(check(edited, stored)).toEqual({ ok: true, attributes: edited });
+
+    const range = refused("Diameter (tiles) must be between 10 and 600");
+    expect(check(stored, { ...stored, size: 90 })).toEqual(range);
+    expect(check({ ...stored, size: 801 }, stored)).toEqual(range);
+    // Another bomb has limits of its own.
+    expect(check({ ...stored, nukeType: "hydro" }, stored)).toEqual(range);
+    // Another style starts afresh.
+    expect(check({ ...boil, size: 800 }, stored).ok).toBe(false);
+    for (const size of [NaN, Infinity, "800"]) {
+      expect(check({ ...stored, size }, { ...stored, size })).toEqual(range);
+    }
+  });
+
   test("allows eight colours away from explosions, and any text", () => {
     const trail = defaults("nukeTrail", "gradient");
     const colors = Array<string>(8).fill("not a colour");
