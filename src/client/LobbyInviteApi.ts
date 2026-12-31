@@ -340,14 +340,10 @@ export async function fetchLobbyInviteDetails(
     }
     const json = (await res.json()) as {
       started?: unknown;
-      startsAt?: unknown;
-      serverTime?: unknown;
-      clients?: Array<{ spectator?: unknown }>;
-      gameConfig?: {
-        gameMode?: unknown;
-        gameMap?: unknown;
-        maxPlayers?: unknown;
-      };
+      playerCount?: unknown;
+      maxPlayers?: unknown;
+      gameMode?: unknown;
+      gameMap?: unknown;
     } | null;
     if (!json || typeof json !== "object") {
       return { status: "error" };
@@ -355,32 +351,15 @@ export async function fetchLobbyInviteDetails(
     if (json.started === true) {
       return { status: "gone" };
     }
-    if (
-      typeof json.startsAt === "number" &&
-      typeof json.serverTime === "number" &&
-      json.startsAt <= json.serverTime
-    ) {
-      return { status: "gone" };
-    }
-    const playerCount = Array.isArray(json.clients)
-      ? json.clients.filter((c) => c?.spectator !== true).length
-      : undefined;
     return {
       status: "active",
       details: {
-        gameMode:
-          typeof json.gameConfig?.gameMode === "string"
-            ? json.gameConfig.gameMode
-            : undefined,
-        map:
-          typeof json.gameConfig?.gameMap === "string"
-            ? json.gameConfig.gameMap
-            : undefined,
-        playerCount,
+        gameMode: typeof json.gameMode === "string" ? json.gameMode : undefined,
+        map: typeof json.gameMap === "string" ? json.gameMap : undefined,
+        playerCount:
+          typeof json.playerCount === "number" ? json.playerCount : undefined,
         maxPlayers:
-          typeof json.gameConfig?.maxPlayers === "number"
-            ? json.gameConfig.maxPlayers
-            : undefined,
+          typeof json.maxPlayers === "number" ? json.maxPlayers : undefined,
       },
     };
   } catch (err) {

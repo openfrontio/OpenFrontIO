@@ -186,7 +186,7 @@ describe("LobbyInviteApi (/social v1)", () => {
     expect(res).toEqual({ ticket: "tk-123", expiresAt: 50_000 });
   });
 
-  it("fetchLobbyInviteDetails extracts mode/map/players and flags 404 or started lobbies as gone", async () => {
+  it("fetchLobbyInviteDetails extracts mode/map/players from statusInfo and flags 404 or started lobbies as gone", async () => {
     vi.spyOn(ClientEnv, "gameLetterUnknown").mockReturnValue(false);
     vi.spyOn(ClientEnv, "gameHttpBase").mockReturnValue(
       "https://s1.openfront.io",
@@ -200,16 +200,11 @@ describe("LobbyInviteApi (/social v1)", () => {
           JSON.stringify({
             gameID: "AbCd1234",
             serverTime: 10_000,
-            clients: [
-              { clientID: "c1" },
-              { clientID: "c2" },
-              { clientID: "c3", spectator: true },
-            ],
-            gameConfig: {
-              gameMode: "Team",
-              gameMap: "World",
-              maxPlayers: 8,
-            },
+            started: false,
+            playerCount: 2,
+            maxPlayers: 8,
+            gameMode: "Team",
+            gameMap: "World",
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
@@ -219,8 +214,12 @@ describe("LobbyInviteApi (/social v1)", () => {
         new Response(
           JSON.stringify({
             gameID: "AbCd1234",
-            startsAt: 9_000,
             serverTime: 10_000,
+            started: true,
+            playerCount: 2,
+            maxPlayers: 8,
+            gameMode: "Team",
+            gameMap: "World",
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
@@ -245,29 +244,6 @@ describe("LobbyInviteApi (/social v1)", () => {
     expect(await fetchLobbyInviteDetails("AbCd1234")).toEqual({
       status: "gone",
     });
-    expect(await fetchLobbyInviteDetails("AbCd1234")).toEqual({
-      status: "gone",
-    });
-  });
-
-  it("treats started private lobbies as gone even without startsAt", async () => {
-    vi.spyOn(ClientEnv, "gameLetterUnknown").mockReturnValue(false);
-    vi.spyOn(ClientEnv, "gameHttpBase").mockReturnValue(
-      "https://s1.openfront.io",
-    );
-    vi.spyOn(ClientEnv, "gameWorkerPath").mockReturnValue("w2");
-    const fetchMock = vi.fn().mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          gameID: "AbCd1234",
-          started: true,
-          serverTime: 10_000,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
     expect(await fetchLobbyInviteDetails("AbCd1234")).toEqual({
       status: "gone",
     });

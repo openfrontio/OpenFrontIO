@@ -10,7 +10,7 @@ import { ServerEnv } from "./ServerEnv";
  * GET /api/game/:id — a game's settings, whether a private lobby is listed,
  * and (for a private lobby that shows names) its host. Never the roster.
  *
- * Two callers read it, and the route answers only them:
+ * Two callers receive the full previewInfo() answer:
  *  - the site Worker, building a link preview, which sends the shared
  *    LOBBY_PREVIEW_KEY (see ServerEnv.lobbyPreviewKey);
  *  - someone already in the game, player or spectator (the in-game host panel
@@ -18,9 +18,10 @@ import { ServerEnv } from "./ServerEnv";
  *    have joined this game. The answer has no roster, so this is not a seat
  *    check.
  *
- * Anyone else gets 401. While LOBBY_PREVIEW_KEY is unset the check is off and
- * every caller gets the same trimmed answer, so a deployment can ship this
- * before its Worker sends the key.
+ * Anyone else gets statusInfo(): started flag, player count, cap, mode, and
+ * map — no names, clan tags, levels, or host. While LOBBY_PREVIEW_KEY is unset
+ * the check is off and every caller gets previewInfo(), so a deployment can
+ * ship this before its Worker sends the key.
  */
 export function registerLobbyInfoRoute(opts: {
   app: express.Express;
@@ -45,7 +46,7 @@ export function registerLobbyInfoRoute(opts: {
           persistentId === null ||
           game.storedIdentity(persistentId) === null
         ) {
-          return res.status(401).json({ error: "Unauthorized" });
+          return res.json(game.statusInfo());
         }
       }
 
