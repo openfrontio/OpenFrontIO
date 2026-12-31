@@ -283,9 +283,15 @@ interface UsualRanges {
 }
 
 /**
- * The retired styles need these ranges: they hold every value the editors
- * before this list could give.
+ * What the retired styles need: every value that the two editors before this
+ * list could give, OpenDash's and the one in the debug panel.
  */
+const RETIRED_RANGES: UsualRanges = {
+  size: { min: 10, max: 800 },
+  speed: { min: 1, max: 1000 },
+  thickness: { min: 0.1, max: 40 },
+  transitionSpeed: 10,
+};
 const USUAL_RANGES: UsualRanges = {
   size: { min: 10, max: 600 },
   speed: { min: 1, max: 400 },
@@ -293,7 +299,7 @@ const USUAL_RANGES: UsualRanges = {
   transitionSpeed: 10,
 };
 /**
- * The same for the new Shockwave and Pixels. A light and a dark colour that take turns
+ * The fastest colours for the new Shockwave and Pixels. A light and a dark colour that take turns
  * then flash 2.5 times a second; three is the most that is safe.
  */
 const CALM_TRANSITION_SPEED = 5;
@@ -354,8 +360,9 @@ function transitionSpeed(
   );
 }
 
+/** For the retired styles, with the range of their editors. */
 function density(label: string, help: string): EffectSetting {
-  return setting("density", label, help, 300, 1, 800, 1);
+  return setting("density", label, help, 300, 1, 2000, 1);
 }
 
 /** The retired styles keep the words they were sold with. */
@@ -367,7 +374,7 @@ function retiredSettings(
     thicknessLabel,
     thicknessHelp,
     USUAL_DEFAULTS,
-    USUAL_RANGES,
+    RETIRED_RANGES,
     {
       speed:
         "How fast it plays. It lasts the diameter divided by this, in seconds, but never less than 0.1 or more than 15.",
