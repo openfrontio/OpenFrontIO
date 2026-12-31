@@ -1532,7 +1532,7 @@ export class AccountModal extends BaseModal {
     const userMe = await getUserMe();
     if (
       generation !== userMeGeneration() ||
-      sessionSub !== currentSessionSub()
+      (sessionSub !== null && sessionSub !== currentSessionSub())
     ) {
       return;
     }

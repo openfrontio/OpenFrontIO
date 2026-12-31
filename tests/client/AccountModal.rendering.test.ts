@@ -22,6 +22,7 @@ vi.mock("../../src/client/Auth", () => ({
   linkSteam: vi.fn(async () => true),
   steamLogin: vi.fn(),
   logOut: vi.fn(async () => true),
+  currentSessionSub: vi.fn(() => null as string | null),
   reauthAfterPortalChange: vi.fn(async () => false),
   sendMagicLink: vi.fn(async () => true),
   getAuthHeader: vi.fn(async () => "Bearer test-token"),
@@ -63,12 +64,14 @@ vi.stubGlobal("localStorage", {
 import { AccountModal } from "../../src/client/AccountModal";
 import { getUserMe } from "../../src/client/Api";
 import {
+  currentSessionSub,
   discordLogin,
   googleLogin,
   linkGoogle,
   linkSteam,
 } from "../../src/client/Auth";
 import { fetchCosmetics } from "../../src/client/Cosmetics";
+import { gamePortal } from "../../src/client/GamePortal";
 
 function makeUserMe(
   overrides: Partial<UserMeResponse["user"]>,
@@ -792,6 +795,46 @@ describe("AccountModal — rendering", () => {
         }
       ).adoptUserMe(staffMe(true), false, before);
       expect((held().player as any).showStaffTag).toBe(true);
+    });
+  });
+
+  describe("handlePortalSignIn", () => {
+    it("dispatches userMeResponse and sets portalUser when initial exchange fails but getUserMe retry succeeds", async () => {
+      const portalProfile = { username: "PortalUser", id: "portal-1" };
+      const freshMe = makeUserMe({
+        discord: {
+          id: "1",
+          avatar: null,
+          username: "PortalUser",
+          global_name: null,
+          discriminator: "0",
+        },
+      });
+      vi.spyOn(gamePortal, "showAuthPrompt").mockResolvedValue(undefined);
+      vi.spyOn(gamePortal, "getUserProfile").mockResolvedValue(
+        portalProfile as any,
+      );
+      vi.mocked(currentSessionSub).mockReturnValue(null);
+      vi.mocked(getUserMe).mockImplementationOnce(async () => {
+        vi.mocked(currentSessionSub).mockReturnValue("portal-sub-1");
+        return freshMe;
+      });
+
+      const seen: unknown[] = [];
+      const onUserMe = (e: Event) => seen.push((e as CustomEvent).detail);
+      document.addEventListener("userMeResponse", onUserMe);
+      try {
+        await (
+          modal as unknown as { handlePortalSignIn(): Promise<void> }
+        ).handlePortalSignIn();
+      } finally {
+        document.removeEventListener("userMeResponse", onUserMe);
+      }
+
+      expect(seen).toEqual([freshMe]);
+      expect((modal as unknown as { portalUser: unknown }).portalUser).toEqual(
+        portalProfile,
+      );
     });
   });
 });
