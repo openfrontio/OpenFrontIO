@@ -95,6 +95,7 @@ describe("EFFECT_SETTINGS", () => {
     ]);
   });
 
+  // The most the debug panel's editor and OpenDash's gave before this list.
   test("keeps the settings and ranges the old styles were made with", () => {
     const list = (type: string) =>
       effectStyle("nukeExplosion", type)!.settings.map((s) => [
@@ -103,14 +104,14 @@ describe("EFFECT_SETTINGS", () => {
         s.max,
       ]);
     const ring = [
-      ["size", 10, 600],
-      ["speed", 1, 400],
-      ["thickness", 0.1, 15],
+      ["size", 10, 800],
+      ["speed", 1, 1000],
+      ["thickness", 0.1, 40],
       ["transitionSpeed", -10, 10],
     ];
     expect(list("shockwave")).toEqual(ring);
-    expect(list("sparkles")).toEqual([...ring, ["density", 1, 800]]);
-    expect(list("embers")).toEqual([...ring, ["density", 1, 800]]);
+    expect(list("sparkles")).toEqual([...ring, ["density", 1, 2000]]);
+    expect(list("embers")).toEqual([...ring, ["density", 1, 2000]]);
   });
 
   test("gives the three Pixels the same settings", () => {
@@ -266,10 +267,16 @@ describe("EFFECT_SETTINGS", () => {
       ["thickness", 1.6, 2, 3],
       ["transitionSpeed", -5, 0, 5],
     ]);
-    const shared = (type: string, bomb: Bomb) =>
-      list(type, bomb).filter(([key]) => key !== "transitionSpeed");
-    for (const bomb of ["atom", "hydro"] as const) {
-      expect(shared("shockwaveRing", bomb)).toEqual(shared("shockwave", bomb));
+    for (const [bomb, size, speed] of [
+      ["atom", 210, 140],
+      ["hydro", 480, 320],
+    ] as const) {
+      expect(list("shockwaveRing", bomb)).toEqual([
+        ["size", 10, size, 600],
+        ["speed", 1, speed, 400],
+        ["thickness", 0.1, 4, 15],
+        ["transitionSpeed", -5, 0, 5],
+      ]);
     }
     const ring = defaults("nukeExplosion", "shockwaveRing", "mirvWarhead");
     expect(check({ ...ring, size: 210 })).toEqual(
@@ -580,7 +587,7 @@ describe("EFFECT_SETTINGS", () => {
     );
   });
 
-  test("gives Pixels the old styles' ranges for size and speed", () => {
+  test("gives Pixels the usual ranges for size and speed", () => {
     const list = (type: string) =>
       effectStyle("nukeExplosion", type)!.settings.filter((s) =>
         ["size", "speed"].includes(s.key),
@@ -592,8 +599,10 @@ describe("EFFECT_SETTINGS", () => {
       step,
     });
     const pixels = list("pixelsSlam");
-    const sparkles = list("sparkles");
-    expect(pixels.map(range)).toEqual(sparkles.map(range));
+    expect(pixels.map(range)).toEqual([
+      { key: "size", min: 10, max: 600, step: 1 },
+      { key: "speed", min: 1, max: 400, step: 1 },
+    ]);
     for (const type of OLD) {
       expect(defaults("nukeExplosion", type, "mirvWarhead")).toMatchObject({
         size: 210,
@@ -823,19 +832,19 @@ describe("checkEffectAttributes", () => {
   });
 
   test("keeps a stored number outside its limits while it is unchanged", () => {
-    const stored = { ...defaults("nukeExplosion", "shockwave"), size: 800 };
+    const stored = { ...defaults("nukeExplosion", "shockwave"), size: 900 };
     const edited = { ...stored, colors: ["#00ff00"] };
     expect(check(stored, stored)).toEqual({ ok: true, attributes: stored });
     expect(check(edited, stored)).toEqual({ ok: true, attributes: edited });
 
-    const range = refused("Diameter (tiles) must be between 10 and 600");
+    const range = refused("Diameter (tiles) must be between 10 and 800");
     expect(check(stored, { ...stored, size: 90 })).toEqual(range);
-    expect(check({ ...stored, size: 801 }, stored)).toEqual(range);
+    expect(check({ ...stored, size: 901 }, stored)).toEqual(range);
     // Another bomb has limits of its own.
     expect(check({ ...stored, nukeType: "hydro" }, stored)).toEqual(range);
     // Another style starts afresh.
-    expect(check({ ...boil, size: 800 }, stored).ok).toBe(false);
-    for (const size of [NaN, Infinity, "800"]) {
+    expect(check({ ...boil, size: 900 }, stored).ok).toBe(false);
+    for (const size of [NaN, Infinity, "900"]) {
       expect(check({ ...stored, size }, { ...stored, size })).toEqual(range);
     }
   });
@@ -902,8 +911,13 @@ describe("checkEffectAttributes", () => {
         expect(check(stored, stored)).toEqual({ ok: true, attributes: stored });
         const edited = { ...stored, colors: ["#00ff00"], size: 90 };
         expect(check(edited, stored)).toEqual({ ok: true, attributes: edited });
-        expect(check({ ...stored, size: 601 }, stored)).toEqual(
-          refused("Diameter (tiles) must be between 10 and 600"),
+        const largest = { ...stored, size: 800, speed: 1000, thickness: 40 };
+        expect(check(largest, stored)).toEqual({
+          ok: true,
+          attributes: largest,
+        });
+        expect(check({ ...stored, size: 801 }, stored)).toEqual(
+          refused("Diameter (tiles) must be between 10 and 800"),
         );
       }
     });
