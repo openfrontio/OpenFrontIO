@@ -6,6 +6,7 @@ import { html, LitElement, nothing, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { fetchTribeLeaderboard } from "../../Api";
 import { loadModal } from "../../LazyModals";
+import { formatLocaleDate } from "../../Translate";
 import { translateText } from "../../Utils";
 import "../PlayerName";
 
@@ -28,7 +29,7 @@ export function formatWindowDate(value: string): string | null {
   ) {
     return null;
   }
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return formatLocaleDate(date, { month: "short", day: "numeric" });
 }
 
 function rankStyle(rank: number): { color: string; icon: string } {

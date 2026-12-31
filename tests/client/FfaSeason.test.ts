@@ -59,4 +59,19 @@ describe("formatSeasonDate", () => {
   it("adds the year when asked", () => {
     expect(formatSeasonDate(END, true)).toMatch(/2026/);
   });
+
+  it("uses the game language and falls back to en", () => {
+    const d = at(START);
+    const o = { day: "numeric", month: "short", timeZone: "UTC" } as const;
+    const el = document.createElement("lang-selector");
+    document.body.append(el);
+    try {
+      Object.assign(el, { currentLang: "fa" });
+      expect(formatSeasonDate(START)).toBe(d.toLocaleDateString("fa", o));
+      Object.assign(el, { currentLang: "invalid!" });
+      expect(formatSeasonDate(START)).toBe(d.toLocaleDateString("en", o));
+    } finally {
+      el.remove();
+    }
+  });
 });

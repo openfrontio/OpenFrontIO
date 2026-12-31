@@ -262,6 +262,7 @@ export class LangSelector extends LitElement {
       "team-stats",
       "leaderboard-player-list",
       "leaderboard-clan-table",
+      "leaderboard-tribe-table",
       "build-menu",
       "win-modal",
       "game-starting-modal",

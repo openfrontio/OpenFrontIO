@@ -1,6 +1,8 @@
 // Dates here are UTC days from the API. A season changes at midnight UTC, the
 // same for every player, so nothing here reads the viewer's timezone.
 
+import { formatLocaleDate } from "../../Translate";
+
 const MS_PER_DAY = 86_400_000;
 
 const dayOf = (date: Date): number => Math.floor(date.getTime() / MS_PER_DAY);
@@ -23,12 +25,13 @@ export function seasonTiming(
   };
 }
 
-/** A season date in the viewer's locale, e.g. "9 Nov" or "20 Dec 2026". */
+/** A season date in the game language, e.g. "9 Nov" or "20 Dec 2026". */
 export function formatSeasonDate(iso: string, withYear = false): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, {
+  const options: Intl.DateTimeFormatOptions = {
     day: "numeric",
     month: "short",
     ...(withYear ? { year: "numeric" as const } : {}),
     timeZone: "UTC",
-  });
+  };
+  return formatLocaleDate(new Date(`${iso}T00:00:00Z`), options);
 }

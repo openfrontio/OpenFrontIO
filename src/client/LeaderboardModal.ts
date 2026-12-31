@@ -12,6 +12,7 @@ import type {
 import "./components/leaderboard/LeaderboardTribeTable";
 import type { LeaderboardTribeTable } from "./components/leaderboard/LeaderboardTribeTable";
 import { modalHeader } from "./components/ui/ModalHeader";
+import { formatLocaleDate } from "./Translate";
 import { translateText } from "./Utils";
 
 const TAB_KEYS = [
@@ -141,8 +142,8 @@ export class LeaderboardModal extends BaseModal {
   protected renderHeaderSlot() {
     let dateRange = html``;
     if (this.clanDateRange) {
-      const start = new Date(this.clanDateRange.start).toLocaleDateString();
-      const end = new Date(this.clanDateRange.end).toLocaleDateString();
+      const start = formatLocaleDate(new Date(this.clanDateRange.start));
+      const end = formatLocaleDate(new Date(this.clanDateRange.end));
       dateRange = html`<span
         class="text-sm font-normal text-white/40 ml-2 wrap-break-words"
         >(${start} - ${end})</span
