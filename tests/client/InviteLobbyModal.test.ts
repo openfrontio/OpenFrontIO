@@ -242,4 +242,57 @@ describe("InviteLobbyModal (/social v1)", () => {
     expect(modal.textContent).toContain("Alice");
     expect(modal.textContent).not.toContain("Bob");
   });
+
+  it("handles two session-reauth events with one intervening userMeResponse", async () => {
+    modal.open({ lobbyId: "AbCd1234" });
+    await settle(modal);
+    fetchFriendsMock.mockClear();
+
+    // First reauth + first userMeResponse
+    document.dispatchEvent(new CustomEvent("session-reauth"));
+    fetchFriendsMock.mockResolvedValueOnce({
+      results: [{ publicId: "pubFirst", username: "First.1111" }],
+      total: 1,
+    });
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: {
+            publicId: "pubAcct1",
+            username: "Acct1.0001",
+            clans: [],
+          },
+        },
+      }),
+    );
+    await settle(modal);
+    expect(modal.textContent).toContain("First");
+
+    // Second reauth clears roster and waits again without fetching
+    document.dispatchEvent(new CustomEvent("session-reauth"));
+    await settle(modal);
+    expect(modal.textContent).not.toContain("First");
+    expect(fetchFriendsMock).toHaveBeenCalledTimes(1);
+
+    // Second userMeResponse (e.g. from portal sign-in) resolves the wait
+    fetchFriendsMock.mockResolvedValueOnce({
+      results: [{ publicId: "pubSecond", username: "Second.2222" }],
+      total: 1,
+    });
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: {
+          player: {
+            publicId: "pubAcct2",
+            username: "Acct2.0002",
+            clans: [],
+          },
+        },
+      }),
+    );
+    await settle(modal);
+    expect(fetchFriendsMock).toHaveBeenCalledTimes(2);
+    expect(modal.textContent).toContain("Second");
+    expect(modal.textContent).not.toContain("First");
+  });
 });

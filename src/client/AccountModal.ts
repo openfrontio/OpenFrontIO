@@ -1528,6 +1528,13 @@ export class AccountModal extends BaseModal {
     invalidateUserMe();
     await reauthAfterPortalChange();
     const userMe = await getUserMe();
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: userMe,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     if (userMe) {
       this.userMeResponse = userMe;
       this.prefetchPrestigeFlow();
