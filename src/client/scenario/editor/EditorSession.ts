@@ -24,6 +24,7 @@ import { ALL_UNIT_TYPES } from "../../render/types";
 import { CameraGestures, ReplayCamera } from "../../replay/ReplayCamera";
 import type { TransformHandler } from "../../TransformHandler";
 import { UserSettings } from "../../UserSettings";
+import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 import { GameView } from "../../view/GameView";
 import { WebGLFrameBuilder } from "../../WebGLFrameBuilder";
 import { WorkerClient } from "../../WorkerClient";
@@ -259,6 +260,8 @@ export function createView(
       () => {
         pending = null;
       },
+      undefined,
+      prefersReducedMotion,
     );
   } catch (err) {
     if (err instanceof GLUnavailableError) showGLGate(err.glStatus);

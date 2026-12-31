@@ -42,7 +42,10 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 
-function makeRenderer(seasonal?: SeasonalArt): {
+function makeRenderer(
+  seasonal?: SeasonalArt,
+  reducedMotion?: () => boolean,
+): {
   view: MapRenderer;
   canvas: HTMLCanvasElement;
 } {
@@ -57,6 +60,7 @@ function makeRenderer(seasonal?: SeasonalArt): {
     undefined,
     undefined,
     seasonal,
+    reducedMotion,
   );
   return { view, canvas };
 }
@@ -113,9 +117,23 @@ describe("MapRenderer context loss", () => {
     canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
     canvas.dispatchEvent(new Event("webglcontextrestored"));
 
-    expect(stub.constructorArgs.map((args) => args[args.length - 1])).toEqual([
+    expect(stub.constructorArgs.map((args) => args[8])).toEqual([
       seasonal,
       seasonal,
+    ]);
+    view.dispose();
+  });
+
+  it("keeps asking about Reduce motion after a restore", () => {
+    const reducedMotion = () => true;
+    const { view, canvas } = makeRenderer(undefined, reducedMotion);
+
+    canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+
+    expect(stub.constructorArgs.map((args) => args[9])).toEqual([
+      reducedMotion,
+      reducedMotion,
     ]);
     view.dispose();
   });
