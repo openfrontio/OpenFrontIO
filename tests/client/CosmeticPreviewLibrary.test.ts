@@ -212,6 +212,10 @@ describe("configurePreviewAssets", () => {
     );
   });
 
+  test("ships the pictures of the explosion cards", () => {
+    expect(PREVIEW_ASSET_PATHS).toContain("atlases/explosion-cards.png");
+  });
+
   test("refuses to move assets once configured", () => {
     configurePreviewAssets("/a");
     expect(() => configurePreviewAssets("/a/")).not.toThrow();

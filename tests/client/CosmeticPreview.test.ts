@@ -266,6 +266,38 @@ describe("CosmeticPreview", () => {
     ).toContain("#ff0000");
   });
 
+  it.each([
+    ["sparkles", "sparkles-swatch"],
+    ["sparklesStars", "sparkles-swatch"],
+    ["shockwave", "shockwave-swatch"],
+    ["shockwaveRing", "shockwave-swatch"],
+    ["embers", "shockwave-swatch"],
+    ["pixelsSlam", "shockwave-swatch"],
+  ])("shows a %s explosion as a %s", async (type, tag) => {
+    installTranslations();
+    Element.prototype.animate ??= (() => ({
+      cancel: () => {},
+    })) as unknown as typeof Element.prototype.animate;
+    await render({
+      ...resolved.effect,
+      cosmetic: {
+        ...resolved.effect.cosmetic,
+        effectType: "nukeExplosion",
+        attributes: {
+          type,
+          nukeType: "atom",
+          colors: ["#ff0000"],
+          size: 210,
+          speed: 140,
+          thickness: 4,
+          transitionSpeed: 0,
+          density: 300,
+        },
+      },
+    } as unknown as ResolvedCosmetic);
+    expect(preview!.querySelector(tag)).toBeTruthy();
+  });
+
   it("uses the server-provided pack display name", async () => {
     installTranslations();
     const heroPack = {

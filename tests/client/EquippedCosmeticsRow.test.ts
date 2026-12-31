@@ -54,6 +54,9 @@ async function renderRow(): Promise<EquippedCosmeticsRow> {
 }
 
 describe("equipped-cosmetics-row", () => {
+  // jsdom has no animations, and the explosion swatches start one.
+  Element.prototype.animate ??= () => ({ cancel: () => {} }) as Animation;
+
   beforeEach(() => {
     document.body.innerHTML = "";
     resolveCosmetics.mockReturnValue([]);
@@ -119,6 +122,39 @@ describe("equipped-cosmetics-row", () => {
     expect(tile.hasAttribute("disabled")).toBe(true);
     expect(open).not.toHaveBeenCalled();
     open.mockRestore();
+  });
+
+  it.each([
+    ["sparkles", "sparkles-swatch"],
+    ["sparklesStars", "sparkles-swatch"],
+    ["shockwave", "shockwave-swatch"],
+    ["shockwaveRing", "shockwave-swatch"],
+    ["embers", "shockwave-swatch"],
+    ["pixelsSlam", "shockwave-swatch"],
+  ])("shows a %s explosion as a %s", async (type, tag) => {
+    resolveCosmetics.mockReturnValue([
+      {
+        type: "effect",
+        cosmetic: {
+          name: "boom",
+          rarity: "rare",
+          effectType: "nukeExplosion",
+          attributes: { type, nukeType: "atom", colors: ["#ff0000"] },
+        } as never,
+        colorPalette: null,
+        relationship: "owned",
+        key: "effect:nukeExplosion:boom",
+        effectType: "nukeExplosion",
+      },
+    ]);
+    const el = await renderRow();
+    el.cosmetics = {
+      effects: { atom: { name: "boom", effectType: "nukeExplosion" } },
+    };
+    await el.updateComplete;
+
+    const swatches = el.querySelectorAll("sparkles-swatch, shockwave-swatch");
+    expect([...swatches].map((s) => s.localName)).toEqual([tag]);
   });
 });
 

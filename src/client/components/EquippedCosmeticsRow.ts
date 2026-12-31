@@ -31,6 +31,7 @@ import {
   unsaveLook,
 } from "./card/SavedLooks";
 import "./EffectPreview";
+import { explosionPicture } from "./ExplosionCard";
 import { renderPatternPreview } from "./PatternPreview";
 
 // Game portals have no checkout: their tiles link to no Store.
@@ -131,15 +132,7 @@ export class EquippedCosmeticsRow extends LitElement {
       return html`<span class="text-xs font-bold text-white/40">?</span>`;
     }
     if (isNukeExplosionEffect(effect)) {
-      return effect.attributes.type === "sparkles"
-        ? html`<sparkles-swatch
-            class="block h-full w-full"
-            .explosion=${effect.attributes}
-          ></sparkles-swatch>`
-        : html`<shockwave-swatch
-            class="block h-full w-full"
-            .explosion=${effect.attributes}
-          ></shockwave-swatch>`;
+      return explosionPicture(effect.attributes);
     }
     return html`<trail-swatch
       class="block h-full w-full"

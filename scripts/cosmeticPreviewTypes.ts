@@ -211,4 +211,27 @@ export declare function effectLimits(
   effectType: EffectType,
   attributes: Record<string, unknown>,
 ): EffectLimits;
+
+/**
+ * The sheet of explosion pictures: one row per bomb, one column per style. It is in
+ * the package's assets, at \`path\`. A style that isn't in \`styles\` has no picture,
+ * and the square of a bomb the style isn't for (see EffectStyle.bombs) is empty. To
+ * draw one as the Store does, replace each pixel that isn't see-through by the colour
+ * at the place of the nearest of \`greys\` in explosionInkColors().
+ */
+export declare const EXPLOSION_CARDS: {
+  path: "atlases/explosion-cards.png";
+  /** The width and height of one picture, in pixels. */
+  size: 64;
+  bombs: readonly NukeExplosionType[];
+  styles: readonly string[];
+  /** The sheet's grey for each of the four colours, first to last. */
+  greys: readonly number[];
+};
+
+/**
+ * The four colours the game draws for these, as "#rrggbb": fewer than four are
+ * filled in, a bad one is skipped.
+ */
+export declare function explosionInkColors(colors: readonly string[]): string[];
 `;

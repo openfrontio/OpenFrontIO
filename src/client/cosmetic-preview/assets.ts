@@ -8,6 +8,7 @@ import { allowPageAssetUrls } from "@openfront/shared/AssetPaths";
 // through assetUrl(), it belongs here — scripts/buildCosmeticPreview.ts fails
 // the build until it is.
 export const PREVIEW_ASSET_PATHS = [
+  "atlases/explosion-cards.png",
   "atlases/fx-atlas.png",
   "atlases/icon-atlas.png",
   "atlases/unit-atlas.png",
