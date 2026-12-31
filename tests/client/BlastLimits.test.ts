@@ -195,7 +195,7 @@ describe("seconds and speed", () => {
     const own = { size: 480, speed: 1 };
     const { seconds, settings } = limitsOf("shockwave", "hydro", own);
     expect(seconds).toBe(15);
-    expect(settings.speed).toEqual({ min: 32, max: 400, hasEffect: true });
+    expect(settings.speed).toEqual({ min: 32, max: 1000, hasEffect: true });
   });
 
   it("a tiny one stops at a tenth of a second", () => {
@@ -353,7 +353,7 @@ describe("Pixels' block size", () => {
     // The rings keep the list's thickness: that isn't in blocks.
     expect(
       limitsOf("shockwave", "atom", { size: 10 }).settings.thickness.max,
-    ).toBe(15);
+    ).toBe(40);
   });
 });
 
@@ -438,7 +438,7 @@ describe("the ring's weight", () => {
   it("goes no lower than half a tile for the old Embers", () => {
     for (const bomb of BOMBS)
       expect(limitsOf("embers", bomb).settings.thickness).toEqual({
-        ...{ min: 0.5, max: 15, hasEffect: true },
+        ...{ min: 0.5, max: 40, hasEffect: true },
       });
     // As their shader has it.
     expect(shockwaveFragSrc).toContain("float block = max(vThickness, 0.5);");
