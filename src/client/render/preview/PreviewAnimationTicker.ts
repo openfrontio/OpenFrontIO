@@ -86,6 +86,8 @@ export interface PreviewAnimationConfig {
    * most of the wait after the last blast.
    */
   startsAtImpact?: boolean;
+  /** The middle of a ship's patrol, instead of the open sea. */
+  patrolAt?: { x: number; y: number };
 }
 
 /** One simulated tick. `lastPos` trails `pos` by this much, as in a match. */
@@ -115,6 +117,8 @@ const MAX_EXPLOSION_SEC = MAX_EXPLOSION_DURATION_MS / 1000;
 const MIRV_SEP_TIME_SEC = 2.0;
 const MIRV_FLIGHT_DURATION_SEC = 3.8;
 const BOAT_CYCLE_DURATION_SEC = 19.2;
+/** How far behind a ship the middle of its wake's view is: 6 tiles. */
+const WAKE_VIEW_SEC = 0.6;
 // In-game train geometry: TrainExecution moves 2 tiles per tick with cars
 // 2 tiles apart; TrainStationExecution runs 5 carriages between the engines.
 const TRAIN_TILES_PER_SEC = 20;
@@ -182,6 +186,11 @@ function warheadHitSec(target: { x: number; y: number }): number {
       (0.88 + 0.12 * (distance / MIRV_FARTHEST_TARGET))
   );
 }
+
+/** A time in a ship's patrol, also for one from before it began. */
+const boatTime = (time: number) =>
+  ((time % BOAT_CYCLE_DURATION_SEC) + BOAT_CYCLE_DURATION_SEC) %
+  BOAT_CYCLE_DURATION_SEC;
 
 export class PreviewAnimationTicker {
   private readonly ribbonBuffer = new Float32Array(512 * SAMPLE_FLOATS);
@@ -303,6 +312,31 @@ export class PreviewAnimationTicker {
     }
   }
 
+  /**
+   * What a camera that goes along looks at: the middle of the ship or the train, or a
+   * place on its wake. Null in a scene without one.
+   */
+  followPoint(now: number): { x: number; y: number } | null {
+    const elapsed = Math.max(0, (now - this.startTime) / 1000);
+    const time = elapsed % (this.loopSec || this.ownLoopSec);
+    let pos: { x: number; y: number };
+    if (this.config.mode === "WARSHIP_BOAT_TRAIL") {
+      const hasWake = this.config.cosmeticUnitType === UT_TRANSPORT;
+      pos = this.boatAt(boatTime(time - (hasWake ? WAKE_VIEW_SEC : 0)));
+    } else if (this.config.mode === "TRAIN") {
+      const { path } = getPreviewRailLoop();
+      const head = Math.floor(
+        (this.loopSec ? time : elapsed) * TRAIN_TILES_PER_SEC,
+      );
+      // Half of the cars behind the engine.
+      const middle = head - ((TRAIN_CARRIAGES + 1) / 2) * TRAIN_CAR_SPACING;
+      const ref = path[((middle % path.length) + path.length) % path.length];
+      pos = { x: ref % PREVIEW_MAP_W, y: Math.floor(ref / PREVIEW_MAP_W) };
+    } else return null;
+    // Units are drawn in the middle of whole tiles.
+    return { x: Math.floor(pos.x) + 0.5, y: Math.floor(pos.y) + 0.5 };
+  }
+
   private sampleSkin(): PreviewAnimationSnapshot {
     const cityTile = previewTileRef(LAND.x - 52, LAND.y - 36);
     const city = createBaseUnitState(1, UT_CITY, cityTile, cityTile);
@@ -420,33 +454,36 @@ export class PreviewAnimationTicker {
     };
   }
 
-  private sampleWarship(time: number): PreviewAnimationSnapshot {
+  /**
+   * Where the ship is on its square patrol, at a boatTime. `lag` is how many seconds
+   * behind that, though not from before the last turn: a hull never cuts a corner.
+   */
+  private boatAt(time: number, lag = 0): { x: number; y: number } {
+    const middle = this.config.patrolAt ?? OCEAN;
     const waypoints = [
-      at(OCEAN, -24, -24),
-      at(OCEAN, 24, -24),
-      at(OCEAN, 24, 24),
-      at(OCEAN, -24, 24),
+      at(middle, -24, -24),
+      at(middle, 24, -24),
+      at(middle, 24, 24),
+      at(middle, -24, 24),
     ];
-
     const segmentDuration = BOAT_CYCLE_DURATION_SEC / 4;
-    const safeTime =
-      ((time % BOAT_CYCLE_DURATION_SEC) + BOAT_CYCLE_DURATION_SEC) %
-      BOAT_CYCLE_DURATION_SEC;
-    const segIdx = Math.min(
-      3,
-      Math.max(0, Math.floor(safeTime / segmentDuration)),
+    const segIdx = Math.min(3, Math.floor(time / segmentDuration));
+    const segT = Math.max(
+      0,
+      (time % segmentDuration) / segmentDuration - lag / segmentDuration,
     );
-    const segT = (safeTime % segmentDuration) / segmentDuration;
-
     const from = waypoints[segIdx];
     const to = waypoints[(segIdx + 1) % 4];
+    return {
+      x: from.x + (to.x - from.x) * segT,
+      y: from.y + (to.y - from.y) * segT,
+    };
+  }
 
-    const currentX = from.x + (to.x - from.x) * segT;
-    const currentY = from.y + (to.y - from.y) * segT;
-
-    const prevT = Math.max(0, segT - TICK_SEC / segmentDuration);
-    const prevX = from.x + (to.x - from.x) * prevT;
-    const prevY = from.y + (to.y - from.y) * prevT;
+  private sampleWarship(time: number): PreviewAnimationSnapshot {
+    const safeTime = boatTime(time);
+    const { x: currentX, y: currentY } = this.boatAt(safeTime);
+    const { x: prevX, y: prevY } = this.boatAt(safeTime, TICK_SEC);
 
     const pos = Math.floor(currentY) * PREVIEW_MAP_W + Math.floor(currentX);
     const lastPos = Math.floor(prevY) * PREVIEW_MAP_W + Math.floor(prevX);
@@ -476,22 +513,10 @@ export class PreviewAnimationTicker {
     const maxTrailSec = 8.0;
 
     for (let i = 0; i <= trailSteps; i++) {
-      const pastTime =
-        (((safeTime - (i / trailSteps) * maxTrailSec) %
-          BOAT_CYCLE_DURATION_SEC) +
-          BOAT_CYCLE_DURATION_SEC) %
-        BOAT_CYCLE_DURATION_SEC;
-      const pSegIdx = Math.min(
-        3,
-        Math.max(0, Math.floor(pastTime / segmentDuration)),
+      const past = this.boatAt(
+        boatTime(safeTime - (i / trailSteps) * maxTrailSec),
       );
-      const pSegT = (pastTime % segmentDuration) / segmentDuration;
-      const pFrom = waypoints[pSegIdx];
-      const pTo = waypoints[(pSegIdx + 1) % 4];
-      const curPt = {
-        x: Math.round(pFrom.x + (pTo.x - pFrom.x) * pSegT),
-        y: Math.round(pFrom.y + (pTo.y - pFrom.y) * pSegT),
-      };
+      const curPt = { x: Math.round(past.x), y: Math.round(past.y) };
       const timestamp = Math.max(
         0,
         Math.floor((safeTime - (i / trailSteps) * maxTrailSec) * 10),

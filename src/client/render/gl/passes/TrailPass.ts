@@ -38,7 +38,7 @@ export class TrailPass {
   private scatter: TileScatterPass;
   // Anchor animation time at construction (like NukeTelegraphPass/SamRadiusPass)
   // so the value stays small and sin()/fract() don't quantize over long sessions.
-  private readonly startTime = performance.now();
+  private startTime = performance.now();
   /** What it animates by: a preview passes its scene's own clock. */
   private timeFn: () => number = () => performance.now();
 
@@ -263,7 +263,9 @@ export class TrailPass {
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 
-  setTimeFn(fn: () => number): void {
+  /** `startTime` is what moving colours count from: two passes with the same match. */
+  setTimeFn(fn: () => number, startTime = this.startTime): void {
+    this.startTime = startTime;
     this.timeFn = fn;
   }
 

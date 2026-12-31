@@ -151,7 +151,7 @@ export class RailroadPass {
 
   /** Wall-clock start, for uTime (seconds) — matches TrailPass so the
    *  railroad effect animates at the same pace as the trail effects. */
-  private readonly startTime = performance.now();
+  private startTime = performance.now();
   /** What it animates by: a preview passes its scene's own clock. */
   private timeFn: () => number = () => performance.now();
 
@@ -530,7 +530,9 @@ export class RailroadPass {
     return result;
   }
 
-  setTimeFn(fn: () => number): void {
+  /** `startTime` is what moving colours count from: two passes with the same match. */
+  setTimeFn(fn: () => number, startTime = this.startTime): void {
+    this.startTime = startTime;
     this.timeFn = fn;
   }
 

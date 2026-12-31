@@ -79,7 +79,7 @@ export class SpiralRibbonPass {
   private readonly colorScratch = new Float32Array(8 * 3);
   // Anchor animation time at construction (like TrailPass) so the value
   // stays small and sin()/fract() don't quantize over long sessions.
-  private readonly startTime = performance.now();
+  private startTime = performance.now();
   /** What it animates by: a preview passes its scene's own clock. */
   private timeFn: () => number = () => performance.now();
 
@@ -370,7 +370,9 @@ export class SpiralRibbonPass {
     this.drawStrips(cameraMatrix, 1, CORE_HALF_WIDTH);
   }
 
-  setTimeFn(fn: () => number): void {
+  /** `startTime` is what moving colours count from: two passes with the same match. */
+  setTimeFn(fn: () => number, startTime = this.startTime): void {
+    this.startTime = startTime;
     this.timeFn = fn;
   }
 

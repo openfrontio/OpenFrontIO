@@ -99,7 +99,7 @@ export class StructurePass {
   private uTime: WebGLUniformLocation;
   private uHoverOwner: WebGLUniformLocation;
   // Anchored at construction so the uniform stays small (float32 precision).
-  private readonly startTime = performance.now();
+  private startTime = performance.now();
   /** What it animates by: a preview passes its scene's own clock. */
   private timeFn: () => number = () => performance.now();
   /** smallID of the hovered territory's owner (0 = none) — gates the effect. */
@@ -490,7 +490,9 @@ export class StructurePass {
     }
   }
 
-  setTimeFn(fn: () => number): void {
+  /** `startTime` is what moving colours count from: two passes with the same match. */
+  setTimeFn(fn: () => number, startTime = this.startTime): void {
+    this.startTime = startTime;
     this.timeFn = fn;
   }
 

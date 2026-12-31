@@ -9,11 +9,14 @@ import commonSrc from "../../../../src/client/render/gl/shaders/fx/blast/common.
 import type { readBlast } from "./BlastFixtures";
 
 const AXES = "xyzw";
+const CHANNELS = "rgba";
 
 class Vec {
   constructor(readonly v: number[]) {}
 }
-for (const [i, name] of [...AXES].entries())
+for (const [i, name] of [...AXES, ...CHANNELS].map(
+  (name, i) => [i % 4, name] as const,
+))
   Object.defineProperty(Vec.prototype, name, {
     get(this: Vec) {
       return this.v[i];
@@ -22,10 +25,12 @@ for (const [i, name] of [...AXES].entries())
       this.v[i] = value;
     },
   });
-for (const name of ["xy", "yx", "yz", "xyz"])
+for (const name of ["xy", "yx", "yz", "xyz", "rgb"])
   Object.defineProperty(Vec.prototype, name, {
     get(this: Vec) {
-      return new Vec([...name].map((axis) => this.v[AXES.indexOf(axis)]));
+      return new Vec(
+        [...name].map((axis) => this.v[(AXES + CHANNELS).indexOf(axis) % 4]),
+      );
     },
   });
 
@@ -158,6 +163,12 @@ function inJavaScript(glsl: string): string {
     .replace(/\/\/.*/g, "")
     // The colors: only which one it is matters here.
     .replace(/^void paint\([^]*?^\}/m, "")
+    // Nor does JavaScript have arguments that a function can set.
+    .replace(/^bool spriteEffectColor\([^]*?^\}/m, "")
+    .replace(
+      /spriteEffectColor\((\w+), ([^;]+), (\w+)\)\)/g,
+      "($3 = effectColor($1, $2)) !== null)",
+    )
     .replace(/^(#version|precision|in|flat in|out|uniform) .*$/gm, "");
   // One at a time, as a later one can use an earlier one.
   for (let define; (define = code.match(/^#define (\w+) (.+)$/m));)
@@ -192,29 +203,73 @@ let painted = -1;
 /** Every number a shader gave to watch(), which a test can add to its source. */
 export const watched = new Set<number>();
 
+/**
+ * The shader's main() as a function of its inputs, named in `given`. It returns what
+ * the shader leaves in `out`, one of them. `known` is whatever else it uses.
+ */
+function compile(
+  glsl: string,
+  known: Record<string, unknown>,
+  given: readonly string[],
+  out = given[0],
+): (...values: unknown[]) => unknown {
+  const code = inJavaScript(glsl);
+  const { program, errors } = parseSync("blast.js", code);
+  if (errors.length > 0) throw new Error(errors[0].message);
+  const all = { ...GLSL, NOTHING, ...known };
+  const body = rewrite(code, program as unknown as Node);
+  const names = given.join(", ");
+  // oxlint-disable-next-line typescript/no-implied-eval
+  const make = new Function(
+    ...Object.keys(all),
+    `let ${names};\n${body}\nreturn (...given) => { [${names}] = given; main(); return ${out}; };`,
+  );
+  return make(...Object.values(all)) as (...values: unknown[]) => unknown;
+}
+
 function build(source: string): Shader {
   let shader = built.get(source);
   if (shader === undefined) {
-    const code = inJavaScript(`${commonSrc}\n${source}`);
-    const { program, errors } = parseSync("blast.js", code);
-    if (errors.length > 0) throw new Error(errors[0].message);
     const known = {
-      ...GLSL,
-      NOTHING,
       paint: (col: number) => (painted = col),
       watch: (value: number) => watched.add(value),
       ...{ BURST_FRAMES: 0, BURST_SIZE: 0, BURST_TOP: 0 },
     };
-    const body = rewrite(code, program as unknown as Node);
-    // oxlint-disable-next-line typescript/no-implied-eval
-    const make = new Function(
-      ...Object.keys(known),
-      `let ${GIVEN.join(", ")};\n${body}\nreturn (...given) => { [${GIVEN.join(", ")}] = given; main(); };`,
-    );
-    shader = make(...Object.values(known)) as Shader;
+    shader = compile(`${commonSrc}\n${source}`, known, GIVEN);
     built.set(source, shader);
   }
   return shader;
+}
+
+/**
+ * What another shader gives a pixel: red, green, blue and alpha, 0 to 1. `inputs`
+ * holds its uniforms, textures and varyings, with an array for a vector, and
+ * `functions` stands in for any of its own or GLSL's.
+ */
+export function drawPixel(
+  source: string,
+  inputs: Record<string, unknown>,
+  functions: Record<string, (...args: never[]) => unknown>,
+): number[] {
+  const values = Object.values(inputs).map((value) =>
+    Array.isArray(value) ? new Vec(value as number[]) : value,
+  );
+  const known = Object.fromEntries(
+    Object.entries(functions).map(([name, stand]) => [
+      name,
+      (...args: unknown[]) => {
+        const result = (stand as (...args: unknown[]) => unknown)(...args);
+        return Array.isArray(result) ? new Vec(result as number[]) : result;
+      },
+    ]),
+  );
+  const draw = compile(
+    source,
+    known,
+    ["fragColor", ...Object.keys(inputs)],
+    "fragColor",
+  );
+  return (draw(undefined, ...values) as Vec).v;
 }
 
 /**

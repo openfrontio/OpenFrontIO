@@ -735,7 +735,9 @@ export class UnitPass {
     );
   }
 
-  setTimeFn(fn: () => number): void {
+  /** `startTime` is what moving colours count from: two passes with the same match. */
+  setTimeFn(fn: () => number, startTime = this.startTime): void {
+    this.startTime = startTime;
     this.timeFn = fn;
   }
 

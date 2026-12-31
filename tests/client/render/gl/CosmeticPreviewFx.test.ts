@@ -21,6 +21,7 @@ import { createThemeSettings } from "../../../../src/client/render/gl/RenderSett
 import type { CosmeticPreviewConfig } from "../../../../src/client/render/preview/CosmeticPreviewRenderer";
 import type { LookConfig as Look } from "../../../../src/client/render/preview/LookScene";
 import { SettingsTheme } from "../../../../src/client/theme/ThemeProvider";
+import { resolvePlayerColors } from "../../../../src/client/view/PlayerColors";
 import { teamPattern } from "../../../../src/client/view/TeamPattern";
 import { attributesToExplosionParams } from "../../../../src/client/WebGLFrameBuilder";
 import { BOIL, fakeBlastGl } from "./BlastFixtures";
@@ -1330,6 +1331,84 @@ describe("two previews that play together", () => {
     expectTogether(atA, atB, 3);
   });
 
+  describe("have the same moving colours", () => {
+    const MOVING = ["structure", "unit", "trail", "spiral", "railroad"];
+    /** The clock of each preview's passes, and what each pass counts from. */
+    let clocks: Map<unknown, Record<string, number>>;
+    let flicker: number[];
+    /** The colours' own time (uTime) in every pass, by preview. */
+    const colorTimes = () =>
+      [...clocks].map(([clock, from]) =>
+        MOVING.map((name) => (clock as () => number)() - from[name]),
+      );
+
+    beforeEach(() => {
+      clocks = new Map();
+      flicker = [];
+      for (const name of MOVING)
+        passes.answers[`${name}.setTimeFn`] = (clock, startTime?) => {
+          const from = clocks.get(clock) ?? {};
+          // Each pass counts from when it was made, unless it is told otherwise.
+          from[name] = (startTime as number | undefined) ?? from[name] ?? now;
+          clocks.set(clock, from);
+        };
+      passes.answers["unit.setFrameTick"] = (tick) =>
+        void (flicker[drawing!] = tick as number);
+    });
+    const expectSame = () => {
+      const [a, b] = colorTimes();
+      expect(a).toHaveLength(MOVING.length);
+      expect(b).toEqual(a);
+      expect(flicker[1]).toBe(flicker[0]);
+    };
+    const late = async (request: CosmeticPreviewRequest) => {
+      const a = await mount(request, "normal");
+      await play(1.234);
+      const b = await mount(request, "normal");
+      await play(0.4);
+      return [a.handle, b.handle] as const;
+    };
+
+    it.each([
+      ["a wake", effect("transportShipTrail", BANDS())],
+      ["a train", effect("train", BANDS())],
+      ["a trail", trail()],
+      ["buildings", effect("structures", BANDS())],
+    ])("for %s, however much later the second was made", async (_, item) => {
+      const [a, b] = await late(item);
+      const [before] = colorTimes();
+      // On their own, each goes by its own time.
+      expect(colorTimes()[1]).not.toEqual(before);
+      a.playWith(b);
+      await play(0.5);
+      expectSame();
+    });
+
+    it.each<[string, (all: Handle[]) => void]>([
+      ["another team", (all) => all.forEach((h) => h.setTeamView("Red"))],
+      ["another distance", (all) => all.forEach((h) => h.setZoom("close"))],
+      ["another type", (all) => all.forEach((h) => void h.show(trail()))],
+      ["a replay of one", ([a]) => a.replay()],
+      ["a replay of both", (all) => all.forEach((h) => h.replay())],
+    ])("and still after %s", async (_, change) => {
+      const [a, b] = await late(effect("warship", BANDS()));
+      a.playWith(b);
+      await play(0.7);
+      change([a, b]);
+      await play(0.7);
+      expectSame();
+    });
+
+    it("and leave one on its own as it was", async () => {
+      const { handle } = await mount(trail(), "normal");
+      const made = [...clocks.values()].map((from) => ({ ...from }));
+      handle.replay();
+      handle.setTeamView("Red");
+      await play(1);
+      expect([...clocks.values()]).toEqual(made);
+    });
+  });
+
   it("a new colour on a trail leaves both playing", async () => {
     const a = await mount(trail());
     const b = await mount(trail());
@@ -1632,6 +1711,47 @@ describe("in a team game", () => {
     expect(colorsOf(1)).toEqual(themeColors("Yellow"));
     expect(draw()).toContain("borderStamp.draw");
   });
+
+  it.each([
+    ["mostly primary", "ADEYB4PB4HA4HA4"],
+    // 2x2, with three of its four squares in the second colour.
+    ["mostly secondary", "AAAABw"],
+  ])(
+    "draws a %s pattern without colours of its own as a match does",
+    async (_, patternData) => {
+      const decorate = vi.fn();
+      passes.answers["territory.setDecoration"] = decorate;
+      const { handle } = await mount({ type: "pattern", pattern: patternData });
+      // In the store: its own blues.
+      const store = colorsOf(1);
+      expect(store).toEqual([
+        [0x3b, 0x82, 0xf6],
+        [0x1d, 0x4e, 0xd8],
+      ]);
+      handle.setTeamView("Red");
+      const { territory, border, pattern } = resolvePlayerColors(
+        theme,
+        theme.teamColor("Red"),
+        { pattern: { name: "test", patternData } },
+        "Red",
+        false,
+      );
+      const rgb = ({ r, g, b }: { r: number; g: number; b: number }) => [
+        ...[r, g, b],
+      ];
+      expect(decorate).toHaveBeenLastCalledWith(
+        undefined,
+        pattern!.patternData,
+      );
+      expect(colorsOf(1)).toEqual([
+        rgb(territory.toRgb()),
+        rgb(border.toRgb()),
+      ]);
+      handle.setTeamView(null);
+      expect(decorate).toHaveBeenLastCalledWith(undefined, patternData);
+      expect(colorsOf(1)).toEqual(store);
+    },
+  );
 
   it("tints a skin, and gives a pattern its team form", async () => {
     const isTinted = vi.fn();

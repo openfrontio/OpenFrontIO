@@ -77,6 +77,8 @@ export class CosmeticRenderCanvas extends LitElement {
   // What the playback controls asked for, for a renderer not made yet.
   private speed = 1;
   private zoomLevel: PreviewZoomLevel = "normal";
+  /** Whether setZoom has been called: its host lets the person choose. */
+  private hasDistances = false;
   /** The shown skin's own distance: small patterns are seen closer. */
   private skinZoom = 1.0;
 
@@ -120,6 +122,7 @@ export class CosmeticRenderCanvas extends LitElement {
         redrawnExplosions: this.redrawnExplosions,
       });
       this.renderer.setSpeed(this.speed);
+      if (this.hasDistances) this.renderer.fitSubjects();
       this.renderer.setZoomLevel(this.zoomLevel);
       if (this.blasts !== null) this.renderer.setBlasts(this.blasts);
       if (this.teams !== null) this.renderer.setTeams(this.teams);
@@ -305,6 +308,8 @@ export class CosmeticRenderCanvas extends LitElement {
   setZoom(level: PreviewZoomLevel): void {
     this.zoomLevel = level;
     this.isAutoZooming = false;
+    this.hasDistances = true;
+    this.renderer?.fitSubjects();
     this.renderer?.setZoomLevel(level, this.skinZoom);
   }
 
@@ -381,7 +386,7 @@ export class CosmeticRenderCanvas extends LitElement {
             resolved.colorPalette.primaryColor,
             resolved.colorPalette.secondaryColor,
           ]
-        : ["#3b82f6", "#1d4ed8"];
+        : undefined; // the renderer has colours for it, by the mode
       return {
         mode: "SKIN",
         patternData: pattern?.pattern,

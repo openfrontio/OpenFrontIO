@@ -75,6 +75,11 @@ export interface CosmeticPreviewHandle {
    * "normal" is the usual view, "close" shows the art's pixels, and "far" is a
    * whole region, as far out as a match starts to draw less detail.
    *
+   * Once this has been called, ships, trains, rails and buildings are fitted to the
+   * preview's own size: "close" follows the ship or the train, "normal" has its whole
+   * patrol or loop in view, and "far" the land of both teams as well. Without a call
+   * or a team they keep one fixed view.
+   *
    * For one explosion or a salvo, "close" is about the blast. It fits the bomb's
    * damage area, and a style that starts out wider than that at its starting
    * diameter: the diameter it has now makes no difference, another style or bomb
@@ -93,14 +98,14 @@ export interface CosmeticPreviewHandle {
    * Show the cosmetic as in a team game: its owner has this team's colours, and the
    * land beside theirs is the next team's in PREVIEW_TEAMS (the checks entry). null,
    * the default, is free-for-all. What a cosmetic takes from the team is up to the
-   * game: most keep the artist's colours. The scene carries on playing, and the
-   * choice stays for the next cosmetics.
+   * game: most keep the artist's colours. The scene carries on playing, unless it
+   * has to be fitted first (see setZoom), and the choice stays for the next cosmetics.
    */
   setTeamView(team: PreviewTeam | null): void;
   /**
    * Play in step with another preview on this page: both wait until both can draw,
-   * and both loop when the longer scene ends. Works both ways. null ends it, and so
-   * does destroying either one.
+   * both loop when the longer scene ends, and one item's moving colours are the same
+   * in both. Works both ways. null ends it, and so does destroying either one.
    *
    * Linking them, ending that, a replay() and any change that restarts one's scene
    * restart both. Speed, distance and panning stay each one's own: at different

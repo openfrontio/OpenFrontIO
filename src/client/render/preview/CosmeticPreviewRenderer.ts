@@ -100,6 +100,7 @@ import {
   type PreviewMapData,
 } from "./PreviewMap";
 import { previewUpdateKind, type PreviewUpdateKind } from "./previewUpdateKind";
+import { followsSubject, frameScene, isFittedMode } from "./SceneFraming";
 
 export interface CosmeticPreviewConfig {
   mode: CosmeticPreviewMode;
@@ -107,7 +108,10 @@ export interface CosmeticPreviewConfig {
   structureLevel?: number;
   skinUrl?: string;
   patternData?: string;
-  /** Skin/pattern palette: [fill, border] (a single team color tints a PNG skin). */
+  /**
+   * Skin/pattern palette: [fill, border] (a single team color tints a PNG skin). None
+   * for a pattern without colours of its own.
+   */
   effectColors?: readonly string[];
   /** Catalog attributes of a palette-rendered effect, packed exactly as in-game. */
   effectAttributes?: PaletteEffectAttributes;
@@ -143,8 +147,17 @@ const CLOSE_SHARE = 0.45;
 /** The most of it that a blast may take up close. */
 const MAX_CLOSE_SHARE = 0.9;
 
+/**
+ * How far out rails are still drawn in full in a view that is fitted to the picture:
+ * in a small one, the zoom at which a match hides them.
+ */
+const FITTED_RAIL_MIN_ZOOM = 1;
+
 /** Simulated tick length — units advance and flicker once per tick, as in a match. */
 const PREVIEW_TICK_MS = 100;
+
+/** The store's colours for a pattern without any of its own. */
+const PLAIN_PATTERN_COLORS = ["#3b82f6", "#1d4ed8"] as const;
 
 const DEFAULT_FILL: readonly [number, number, number] = [0.2, 0.6, 0.95];
 const DEFAULT_BORDER: readonly [number, number, number] = [0.1, 0.35, 0.7];
@@ -162,7 +175,7 @@ const LOCAL_RAIL_COLOR: readonly [number, number, number] = [0.9, 0.9, 0.9];
 const TEAM_BORDER_X: Readonly<Record<CosmeticPreviewMode, number>> = {
   SKIN: PREVIEW_SCENE.land.x + 70,
   BUILDING: PREVIEW_SCENE.coast.x + 70,
-  WARSHIP_BOAT_TRAIL: PREVIEW_SCENE.coast.x + 70,
+  WARSHIP_BOAT_TRAIL: PREVIEW_SCENE.bay.x,
   NUKE_MISSILE_TRAIL: NUKE_IMPACT.x,
   NUKE_EXPLOSION: NUKE_IMPACT.x,
   MIRV_CLUSTER: MIRV_WARHEAD_TARGETS[0].x,
@@ -211,9 +224,14 @@ function blastMs(params: NukeExplosionRenderParams): number {
   return Math.max(ms, burst.frameCount * burst.frameDurationMs);
 }
 
+const isPlainPattern = (config: CosmeticPreviewConfig): boolean =>
+  config.patternData !== undefined && !config.effectColors?.length;
+
 export class CosmeticPreviewRenderer {
   private gl: WebGL2RenderingContext;
   private settings: RenderSettings;
+  /** The game's own (see FITTED_RAIL_MIN_ZOOM). */
+  private readonly railMinZoom: number;
   public camera: Camera;
 
   private paletteTex: WebGLTexture;
@@ -242,6 +260,8 @@ export class CosmeticPreviewRenderer {
    * slows it, and it stands still while the explosion gets ready.
    */
   private clockMs = 0;
+  /** What the moving colours count from, on that clock: see countFrom. */
+  private colorsFromMs = 0;
   private speed = 1;
   /** When the scene was last drawn, or started. */
   private lastRenderMs = 0;
@@ -254,6 +274,10 @@ export class CosmeticPreviewRenderer {
   private skinZoom = 1.0;
   /** Whether the person has wheeled or dragged since the camera was framed. */
   private isViewChosen = false;
+  /** Whether the host has a control for the distance: see fitSubjects. */
+  private hasDistances = false;
+  /** What a camera that goes along last looked at, or null before it does. */
+  private followed: { x: number; y: number } | null = null;
   /** What setBlasts asked for, if anything: see blastsOf. */
   private blasts: PreviewBlasts | null = null;
   /** Set in a team game (see setTeams). */
@@ -303,6 +327,7 @@ export class CosmeticPreviewRenderer {
     this.gl = glRes.gl;
     this.settings = createRenderSettings();
     applyGraphicsOverrides(this.settings, {});
+    this.railMinZoom = this.settings.railroad.railMinZoom;
     if (options.redrawnExplosions) this.settings.fx.redrawnExplosions = true;
     this.camera = new Camera(PREVIEW_MAP_W, PREVIEW_MAP_H);
 
@@ -432,16 +457,34 @@ export class CosmeticPreviewRenderer {
     );
 
     this.clockMs = performance.now();
-    const clock = () => this.clockMs;
-    this.fxPass.setTimeFn(clock);
-    this.unitPass.setTimeFn(clock);
-    this.structurePass.setTimeFn(clock);
-    this.trailPass.setTimeFn(clock);
-    this.spiralPass.setTimeFn(clock);
-    this.railroadPass.setTimeFn(clock);
+    this.colorsFromMs = this.clockMs;
+    this.fxPass.setTimeFn(this.clock);
+    for (const pass of this.colorPasses()) pass.setTimeFn(this.clock);
     this.ticker = new PreviewAnimationTicker({ mode: "SKIN" }, this.clockMs);
 
     this.applyCameraPreset("SKIN");
+  }
+
+  private readonly clock = () => this.clockMs;
+
+  /** The passes that draw moving colours, each with a time of its own for them. */
+  private colorPasses() {
+    return [
+      this.unitPass,
+      this.structurePass,
+      this.trailPass,
+      this.spiralPass,
+      this.railroadPass,
+    ];
+  }
+
+  /**
+   * Have the moving colours count from this time. Left alone, each pass counts from
+   * when it was made, so two previews of one item would never show the same colours.
+   */
+  private countFrom(ms: number): void {
+    this.colorsFromMs = ms;
+    for (const pass of this.colorPasses()) pass.setTimeFn(this.clock, ms);
   }
 
   private toRgb01(
@@ -562,8 +605,9 @@ export class CosmeticPreviewRenderer {
 
   /**
    * Play in step with another preview, or on its own again for null. Both get the
-   * same clock, which stands still while either gets ready, and the longer of the two
-   * loops. Works both ways, and restarts both.
+   * same clock, which stands still while either gets ready, the longer of the two
+   * loops, and the same place in their moving colours. Works both ways, and restarts
+   * both.
    */
   playWith(other: CosmeticPreviewRenderer | null): void {
     if (this.isDisposed || other === this) return;
@@ -603,6 +647,14 @@ export class CosmeticPreviewRenderer {
     for (const preview of all) preview.beginScene(clockMs, startMs);
     if (!this.partner) return;
 
+    // The same colours at the same time too: those on the item, and a bomb's flicker.
+    const colorsFromMs = Math.max(...all.map((p) => p.colorsFromMs));
+    const frameTick = Math.max(...all.map((p) => p.frameTick));
+    for (const preview of all) {
+      preview.countFrom(colorsFromMs);
+      preview.frameTick = frameTick;
+    }
+
     // One that can't be seen has no say in when the other loops.
     for (const preview of all) preview.wasShown = preview.isShown();
     const loops = all.map((p) => (p.wasShown ? p.loopSec() : 0));
@@ -641,6 +693,7 @@ export class CosmeticPreviewRenderer {
             crowd: blasts === "crowd",
             startsAtImpact: this.isCloseUp(),
             spiralParams: this.spiralParams(config),
+            patrolAt: this.isFitted() ? PREVIEW_SCENE.bay : undefined,
           },
           sceneMs,
         ),
@@ -724,6 +777,34 @@ export class CosmeticPreviewRenderer {
   }
 
   /**
+   * From now on, fit ships, trains, rails and buildings to the picture at each
+   * distance, and follow what moves close up. For a host that has the person choose
+   * one: the others keep the fixed views they were made for.
+   */
+  fitSubjects(): void {
+    if (this.isDisposed || this.hasDistances) return;
+    this.reframeAfter(() => (this.hasDistances = true));
+  }
+
+  /** Whether this scene is fitted to the picture. A team game always is. */
+  private isFitted(): boolean {
+    return (
+      this.look === null &&
+      (this.hasDistances || this.teams !== null) &&
+      isFittedMode(this.currentMode)
+    );
+  }
+
+  /** Start the scene again where a change also moves it: a fitted one has its own. */
+  private reframeAfter(change: () => void): void {
+    const before = this.isFitted();
+    change();
+    if (this.isFitted() === before) return;
+    this.applyCameraPreset(this.currentMode);
+    if (this.currentConfig) this.playScene();
+  }
+
+  /**
    * Show one blast of the previewed bomb, five in a row or 30 in one second, now
    * and for the explosions after it. Other cosmetics ignore it.
    */
@@ -744,11 +825,11 @@ export class CosmeticPreviewRenderer {
   /**
    * Show this scene, and the ones after it, as in a team game: the cosmetic's owner
    * and a neighbour, each in their team's colours. Null is free-for-all. The scene
-   * carries on playing.
+   * carries on playing, unless it has to move to where both have land.
    */
   setTeams(teams: PreviewTeams | null): void {
     if (this.isDisposed) return;
-    this.teams = teams;
+    this.reframeAfter(() => (this.teams = teams));
     if (this.currentConfig) this.applyAppearance(this.currentConfig);
   }
 
@@ -812,7 +893,12 @@ export class CosmeticPreviewRenderer {
       const isPngSkin = config.skinUrl !== undefined;
       const { patternData, colors } = teams
         ? this.teamForm(config)
-        : { patternData: config.patternData, colors: config.effectColors };
+        : {
+            patternData: config.patternData,
+            colors: isPlainPattern(config)
+              ? PLAIN_PATTERN_COLORS
+              : config.effectColors,
+          };
       const rgbColors = this.toRgb01(colors);
       this.territoryPass.setDecoration(config.skinUrl, patternData);
       // A team color on a PNG skin tints it like a team game; a pattern's
@@ -832,7 +918,10 @@ export class CosmeticPreviewRenderer {
     this.structurePass.setHighlightOwner(config.mode === "BUILDING" ? 1 : 0);
   }
 
-  /** A pattern as a team game draws it (see teamPattern). */
+  /**
+   * A pattern as a team game draws it (see teamPattern). One without colours of its own
+   * stays as it is, in two shades of the team's.
+   */
   private teamForm(config: CosmeticPreviewConfig): {
     patternData?: string;
     colors?: readonly string[];
@@ -945,10 +1034,10 @@ export class CosmeticPreviewRenderer {
       this.canvas.height = displayH;
       this.camera.resize(cssW, cssH);
       // These are fitted to the canvas, so a new size needs a new fit.
-      const isBlastFit =
-        (this.isCrowd() || this.isCloseUp()) && !this.isViewChosen;
-      if (this.look !== null || isBlastFit)
-        this.applyCameraPreset(this.currentMode);
+      const isFit =
+        (this.isCrowd() || this.isCloseUp() || this.isFitted()) &&
+        !this.isViewChosen;
+      if (this.look !== null || isFit) this.applyCameraPreset(this.currentMode);
       if (!this.initialized) {
         this.initialized = true;
         this.applyCameraPreset(this.currentMode);
@@ -959,6 +1048,7 @@ export class CosmeticPreviewRenderer {
 
     const sceneMs = this.sceneTime(now);
     const snapshot = this.withoutHidden(this.ticker.sample(sceneMs));
+    this.follow(sceneMs);
     const camMat = this.camera.getMatrix();
 
     if (snapshot.isNewCycle) {
@@ -1082,6 +1172,26 @@ export class CosmeticPreviewRenderer {
     }
   }
 
+  /**
+   * Keep the ship or train of a close view where it is in the picture, and with it
+   * whatever place and distance the person has chosen. Units move once per tick, so
+   * the camera does too.
+   */
+  private follow(sceneMs: number): void {
+    if (!this.isFitted() || !followsSubject(this.currentMode, this.zoomLevel))
+      return;
+    const isMoving =
+      Math.floor(sceneMs / PREVIEW_TICK_MS) !== this.lastUnitTick;
+    const { followed: from, ticker } = this;
+    if ((from && !isMoving) || !(ticker instanceof PreviewAnimationTicker))
+      return;
+    const to = ticker.followPoint(sceneMs);
+    if (!to) return;
+    if (from) this.camera.panBy(to.x - from.x, to.y - from.y);
+    else this.camera.panTo(to.x, to.y);
+    this.followed = to;
+  }
+
   /** Where a name goes on the look scene, as the game would place it. */
   placeLookName(owner: number, name: string): LookNamePlacement | null {
     if (this.lookTiles === null) return null;
@@ -1200,9 +1310,18 @@ export class CosmeticPreviewRenderer {
 
   private applyCameraPreset(mode: CosmeticPreviewMode): void {
     this.isViewChosen = false;
+    this.followed = null;
+    this.settings.railroad.railMinZoom = this.isFitted()
+      ? FITTED_RAIL_MIN_ZOOM
+      : this.railMinZoom;
     if (this.look !== null) {
       const c = this.fitBounds(LOOK_BOUNDS);
       this.camera.setCameraState(c.x, c.y, c.zoom);
+      return;
+    }
+    const fitted = this.isFitted() ? this.fittedView(mode) : null;
+    if (fitted) {
+      this.camera.setCameraState(fitted.x, fitted.y, fitted.zoom);
       return;
     }
     let center: { x: number; y: number };
@@ -1250,6 +1369,19 @@ export class CosmeticPreviewRenderer {
       center.x,
       center.y,
       zoom * PREVIEW_ZOOM[this.zoomLevel],
+    );
+  }
+
+  private fittedView(mode: CosmeticPreviewMode) {
+    const { clientWidth, clientHeight, width, height } = this.canvas;
+    const dpr = renderDpr();
+    // A hidden canvas has no size: as before for now, and render() fits a new one.
+    return frameScene(
+      mode,
+      this.currentConfig?.cosmeticUnitType,
+      this.zoomLevel,
+      clientWidth > 0 ? clientWidth * dpr : width,
+      clientHeight > 0 ? clientHeight * dpr : height,
     );
   }
 
