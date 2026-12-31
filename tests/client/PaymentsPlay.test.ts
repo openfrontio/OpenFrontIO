@@ -119,6 +119,15 @@ describe("fetchPlayPrices", () => {
     play.products.mockResolvedValue({ status: "error", code: "unavailable" });
     expect(await fetchPlayPrices(["p1"])).toBeNull();
   });
+
+  it("is null when Play never answers", async () => {
+    vi.useFakeTimers();
+    const play = installPlay();
+    play.products.mockReturnValue(new Promise(() => {}));
+    const prices = fetchPlayPrices(["p1"]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await prices).toBeNull();
+  });
 });
 
 describe("startPurchase on a Play rail", () => {
@@ -731,6 +740,21 @@ describe("drainPlayPurchases", () => {
     await Promise.all([first, second, third]);
     expect(play.unconsumed).toHaveBeenCalledTimes(2);
     expect(finalizeMock.mock.calls.map(([t]) => t)).toEqual(["t1", "t2"]);
+  });
+
+  it("gives up on a list Play never sends, and the next drain runs", async () => {
+    vi.useFakeTimers();
+    const play = installPlay();
+    play.unconsumed.mockReturnValueOnce(new Promise(() => {}));
+    play.unconsumed.mockResolvedValue({ status: "ok", purchaseTokens: ["t1"] });
+    finalizeMock.mockResolvedValue({ ok: true, status: "settled" });
+
+    const first = drainPlayPurchases("pub-1");
+    const second = drainPlayPurchases("pub-2");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await Promise.all([first, second]);
+    expect(play.unconsumed).toHaveBeenCalledTimes(2);
+    expect(finalizeMock.mock.calls.map(([t]) => t)).toEqual(["t1"]);
   });
 
   it("waits for a running purchase, then drains", async () => {

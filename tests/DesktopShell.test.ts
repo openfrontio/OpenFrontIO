@@ -501,6 +501,7 @@ describe("desktopDiscordSignIn", () => {
 describe("desktopPlayBilling", () => {
   afterEach(() => {
     window.openfrontDesktop = undefined;
+    vi.useRealTimers();
   });
 
   function install(overrides: Record<string, unknown> = {}) {
@@ -661,6 +662,44 @@ describe("desktopPlayBilling", () => {
       billing.purchase({ productId: "p", accountId: "a" }),
     ).resolves.toEqual(failed);
     await expect(billing.unconsumed()).resolves.toEqual(failed);
+  });
+
+  it("products and unconsumed answer failed when the bridge never answers", async () => {
+    vi.useFakeTimers();
+    install({
+      products: () => new Promise(() => {}),
+      unconsumed: () => new Promise(() => {}),
+    });
+    const billing = desktopPlayBilling()!;
+    const products = billing.products(["p"]);
+    const unconsumed = billing.unconsumed();
+    let settled = false;
+    void Promise.all([products, unconsumed]).then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const failed = { status: "error", code: "failed" };
+    await expect(products).resolves.toEqual(failed);
+    await expect(unconsumed).resolves.toEqual(failed);
+  });
+
+  it("waits on purchase for as long as Play's sheet is up", async () => {
+    vi.useFakeTimers();
+    let answer!: (raw: unknown) => void;
+    install({ purchase: () => new Promise((resolve) => (answer = resolve)) });
+    const purchase = desktopPlayBilling()!.purchase({
+      productId: "p",
+      accountId: "a",
+    });
+    let settled = false;
+    void purchase.then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(settled).toBe(false);
+    answer({ status: "ok", purchaseToken: "tok" });
+    await expect(purchase).resolves.toEqual({
+      status: "ok",
+      purchaseToken: "tok",
+    });
   });
 });
 
