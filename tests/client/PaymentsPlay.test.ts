@@ -403,6 +403,35 @@ describe("startPlayPurchase", () => {
     expect(play.purchase).toHaveBeenCalledTimes(2);
   });
 
+  // The pass's earlier credit came before the tap, even though the pass
+  // ends after it.
+  it("buys again on already_owned when a running drain credited one token before the tap and only settles another after", async () => {
+    const play = installPlay();
+    play.unconsumed.mockResolvedValueOnce({
+      status: "ok",
+      purchaseTokens: ["tok-a", "tok-b"],
+    });
+    play.purchase.mockResolvedValueOnce({
+      status: "error",
+      code: "already_owned",
+    });
+    const held = deferred<FinalizeGooglePurchaseResult>();
+    finalizeMock
+      .mockResolvedValueOnce({ ok: true, status: "settled", credited: true })
+      .mockReturnValueOnce(held.promise)
+      .mockResolvedValue({ ok: true, status: "settled" });
+
+    const drain = drainPlayPurchases("pub-1");
+    await vi.waitFor(() => expect(finalizeMock).toHaveBeenCalledTimes(2));
+    const purchase = startPlayPurchase("p1");
+    await vi.waitFor(() => expect(play.purchase).toHaveBeenCalledTimes(1));
+    held.resolve({ ok: true, status: "settled", credited: false });
+    await drain;
+
+    expect(await purchase).toEqual({ outcome: "completed" });
+    expect(play.purchase).toHaveBeenCalledTimes(2);
+  });
+
   it("buys again only once, and asks the player to wait if Play still says already_owned", async () => {
     const play = installPlay();
     play.purchase.mockResolvedValue({ status: "error", code: "already_owned" });
@@ -678,6 +707,25 @@ describe("startPlayPurchase after a finalize that could not credit yet", () => {
 
     expect(await purchase).toEqual({ outcome: "completed" });
     expect(play.purchase).toHaveBeenCalledTimes(2);
+  });
+
+  // Its credit is another pack's: the one tapped is still to buy.
+  it("buys again on already_owned when the follow-up credited a different pack", async () => {
+    const play = installPlay();
+    finalizeMock
+      .mockResolvedValueOnce({ ok: true, status: "pending" })
+      .mockResolvedValueOnce({ ok: true, status: "settled", credited: true })
+      .mockResolvedValue({ ok: true, status: "settled" });
+    await startPlayPurchase("p1");
+
+    const owned = deferred<unknown>();
+    play.purchase.mockReturnValueOnce(owned.promise);
+    const purchase = startPlayPurchase("p2");
+    await runFollowUp();
+    owned.resolve({ status: "error", code: "already_owned" });
+
+    expect(await purchase).toEqual({ outcome: "completed" });
+    expect(play.purchase).toHaveBeenCalledTimes(3);
   });
 
   it("stops after a few posts if the purchase is still pending", async () => {
