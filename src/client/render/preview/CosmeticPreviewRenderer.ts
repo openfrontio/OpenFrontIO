@@ -3,12 +3,21 @@
  */
 
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import {
+  effectStyle,
+  isKnobStyle,
+  isPixelsStyle,
+  perBomb,
+} from "@openfront/shared/EffectSettings";
+import type { PreviewBlasts } from "../../cosmetic-preview/api";
+import { teamPattern } from "../../view/TeamPattern";
 import type { SpiralParams } from "../frame/SpiralTrails";
 import { Camera } from "../gl/Camera";
 import { initGL } from "../gl/initGL";
 import { BorderComputePass } from "../gl/passes/BorderComputePass";
 import { BorderStampPass } from "../gl/passes/BorderStampPass";
 import { calculateExplosionDurationMs, FxPass } from "../gl/passes/fx-pass";
+import { FX_NUKE, NORMAL_FX } from "../gl/passes/fx-pass/FxThemes";
 import { RailroadPass } from "../gl/passes/RailroadPass";
 import { SpiralRibbonPass } from "../gl/passes/SpiralRibbonPass";
 import { StructurePass } from "../gl/passes/StructurePass";
@@ -42,6 +51,7 @@ import type {
 } from "../types/Renderer";
 import {
   NUKE_MAGNITUDES,
+  UNIT_TYPE_TO_NUKE_TYPE,
   UT_ATOM_BOMB,
   UT_CITY,
   UT_DEFENSE_POST,
@@ -74,6 +84,10 @@ import {
 } from "./passes/PreviewTerritoryPass";
 import {
   CosmeticPreviewMode,
+  crowdTargets,
+  landingBomb,
+  MIRV_WARHEAD_TARGETS,
+  NUKE_IMPACT,
   PreviewAnimationSnapshot,
   PreviewAnimationTicker,
 } from "./PreviewAnimationTicker";
@@ -81,6 +95,7 @@ import {
   getPreviewRailLoop,
   PREVIEW_MAP_H,
   PREVIEW_MAP_W,
+  PREVIEW_RAIL_STATIONS,
   PREVIEW_SCENE,
   type PreviewMapData,
 } from "./PreviewMap";
@@ -100,6 +115,34 @@ export interface CosmeticPreviewConfig {
   salvoMode?: boolean;
 }
 
+/** Red, green and blue, 0 to 1. */
+type Rgb01 = readonly [number, number, number];
+
+export interface TeamColors {
+  fill: Rgb01;
+  border: Rgb01;
+}
+
+/** Two players on different teams, side by side. */
+export interface PreviewTeams {
+  owner: TeamColors;
+  neighbour: TeamColors;
+}
+
+/**
+ * How near setZoomLevel brings the camera, as a share of the scene's own zoom.
+ * For an explosion (1.35 device pixels to a tile) "far" is 0.675, a whole region,
+ * where a match draws an atom bomb's blast simpler. "close" fits a single blast or
+ * a salvo to the canvas instead: see closeZoom().
+ */
+export const PREVIEW_ZOOM = { close: 4, normal: 1, far: 0.5 } as const;
+export type PreviewZoomLevel = keyof typeof PREVIEW_ZOOM;
+
+/** How much of the canvas's shorter side the damage area takes up close. */
+const CLOSE_SHARE = 0.45;
+/** The most of it that a blast may take up close. */
+const MAX_CLOSE_SHARE = 0.9;
+
 /** Simulated tick length — units advance and flicker once per tick, as in a match. */
 const PREVIEW_TICK_MS = 100;
 
@@ -110,6 +153,33 @@ const ENEMY_FILL: readonly [number, number, number] = [0.86, 0.42, 0.42];
 const ENEMY_BORDER: readonly [number, number, number] = [0.55, 0.22, 0.22];
 /** In-game local rail color over a non-bright territory (theme focusedBorderColor). */
 const LOCAL_RAIL_COLOR: readonly [number, number, number] = [0.9, 0.9, 0.9];
+
+/**
+ * The column where the neighbour's land begins in a team game. It runs through the
+ * blast that the close view looks at, and beside the buildings and the rails, which
+ * all stand on their owner's land. At sea there is only the coast to see it on.
+ */
+const TEAM_BORDER_X: Readonly<Record<CosmeticPreviewMode, number>> = {
+  SKIN: PREVIEW_SCENE.land.x + 70,
+  BUILDING: PREVIEW_SCENE.coast.x + 70,
+  WARSHIP_BOAT_TRAIL: PREVIEW_SCENE.coast.x + 70,
+  NUKE_MISSILE_TRAIL: NUKE_IMPACT.x,
+  NUKE_EXPLOSION: NUKE_IMPACT.x,
+  MIRV_CLUSTER: MIRV_WARHEAD_TARGETS[0].x,
+  TRAIN: PREVIEW_RAIL_STATIONS.factory.x + 8,
+  RAILROAD: PREVIEW_RAIL_STATIONS.factory.x + 8,
+};
+
+/** The map's land, shared out between two players on either side of `borderX`. */
+function teamTiles(map: PreviewMapData, borderX: number): Uint16Array {
+  return map.tileState.map((owner, ref) => {
+    const x = ref % map.mapW;
+    const y = Math.floor(ref / map.mapW);
+    // Uneven by up to 3 tiles, like land taken tile by tile.
+    const bend = 2 * Math.sin(y * 0.21) + Math.sin(y * 0.057 + 1);
+    return owner !== 0 && x > borderX + bend ? LOOK_ENEMY_OWNER_ID : owner;
+  });
+}
 
 const ALL_STRUCTURE_TYPES = [
   UT_CITY,
@@ -131,6 +201,15 @@ const ALL_MOBILE_UNIT_TYPES = [
   UT_SHELL,
   UT_MIRV_WARHEAD,
 ];
+
+/** How long an explosion is on screen, in ms, apart from the debris it leaves. */
+function blastMs(params: NukeExplosionRenderParams): number {
+  const ms = calculateExplosionDurationMs(params, 1500);
+  if (isKnobStyle(params.type) || isPixelsStyle(params.type)) return ms;
+  // The others have the normal burst in the middle, which always takes as long.
+  const burst = NORMAL_FX.sprites[FX_NUKE];
+  return Math.max(ms, burst.frameCount * burst.frameDurationMs);
+}
 
 export class CosmeticPreviewRenderer {
   private gl: WebGL2RenderingContext;
@@ -158,12 +237,36 @@ export class CosmeticPreviewRenderer {
   private fxPass: FxPass;
 
   private ticker: PreviewAnimationTicker | LookAnimationTicker;
+  /**
+   * The scene's own time, in ms, which everything that moves goes by. setSpeed
+   * slows it, and it stands still while the explosion gets ready.
+   */
+  private clockMs = 0;
+  private speed = 1;
+  /** When the scene was last drawn, or started. */
+  private lastRenderMs = 0;
+  /** The preview that this one plays in step with (see playWith). */
+  private partner: CosmeticPreviewRenderer | null = null;
+  /** For that one: whether this one could be seen in the last frame. */
+  private wasShown = false;
+  private zoomLevel: PreviewZoomLevel = "normal";
+  /** The shown skin's own distance (see setZoomLevel). */
+  private skinZoom = 1.0;
+  /** Whether the person has wheeled or dragged since the camera was framed. */
+  private isViewChosen = false;
+  /** What setBlasts asked for, if anything: see blastsOf. */
+  private blasts: PreviewBlasts | null = null;
+  /** Set in a team game (see setTeams). */
+  private teams: PreviewTeams | null = null;
+  /** Where the border between them runs now (TEAM_BORDER_X), or null without one. */
+  private teamBorderX: number | null = null;
   /** Set while the renderer shows the whole-look scene (see setLook). */
   private look: LookConfig | null = null;
   /** Buildings and train left out of the look scene here (map tiles). */
   private hiddenBox: LookBounds | null = null;
   private lookTiles: Uint16Array | null = null;
-  // Borders, as in a match: only the whole-look scene has more than one owner.
+  // Borders, as in a match: only the whole-look scene and a team game have more than
+  // one owner.
   private borderPass: BorderComputePass;
   private borderStampPass: BorderStampPass;
   private noDefenseTex: WebGLTexture;
@@ -184,6 +287,11 @@ export class CosmeticPreviewRenderer {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly map: PreviewMapData,
+    /**
+     * For the cosmetic-preview package: the new explosion styles, which the game
+     * may not show yet, drawn simpler far out as in a match.
+     */
+    options: { redrawnExplosions?: boolean } = {},
   ) {
     const glRes = initGL(canvas, {
       alpha: false,
@@ -195,6 +303,7 @@ export class CosmeticPreviewRenderer {
     this.gl = glRes.gl;
     this.settings = createRenderSettings();
     applyGraphicsOverrides(this.settings, {});
+    if (options.redrawnExplosions) this.settings.fx.redrawnExplosions = true;
     this.camera = new Camera(PREVIEW_MAP_W, PREVIEW_MAP_H);
 
     this.paletteTex = this.createPaletteTexture();
@@ -315,9 +424,22 @@ export class CosmeticPreviewRenderer {
       rendererHeader,
       this.settings,
       mockConfig,
+      undefined,
+      undefined,
+      // In the store a player sees their own item in full, however small the
+      // preview.
+      options.redrawnExplosions === true,
     );
 
-    this.ticker = new PreviewAnimationTicker({ mode: "SKIN" });
+    this.clockMs = performance.now();
+    const clock = () => this.clockMs;
+    this.fxPass.setTimeFn(clock);
+    this.unitPass.setTimeFn(clock);
+    this.structurePass.setTimeFn(clock);
+    this.trailPass.setTimeFn(clock);
+    this.spiralPass.setTimeFn(clock);
+    this.railroadPass.setTimeFn(clock);
+    this.ticker = new PreviewAnimationTicker({ mode: "SKIN" }, this.clockMs);
 
     this.applyCameraPreset("SKIN");
   }
@@ -381,7 +503,8 @@ export class CosmeticPreviewRenderer {
     this.structurePass.setHighlightOwner(0);
 
     if (first) this.applyCameraPreset("SKIN");
-    if (restart) this.ticker = new LookAnimationTicker(look);
+    if (restart)
+      this.startScene((startMs) => new LookAnimationTicker(look, startMs));
   }
 
   /**
@@ -410,7 +533,10 @@ export class CosmeticPreviewRenderer {
     return kind;
   }
 
-  /** Apply a config; `resetCamera` re-frames the scene for its mode. */
+  /**
+   * Apply a config; `resetCamera` re-frames the scene for its mode. Close up,
+   * another style can need another view, unless the person has chosen one.
+   */
   private applyConfig(
     config: CosmeticPreviewConfig,
     resetCamera: boolean,
@@ -420,48 +546,314 @@ export class CosmeticPreviewRenderer {
       // Back from the whole-look scene: the whole continent is the player's.
       this.look = null;
       this.territoryPass.setTileState(this.map.tileState);
+      this.teamBorderX = null;
       resetCamera = true;
     }
     this.currentConfig = config;
     this.currentMode = config.mode;
     this.explosionParams = config.explosionParams;
-    this.fxPass.clear();
-    this.lastUnitTick = -1;
     this.applyAppearance(config);
 
-    if (resetCamera) this.applyCameraPreset(config.mode);
+    if (resetCamera || (this.isCloseUp() && !this.isViewChosen))
+      this.applyCameraPreset(config.mode);
+
+    this.playScene();
+  }
+
+  /**
+   * Play in step with another preview, or on its own again for null. Both get the
+   * same clock, which stands still while either gets ready, and the longer of the two
+   * loops. Works both ways, and restarts both.
+   */
+  playWith(other: CosmeticPreviewRenderer | null): void {
+    if (this.isDisposed || other === this) return;
+    const before = this.partner;
+    if (before) {
+      this.partner = before.partner = null;
+      before.playScene();
+    }
+    other?.playWith(null);
+    if (other) {
+      this.partner = other;
+      other.partner = this;
+    }
+    if (before || other) this.playScene();
+  }
+
+  /** This preview, and the one that it plays in step with. */
+  private inStep(): CosmeticPreviewRenderer[] {
+    return this.partner ? [this, this.partner] : [this];
+  }
+
+  /** Whether anybody can see it: a hidden canvas or a lost context draws nothing. */
+  private isShown(): boolean {
+    return (
+      this.canvas.clientWidth > 0 &&
+      this.canvas.clientHeight > 0 &&
+      !this.gl.isContextLost()
+    );
+  }
+
+  /** Play the animation from its start, and that of a preview in step with it. */
+  private playScene(): void {
+    const all = this.inStep();
+    // Neither clock goes back, and equal ones stay equal: both move on together.
+    const clockMs = Math.max(...all.map((p) => p.clockMs));
+    const startMs = performance.now();
+    for (const preview of all) preview.beginScene(clockMs, startMs);
+    if (!this.partner) return;
+
+    // One that can't be seen has no say in when the other loops.
+    for (const preview of all) preview.wasShown = preview.isShown();
+    const loops = all.map((p) => (p.wasShown ? p.loopSec() : 0));
+    for (const { ticker } of all)
+      if (ticker instanceof PreviewAnimationTicker)
+        ticker.setLoopSec(Math.max(...loops));
+  }
+
+  private loopSec(): number {
+    return this.ticker instanceof PreviewAnimationTicker
+      ? this.ticker.ownLoopSec
+      : 0;
+  }
+
+  private beginScene(clockMs: number, startMs: number): void {
+    const config = this.currentConfig;
+    if (!config) return;
+    this.clockMs = clockMs;
+    this.fxPass.clear();
+    this.lastUnitTick = -1;
 
     const explosionDurationSec = config.explosionParams
-      ? calculateExplosionDurationMs(config.explosionParams, 1500) / 1000
+      ? blastMs(config.explosionParams) / 1000
       : undefined;
 
-    this.ticker = new PreviewAnimationTicker({
-      mode: config.mode,
-      cosmeticUnitType: config.cosmeticUnitType,
-      structureLevel: config.structureLevel,
-      explosionDurationSec,
-      salvoMode: config.salvoMode,
-      spiralParams: this.spiralParams(config),
-    });
+    const blasts = this.blastsOf(config);
+    this.startScene(
+      (sceneMs) =>
+        new PreviewAnimationTicker(
+          {
+            mode: config.mode,
+            cosmeticUnitType: config.cosmeticUnitType,
+            structureLevel: config.structureLevel,
+            explosionDurationSec,
+            salvoMode: blasts === "salvo",
+            crowd: blasts === "crowd",
+            startsAtImpact: this.isCloseUp(),
+            spiralParams: this.spiralParams(config),
+          },
+          sceneMs,
+        ),
+      startMs,
+    );
+  }
+
+  private startScene(
+    ticker: (sceneMs: number) => PreviewAnimationTicker | LookAnimationTicker,
+    startMs = performance.now(),
+  ) {
+    this.ticker = ticker(this.clockMs);
+    this.lastRenderMs = startMs;
+  }
+
+  /**
+   * Moves the scene's clock on to the frame at `now`, and returns it. It stands
+   * still while the explosion gets ready, as a preview has to show that one and
+   * never the normal one.
+   *
+   * Of two in step, the first to draw a frame moves both clocks on, so that they stay
+   * the same: no time is left to pass when the second comes to it.
+   */
+  private sceneTime(now: number): number {
+    const all = this.inStep();
+    if (this.partner && this.hasOneAppeared(all)) this.playScene();
+    const passed = Math.max(0, now - this.lastRenderMs);
+    // Every one is asked, as that is also what gets it ready.
+    const isWaiting = all.map((p) => p.isGettingReady()).includes(true);
+    for (const preview of all) {
+      preview.lastRenderMs = Math.max(preview.lastRenderMs, now);
+      if (!isWaiting) preview.clockMs += passed * preview.speed;
+    }
+    return this.clockMs;
+  }
+
+  /** Whether one of two in step can be seen again, and starts afresh with the other. */
+  private hasOneAppeared(all: CosmeticPreviewRenderer[]): boolean {
+    let hasAppeared = false;
+    for (const preview of all) {
+      const isShown = preview.isShown();
+      if (isShown && !preview.wasShown) hasAppeared = true;
+      preview.wasShown = isShown;
+    }
+    return hasAppeared;
+  }
+
+  private isGettingReady(): boolean {
+    // It gets ready in its own frames: one that draws none would never be done.
+    if (this.partner && !this.wasShown) return false;
+    return this.fxPass.isGettingReady(
+      this.blastUnitType(),
+      this.explosionParams,
+    );
+  }
+
+  /** Restart the scene now. A paused or waiting one plays once it can. */
+  replay(): void {
+    if (this.isDisposed || !this.currentConfig) return;
+    this.playScene();
+  }
+
+  /** 1 is normal, 0.25 slow, 0 paused. */
+  setSpeed(speed: number): void {
+    this.speed = speed;
+  }
+
+  /**
+   * Look from closer or farther, at this scene and at the ones after it. An
+   * explosion close up starts just before it lands, so going there and back
+   * restarts it.
+   * `skinZoom` is the shown skin's own distance, which "normal" means for it.
+   */
+  setZoomLevel(level: PreviewZoomLevel, skinZoom = 1.0): void {
+    if (this.isDisposed) return;
+    const wasCloseUp = this.isCloseUp();
+    this.zoomLevel = level;
+    this.skinZoom = skinZoom;
+    this.applyCameraPreset(this.currentMode);
+    if (this.currentConfig && this.isCloseUp() !== wasCloseUp) this.playScene();
+  }
+
+  /**
+   * Show one blast of the previewed bomb, five in a row or 30 in one second, now
+   * and for the explosions after it. Other cosmetics ignore it.
+   */
+  setBlasts(blasts: PreviewBlasts): void {
+    if (this.isDisposed) return;
+    const config = this.currentConfig;
+    const before = config && this.blastsOf(config);
+    this.blasts = blasts;
+    if (!config) return;
+    const now = this.blastsOf(config);
+    if (now === before) return;
+    // Only a crowd has a view of its own.
+    if (now === "crowd" || before === "crowd")
+      this.applyCameraPreset(this.currentMode);
+    this.playScene();
+  }
+
+  /**
+   * Show this scene, and the ones after it, as in a team game: the cosmetic's owner
+   * and a neighbour, each in their team's colours. Null is free-for-all. The scene
+   * carries on playing.
+   */
+  setTeams(teams: PreviewTeams | null): void {
+    if (this.isDisposed) return;
+    this.teams = teams;
+    if (this.currentConfig) this.applyAppearance(this.currentConfig);
+  }
+
+  /** Give the neighbour their land in a team game, and take it back after one. */
+  private shareLand(mode: CosmeticPreviewMode): void {
+    const borderX = this.teams ? TEAM_BORDER_X[mode] : null;
+    if (borderX === this.teamBorderX) return;
+    this.teamBorderX = borderX;
+    this.territoryPass.setTileState(
+      borderX === null ? this.map.tileState : teamTiles(this.map, borderX),
+    );
+    this.borderFramesDirty = 3; // as in setLook
+  }
+
+  /** What a config's scene shows. */
+  private blastsOf(config: CosmeticPreviewConfig): PreviewBlasts {
+    const own = config.salvoMode ? "salvo" : "single";
+    if (!config.explosionParams) return own;
+    const asked = this.blasts ?? own;
+    // A MIRV is many blasts already: it has no salvo.
+    return asked === "salvo" && config.mode === "MIRV_CLUSTER"
+      ? "single"
+      : asked;
+  }
+
+  /** Whether the scene is an explosion seen close up, which is all about the blast. */
+  private isCloseUp(): boolean {
+    return (
+      this.zoomLevel === "close" &&
+      this.currentConfig?.explosionParams !== undefined &&
+      this.blastsOf(this.currentConfig) !== "crowd"
+    );
+  }
+
+  private isCrowd(): boolean {
+    return (
+      this.currentConfig !== undefined &&
+      this.blastsOf(this.currentConfig) === "crowd"
+    );
+  }
+
+  /** What explodes in the scene. */
+  private blastUnitType(): string {
+    if (this.look !== null) {
+      const { nukeUnitType } = this.look;
+      if (nukeUnitType === UT_MIRV) return UT_MIRV_WARHEAD;
+      return nukeUnitType === UT_HYDROGEN_BOMB
+        ? UT_HYDROGEN_BOMB
+        : UT_ATOM_BOMB;
+    }
+    return landingBomb(this.currentMode, this.currentConfig?.cosmeticUnitType);
   }
 
   /** Colours, decoration and highlight: everything about a config but the animation. */
   private applyAppearance(config: CosmeticPreviewConfig): void {
     this.updateEffectTexture(config);
+    this.shareLand(config.mode);
 
-    const rgbColors = this.toRgb01(config.effectColors);
-
+    const { teams } = this;
     if (config.mode === "SKIN") {
       const isPngSkin = config.skinUrl !== undefined;
-      this.territoryPass.setDecoration(config.skinUrl, config.patternData);
+      const { patternData, colors } = teams
+        ? this.teamForm(config)
+        : { patternData: config.patternData, colors: config.effectColors };
+      const rgbColors = this.toRgb01(colors);
+      this.territoryPass.setDecoration(config.skinUrl, patternData);
       // A team color on a PNG skin tints it like a team game; a pattern's
       // palette becomes the player's fill + border colors.
-      this.territoryPass.setTeamMode(isPngSkin && rgbColors.length > 0);
-      this.updatePalette(rgbColors[0], rgbColors[1]);
+      this.territoryPass.setTeamMode(
+        isPngSkin && (teams !== null || rgbColors.length > 0),
+      );
+      if (teams)
+        this.updatePalette(
+          teams.owner.fill,
+          rgbColors[1] ?? teams.owner.border,
+        );
+      else this.updatePalette(rgbColors[0], rgbColors[1]);
     } else {
-      this.updatePalette();
+      this.updatePalette(teams?.owner.fill, teams?.owner.border);
     }
     this.structurePass.setHighlightOwner(config.mode === "BUILDING" ? 1 : 0);
+  }
+
+  /** A pattern as a team game draws it (see teamPattern). */
+  private teamForm(config: CosmeticPreviewConfig): {
+    patternData?: string;
+    colors?: readonly string[];
+  } {
+    const { patternData, effectColors: colors } = config;
+    if (patternData === undefined || colors?.length !== 2)
+      return { patternData };
+    const drawn = teamPattern({
+      name: "preview",
+      patternData,
+      colorPalette: {
+        name: "preview",
+        primaryColor: colors[0],
+        secondaryColor: colors[1],
+      },
+    });
+    const palette = drawn.colorPalette!;
+    return {
+      patternData: drawn.patternData,
+      colors: [palette.primaryColor, palette.secondaryColor],
+    };
   }
 
   get zoom(): number {
@@ -469,6 +861,7 @@ export class CosmeticPreviewRenderer {
   }
 
   pan(deltaWorldX: number, deltaWorldY: number): void {
+    this.isViewChosen = true;
     this.camera.panBy(deltaWorldX, deltaWorldY);
   }
 
@@ -524,6 +917,7 @@ export class CosmeticPreviewRenderer {
   }
 
   zoomBy(factor: number): void {
+    this.isViewChosen = true;
     this.camera.zoomTo(this.camera.zoom * factor);
   }
 
@@ -532,6 +926,7 @@ export class CosmeticPreviewRenderer {
   }
 
   zoomAtScreen(factor: number, screenX: number, screenY: number): void {
+    this.isViewChosen = true;
     this.camera.zoomAtScreen(factor, screenX, screenY);
   }
 
@@ -549,7 +944,11 @@ export class CosmeticPreviewRenderer {
       this.canvas.width = displayW;
       this.canvas.height = displayH;
       this.camera.resize(cssW, cssH);
-      if (this.look !== null) this.applyCameraPreset(this.currentMode);
+      // These are fitted to the canvas, so a new size needs a new fit.
+      const isBlastFit =
+        (this.isCrowd() || this.isCloseUp()) && !this.isViewChosen;
+      if (this.look !== null || isBlastFit)
+        this.applyCameraPreset(this.currentMode);
       if (!this.initialized) {
         this.initialized = true;
         this.applyCameraPreset(this.currentMode);
@@ -558,12 +957,8 @@ export class CosmeticPreviewRenderer {
 
     if (this.canvas.clientWidth <= 0 || this.canvas.clientHeight <= 0) return;
 
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    // In-game ocean clear color
-    gl.clearColor(0.08, 0.12, 0.18, 1.0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-
-    const snapshot = this.withoutHidden(this.ticker.sample(now));
+    const sceneMs = this.sceneTime(now);
+    const snapshot = this.withoutHidden(this.ticker.sample(sceneMs));
     const camMat = this.camera.getMatrix();
 
     if (snapshot.isNewCycle) {
@@ -582,6 +977,13 @@ export class CosmeticPreviewRenderer {
         })),
       );
     }
+    this.fxPass.tick();
+    this.fxPass.drawOffscreen(camMat, this.camera.zoom);
+
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    // In-game ocean clear color
+    gl.clearColor(0.08, 0.12, 0.18, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -593,7 +995,8 @@ export class CosmeticPreviewRenderer {
     if (this.drawsTerritory(this.currentMode)) {
       this.territoryPass.draw(camMat);
     }
-    if (this.look !== null) this.drawBorders(camMat);
+    if (this.look !== null || this.teamBorderX !== null)
+      this.drawBorders(camMat);
     if (
       this.look !== null ||
       this.currentMode === "TRAIN" ||
@@ -603,10 +1006,8 @@ export class CosmeticPreviewRenderer {
     }
 
     this.renderTrails(snapshot, camMat);
-    this.renderUnits(snapshot, camMat, now);
+    this.renderUnits(snapshot, camMat, sceneMs);
 
-    // Update and draw explosion FX instance buffers
-    this.fxPass.tick();
     this.fxPass.draw(camMat, this.camera.zoom);
   }
 
@@ -752,7 +1153,7 @@ export class CosmeticPreviewRenderer {
     };
   }
 
-  /** Border lines around each territory, after the fill (the look scene only). */
+  /** Border lines around each territory, after the fill, where there are two owners. */
   private drawBorders(camMat: Float32Array): void {
     const gl = this.gl;
     if (this.borderFramesDirty > 0) {
@@ -767,9 +1168,17 @@ export class CosmeticPreviewRenderer {
     this.borderStampPass.draw(camMat);
   }
 
-  /** Owned-territory fill is part of the scene for skins and rail previews. */
+  /**
+   * Owned-territory fill is part of the scene for skins and rail previews, and in a
+   * team game of every scene.
+   */
   private drawsTerritory(mode: CosmeticPreviewMode): boolean {
-    return mode === "SKIN" || mode === "TRAIN" || mode === "RAILROAD";
+    return (
+      this.teamBorderX !== null ||
+      mode === "SKIN" ||
+      mode === "TRAIN" ||
+      mode === "RAILROAD"
+    );
   }
 
   private createRailroadPass(terrainBytes: Uint8Array): RailroadPass {
@@ -790,6 +1199,7 @@ export class CosmeticPreviewRenderer {
   }
 
   private applyCameraPreset(mode: CosmeticPreviewMode): void {
+    this.isViewChosen = false;
     if (this.look !== null) {
       const c = this.fitBounds(LOOK_BOUNDS);
       this.camera.setCameraState(c.x, c.y, c.zoom);
@@ -821,15 +1231,70 @@ export class CosmeticPreviewRenderer {
       case "SKIN":
       default:
         center = PREVIEW_SCENE.land;
-        zoom = 1.0;
+        zoom = this.skinZoom;
         break;
     }
-    this.camera.setCameraState(center.x, center.y, zoom);
+    if (this.isCloseUp()) {
+      center = mode === "MIRV_CLUSTER" ? MIRV_WARHEAD_TARGETS[0] : NUKE_IMPACT;
+      this.camera.setCameraState(center.x, center.y, this.closeZoom(zoom));
+      return;
+    }
+    if (this.isCrowd()) {
+      center = PREVIEW_SCENE.land;
+      // Far enough out for all of them. A hidden canvas has no size to fit:
+      // render() fits it once it shows.
+      if (this.canvas.clientWidth > 0 && this.canvas.clientHeight > 0)
+        zoom = Math.min(zoom, this.fitBounds(this.crowdBounds()).zoom);
+    }
+    this.camera.setCameraState(
+      center.x,
+      center.y,
+      zoom * PREVIEW_ZOOM[this.zoomLevel],
+    );
+  }
+
+  /**
+   * The zoom for a blast close up. Its damage area takes up CLOSE_SHARE, or more
+   * where the normal zoom is nearer than that. A style that starts out wider than
+   * the area still fits. The diameter it has now makes no difference.
+   */
+  private closeZoom(normal: number): number {
+    const unitType = this.blastUnitType();
+    const side = Math.min(this.canvas.width, this.canvas.height);
+    const fit = (tiles: number, share: number) => (share * side) / tiles;
+    const area = 2 * NUKE_MAGNITUDES[unitType].outer;
+    const zoom = Math.max(
+      fit(area, CLOSE_SHARE),
+      Math.min(normal, fit(area, MAX_CLOSE_SHARE)),
+    );
+    const style = effectStyle(
+      "nukeExplosion",
+      this.explosionParams?.type ?? "",
+    );
+    const size = style?.settings.find((s) => s.key === "size");
+    if (!size) return zoom;
+    const start = perBomb(size.default, UNIT_TYPE_TO_NUKE_TYPE[unitType]);
+    return Math.min(zoom, fit(start, MAX_CLOSE_SHARE));
+  }
+
+  /** The map tiles a crowd's blasts cover. */
+  private crowdBounds(): LookBounds {
+    const bomb = this.blastUnitType();
+    const radius = NUKE_MAGNITUDES[bomb].outer;
+    const targets = crowdTargets(bomb);
+    const xs = targets.map((t) => t.x);
+    const ys = targets.map((t) => t.y);
+    return {
+      minX: Math.min(...xs) - radius,
+      maxX: Math.max(...xs) + radius,
+      minY: Math.min(...ys) - radius,
+      maxY: Math.max(...ys) + radius,
+    };
   }
 
   private createPaletteTexture(): WebGLTexture {
     this.writePaletteEntry(DEFAULT_FILL, DEFAULT_BORDER);
-    // Only the whole-look scene has tiles of this owner; elsewhere it is unused.
+    // Only the whole-look scene and a team game have tiles of this owner.
     this.writePaletteEntry(ENEMY_FILL, ENEMY_BORDER, LOOK_ENEMY_OWNER_ID);
     return createTexture2D(this.gl, {
       width: getPaletteSize(),
@@ -870,6 +1335,11 @@ export class CosmeticPreviewRenderer {
     const b =
       border ?? (fill ? [f[0] * 0.6, f[1] * 0.6, f[2] * 0.6] : DEFAULT_BORDER);
     this.writePaletteEntry(f, b);
+    const { fill: enemyFill, border: enemyBorder } = this.teams?.neighbour ?? {
+      fill: ENEMY_FILL,
+      border: ENEMY_BORDER,
+    };
+    this.writePaletteEntry(enemyFill, enemyBorder, LOOK_ENEMY_OWNER_ID);
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.paletteTex);
     gl.texSubImage2D(

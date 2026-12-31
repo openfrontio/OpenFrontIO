@@ -39,6 +39,8 @@ export class TrailPass {
   // Anchor animation time at construction (like NukeTelegraphPass/SamRadiusPass)
   // so the value stays small and sin()/fract() don't quantize over long sessions.
   private readonly startTime = performance.now();
+  /** What it animates by: a preview passes its scene's own clock. */
+  private timeFn: () => number = () => performance.now();
 
   private trailsDirty = false;
   private fullUploadPending = false;
@@ -243,7 +245,7 @@ export class TrailPass {
     gl.uniformMatrix3fv(this.uCamera, false, cameraMatrix);
     gl.uniform2f(this.uMapSize, this.mapW, this.mapH);
     gl.uniform1f(this.uTrailAlpha, this.settings.mapOverlay.trailAlpha);
-    gl.uniform1f(this.uTime, (performance.now() - this.startTime) / 1000);
+    gl.uniform1f(this.uTime, (this.timeFn() - this.startTime) / 1000);
     gl.uniform1i(this.uAltView, this.altView ? 1 : 0);
 
     gl.activeTexture(gl.TEXTURE0);
@@ -259,6 +261,10 @@ export class TrailPass {
 
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  setTimeFn(fn: () => number): void {
+    this.timeFn = fn;
   }
 
   dispose(): void {

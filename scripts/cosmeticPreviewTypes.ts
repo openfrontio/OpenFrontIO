@@ -234,4 +234,23 @@ export declare const EXPLOSION_CARDS: {
  * filled in, a bad one is skipped.
  */
 export declare function explosionInkColors(colors: readonly string[]): string[];
+
+type PreviewBlasts = "single" | "salvo" | "crowd";
+
+/** What setBlasts can show for each bomb. */
+export declare const PREVIEW_BLASTS: Readonly<
+  Record<NukeExplosionType, readonly PreviewBlasts[]>
+>;
+
+type PreviewTeam =
+  | "Red"
+  | "Blue"
+  | "Teal"
+  | "Purple"
+  | "Yellow"
+  | "Orange"
+  | "Green";
+
+/** The teams setTeamView can show, in the game's order. */
+export declare const PREVIEW_TEAMS: readonly PreviewTeam[];
 `;

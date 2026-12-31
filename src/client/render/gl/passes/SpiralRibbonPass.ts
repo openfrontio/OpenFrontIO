@@ -80,6 +80,8 @@ export class SpiralRibbonPass {
   // Anchor animation time at construction (like TrailPass) so the value
   // stays small and sin()/fract() don't quantize over long sessions.
   private readonly startTime = performance.now();
+  /** What it animates by: a preview passes its scene's own clock. */
+  private timeFn: () => number = () => performance.now();
 
   constructor(gl: WebGL2RenderingContext, settings: RenderSettings) {
     this.gl = gl;
@@ -318,7 +320,7 @@ export class SpiralRibbonPass {
     gl.uniformMatrix3fv(this.uCamera, false, cameraMatrix);
     gl.uniform1i(this.uCorePass, corePass);
     gl.uniform1f(this.uHalfWidth, halfWidth);
-    gl.uniform1f(this.uTime, (performance.now() - this.startTime) / 1000);
+    gl.uniform1f(this.uTime, (this.timeFn() - this.startTime) / 1000);
     gl.uniform1f(this.uTrailAlpha, this.settings.mapOverlay.trailAlpha);
 
     for (const r of this.ribbons) {
@@ -366,6 +368,10 @@ export class SpiralRibbonPass {
   /** The sharp cores, full resolution, straight-alpha over the halo. */
   private drawCores(cameraMatrix: Float32Array): void {
     this.drawStrips(cameraMatrix, 1, CORE_HALF_WIDTH);
+  }
+
+  setTimeFn(fn: () => number): void {
+    this.timeFn = fn;
   }
 
   dispose(): void {

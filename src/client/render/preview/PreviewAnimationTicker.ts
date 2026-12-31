@@ -76,15 +76,40 @@ export interface PreviewAnimationConfig {
   cosmeticUnitType?: string;
   structureLevel?: number;
   spiralParams?: SpiralParams | null;
+  /** How long the blast really lasts. */
   explosionDurationSec?: number;
   salvoMode?: boolean;
+  /** 30 blasts of the bomb in one second, instead of its flight. */
+  crowd?: boolean;
+  /**
+   * Leaves out the flight up to just before the first impact, on every loop, and
+   * most of the wait after the last blast.
+   */
+  startsAtImpact?: boolean;
 }
 
 /** One simulated tick. `lastPos` trails `pos` by this much, as in a match. */
 const TICK_SEC = 0.1;
 const NUKE_FLIGHT_DURATION_SEC = 3.4;
+/** How long before the first impact a scene that starts at it begins. */
+const IMPACT_LEAD_SEC = 0.3;
+/** How long after its last blast is over such a scene begins again. */
+const IMPACT_PAUSE_SEC = 0.6;
 const SALVO_COUNT = 5;
 const SALVO_STAGGER_SEC = 0.1;
+const CROWD_COLUMNS = 6;
+const CROWD_ROWS = 5;
+const CROWD_SIZE = CROWD_COLUMNS * CROWD_ROWS;
+const CROWD_SPAN_SEC = 1;
+/** Before the first: a scene that waits at its start must not fire it. */
+const CROWD_LEAD_SEC = 0.1;
+/** Tiles between the blasts, so that they can be told apart. */
+const CROWD_SPACING: Readonly<Record<string, { x: number; y: number }>> = {
+  [UT_ATOM_BOMB]: { x: 64, y: 56 },
+  // They still overlap: 30 of these side by side would not fit on the map.
+  [UT_HYDROGEN_BOMB]: { x: 160, y: 140 },
+  [UT_MIRV_WARHEAD]: { x: 48, y: 44 },
+};
 /** A blast plays out in full before the cycle restarts, up to the FX limit. */
 const MAX_EXPLOSION_SEC = MAX_EXPLOSION_DURATION_MS / 1000;
 const MIRV_SEP_TIME_SEC = 2.0;
@@ -105,6 +130,34 @@ const at = (
   dy: number,
 ): { x: number; y: number } => ({ x: origin.x + dx, y: origin.y + dy });
 
+/** What explodes at the end of a scene's flight. */
+export function landingBomb(
+  mode: CosmeticPreviewMode,
+  cosmeticUnitType: string | undefined,
+): string {
+  if (mode === "MIRV_CLUSTER") return UT_MIRV_WARHEAD;
+  return cosmeticUnitType === UT_ATOM_BOMB ? UT_ATOM_BOMB : UT_HYDROGEN_BOMB;
+}
+
+/** Where a single bomb lands: just off the inland scene center. */
+export const NUKE_IMPACT = at(LAND, 4, -16);
+
+/** Where a crowd's blasts land, in the order they do. The same every time. */
+export function crowdTargets(unitType: string): { x: number; y: number }[] {
+  const spacing = CROWD_SPACING[unitType];
+  return Array.from({ length: CROWD_SIZE }, (_, i) => {
+    // 13 has no factor in common with 30: every place once, jumping about.
+    const place = (i * 13) % CROWD_SIZE;
+    const column = place % CROWD_COLUMNS;
+    const row = Math.floor(place / CROWD_COLUMNS);
+    return at(
+      LAND,
+      (column - (CROWD_COLUMNS - 1) / 2) * spacing.x,
+      (row - (CROWD_ROWS - 1) / 2) * spacing.y,
+    );
+  });
+}
+
 // 8 radial scatter targets (radius ~64 tiles) around the inland scene center.
 export const MIRV_WARHEAD_TARGETS = [
   at(LAND, 64, 0), // East
@@ -116,12 +169,27 @@ export const MIRV_WARHEAD_TARGETS = [
   at(LAND, 0, -64), // North
   at(LAND, 45, -45), // North-East
 ];
+/** Where a MIRV splits into its warheads. */
+const MIRV_APEX = at(LAND, -36, -86);
+const MIRV_FARTHEST_TARGET = 154.2;
+
+/** When a MIRV's warhead lands: the nearer its target, the sooner. */
+function warheadHitSec(target: { x: number; y: number }): number {
+  const distance = Math.hypot(target.x - MIRV_APEX.x, target.y - MIRV_APEX.y);
+  return (
+    MIRV_SEP_TIME_SEC +
+    (MIRV_FLIGHT_DURATION_SEC - MIRV_SEP_TIME_SEC) *
+      (0.88 + 0.12 * (distance / MIRV_FARTHEST_TARGET))
+  );
+}
 
 export class PreviewAnimationTicker {
   private readonly ribbonBuffer = new Float32Array(512 * SAMPLE_FLOATS);
   private lastCycleIndex = -1;
   private detonatedWarheads = new Set<number>();
   private detonatedNukes = new Set<number>();
+  /** The loop to keep to instead of the scene's own, or 0. */
+  private loopSec = 0;
 
   constructor(
     private config: PreviewAnimationConfig,
@@ -136,30 +204,84 @@ export class PreviewAnimationTicker {
     this.config = { ...this.config, spiralParams };
   }
 
-  private getNukeCycleDuration(): number {
+  /**
+   * Loop every so many seconds, for a scene in step with another: a shorter one waits
+   * at its end. 0 is the scene's own loop.
+   */
+  setLoopSec(loopSec: number): void {
+    this.loopSec = loopSec;
+  }
+
+  /** How long the scene takes until it starts again. 0 for one that stands still. */
+  get ownLoopSec(): number {
+    if (this.config.crowd) return this.getCrowdCycleDuration();
+    switch (this.config.mode) {
+      case "SKIN":
+      case "BUILDING":
+        return 0;
+      case "WARSHIP_BOAT_TRAIL":
+        return BOAT_CYCLE_DURATION_SEC;
+      case "TRAIN":
+      case "RAILROAD":
+        return getPreviewRailLoop().path.length / TRAIN_TILES_PER_SEC;
+      case "MIRV_CLUSTER":
+        return this.getMIRVCycleDuration() - this.getCycleStart();
+      case "NUKE_MISSILE_TRAIL":
+      case "NUKE_EXPLOSION":
+      default:
+        return this.getNukeCycleDuration() - this.getCycleStart();
+    }
+  }
+
+  /** How long a cycle goes on after its last impact. */
+  private afterImpactSec(): number {
     const expDur = this.config.explosionDurationSec ?? 3.5;
+    if (this.config.startsAtImpact) return expDur + IMPACT_PAUSE_SEC;
+    return Math.min(Math.max(expDur, 2.5), MAX_EXPLOSION_SEC) + 0.5;
+  }
+
+  private getNukeCycleDuration(): number {
     const salvoExtra = this.config.salvoMode
       ? (SALVO_COUNT - 1) * SALVO_STAGGER_SEC
       : 0;
-    return (
-      NUKE_FLIGHT_DURATION_SEC +
-      salvoExtra +
-      Math.min(Math.max(expDur, 2.5), MAX_EXPLOSION_SEC) +
-      0.5
-    );
+    return NUKE_FLIGHT_DURATION_SEC + salvoExtra + this.afterImpactSec();
   }
 
   private getMIRVCycleDuration(): number {
-    const expDur = this.config.explosionDurationSec ?? 3.5;
-    return (
-      MIRV_FLIGHT_DURATION_SEC +
-      Math.min(Math.max(expDur, 2.5), MAX_EXPLOSION_SEC) +
-      0.5
-    );
+    return MIRV_FLIGHT_DURATION_SEC + this.afterImpactSec();
+  }
+
+  private getCrowdCycleDuration(): number {
+    return CROWD_LEAD_SEC + CROWD_SPAN_SEC + this.afterImpactSec();
+  }
+
+  /** How far into its flight a cycle begins. */
+  private getCycleStart(): number {
+    if (!this.config.startsAtImpact) return 0;
+    // For a MIRV, the warhead that the close view looks at.
+    const impact =
+      this.config.mode === "MIRV_CLUSTER"
+        ? warheadHitSec(MIRV_WARHEAD_TARGETS[0])
+        : NUKE_FLIGHT_DURATION_SEC;
+    return impact - IMPACT_LEAD_SEC;
+  }
+
+  /** Forgets what has gone off when a new cycle begins, and says whether one has. */
+  private startCycle(cycleIdx: number, detonated: Set<number>): boolean {
+    if (cycleIdx === this.lastCycleIndex) return false;
+    this.lastCycleIndex = cycleIdx;
+    detonated.clear();
+    return true;
   }
 
   sample(now: number): PreviewAnimationSnapshot {
     const elapsed = Math.max(0, (now - this.startTime) / 1000);
+
+    const loopSec = this.loopSec || this.ownLoopSec;
+    const time = elapsed % loopSec;
+    const loop = Math.floor(elapsed / loopSec);
+
+    if (this.config.crowd) return this.sampleCrowd(time, loop);
 
     switch (this.config.mode) {
       case "SKIN":
@@ -167,26 +289,17 @@ export class PreviewAnimationTicker {
       case "BUILDING":
         return this.sampleAllBuildings();
       case "WARSHIP_BOAT_TRAIL":
-        return this.sampleWarship(elapsed % BOAT_CYCLE_DURATION_SEC);
+        return this.sampleWarship(time);
       case "TRAIN":
       case "RAILROAD":
-        return this.sampleTrain(elapsed);
-      case "MIRV_CLUSTER": {
-        const cycleDur = this.getMIRVCycleDuration();
-        return this.sampleMIRV(
-          elapsed % cycleDur,
-          Math.floor(elapsed / cycleDur),
-        );
-      }
+        // On its own it goes round and round, so it has no start to go back to.
+        return this.sampleTrain(this.loopSec ? time : elapsed);
+      case "MIRV_CLUSTER":
+        return this.sampleMIRV(this.getCycleStart() + time, loop);
       case "NUKE_MISSILE_TRAIL":
       case "NUKE_EXPLOSION":
-      default: {
-        const cycleDur = this.getNukeCycleDuration();
-        return this.sampleNuke(
-          elapsed % cycleDur,
-          Math.floor(elapsed / cycleDur),
-        );
-      }
+      default:
+        return this.sampleNuke(this.getCycleStart() + time, loop);
     }
   }
 
@@ -400,25 +513,47 @@ export class PreviewAnimationTicker {
     };
   }
 
+  private sampleCrowd(
+    time: number,
+    cycleIdx: number,
+  ): PreviewAnimationSnapshot {
+    const isNewCycle = this.startCycle(cycleIdx, this.detonatedNukes);
+
+    const unitType = landingBomb(
+      this.config.mode,
+      this.config.cosmeticUnitType,
+    );
+    const detonationEvents: DetonationEvent[] = [];
+    crowdTargets(unitType).forEach((target, i) => {
+      const hitTime = CROWD_LEAD_SEC + (i * CROWD_SPAN_SEC) / CROWD_SIZE;
+      if (time < hitTime || this.detonatedNukes.has(i)) return;
+      this.detonatedNukes.add(i);
+      detonationEvents.push({ unitType, ...target });
+    });
+
+    return {
+      units: [],
+      spiralRibbons: [],
+      trailPoints: [],
+      detonationEvents,
+      isNewCycle,
+    };
+  }
+
   private sampleNuke(time: number, cycleIdx: number): PreviewAnimationSnapshot {
-    let isNewCycle = false;
-    if (cycleIdx !== this.lastCycleIndex) {
-      this.lastCycleIndex = cycleIdx;
-      this.detonatedNukes.clear();
-      isNewCycle = true;
-    }
+    const isNewCycle = this.startCycle(cycleIdx, this.detonatedNukes);
 
     const flightDuration = NUKE_FLIGHT_DURATION_SEC;
     const isSalvo = !!this.config.salvoMode;
     const salvoCount = isSalvo ? SALVO_COUNT : 1;
-    const unitType =
-      this.config.cosmeticUnitType === UT_ATOM_BOMB
-        ? UT_ATOM_BOMB
-        : UT_HYDROGEN_BOMB;
+    const unitType = landingBomb(
+      this.config.mode,
+      this.config.cosmeticUnitType,
+    );
 
-    // Launched from the south-west, landing just off the inland scene center.
+    // Launched from the south-west.
     const p0 = at(LAND, -156, 114);
-    const p1 = at(LAND, 4, -16);
+    const p1 = NUKE_IMPACT;
     const arcHeight = 80;
 
     const units: UnitState[] = [];
@@ -500,17 +635,12 @@ export class PreviewAnimationTicker {
   }
 
   private sampleMIRV(time: number, cycleIdx: number): PreviewAnimationSnapshot {
-    let isNewCycle = false;
-    if (cycleIdx !== this.lastCycleIndex) {
-      this.lastCycleIndex = cycleIdx;
-      this.detonatedWarheads.clear();
-      isNewCycle = true;
-    }
+    const isNewCycle = this.startCycle(cycleIdx, this.detonatedWarheads);
 
     const sepTime = MIRV_SEP_TIME_SEC;
     const flightDuration = MIRV_FLIGHT_DURATION_SEC;
     const p0 = at(LAND, -156, 114);
-    const pApex = at(LAND, -36, -86);
+    const pApex = MIRV_APEX;
 
     if (time < sepTime) {
       return {
@@ -519,18 +649,10 @@ export class PreviewAnimationTicker {
       };
     }
 
-    const maxDist = 154.2;
-    const getHitTime = (tgt: { x: number; y: number }) => {
-      const d = Math.hypot(tgt.x - pApex.x, tgt.y - pApex.y);
-      return (
-        sepTime + (flightDuration - sepTime) * (0.88 + 0.12 * (d / maxDist))
-      );
-    };
-
     const detonationEvents: DetonationEvent[] = [];
     for (let i = 0; i < MIRV_WARHEAD_TARGETS.length; i++) {
       const tgt = MIRV_WARHEAD_TARGETS[i];
-      const hitTime = getHitTime(tgt);
+      const hitTime = warheadHitSec(tgt);
       if (time >= hitTime && !this.detonatedWarheads.has(i)) {
         this.detonatedWarheads.add(i);
         detonationEvents.push({
@@ -547,7 +669,6 @@ export class PreviewAnimationTicker {
         sepTime,
         flightDuration,
         pApex,
-        getHitTime,
       );
       return {
         ...warheadSnap,
@@ -628,7 +749,6 @@ export class PreviewAnimationTicker {
     sepTime: number,
     flightDuration: number,
     pApex: { x: number; y: number },
-    getHitTime: (tgt: { x: number; y: number }) => number,
   ): PreviewAnimationSnapshot {
     const units: UnitState[] = [];
     const trailPoints: Array<{
@@ -640,7 +760,7 @@ export class PreviewAnimationTicker {
 
     for (let i = 0; i < MIRV_WARHEAD_TARGETS.length; i++) {
       const target = MIRV_WARHEAD_TARGETS[i];
-      const hitTime = getHitTime(target);
+      const hitTime = warheadHitSec(target);
       // A warhead that has hit is gone, and so is its trail (as in-game).
       if (time >= hitTime) continue;
       const t = Math.min(1, (time - sepTime) / (hitTime - sepTime));

@@ -152,6 +152,8 @@ export class RailroadPass {
   /** Wall-clock start, for uTime (seconds) — matches TrailPass so the
    *  railroad effect animates at the same pace as the trail effects. */
   private readonly startTime = performance.now();
+  /** What it animates by: a preview passes its scene's own clock. */
+  private timeFn: () => number = () => performance.now();
 
   constructor(
     private gl: WebGL2RenderingContext,
@@ -427,7 +429,7 @@ export class RailroadPass {
     gl.uniformMatrix3fv(this.uCamera, false, cameraMatrix);
     gl.uniform2f(this.uMapSize, this.mapW, this.mapH);
     gl.uniform1f(this.uZoom, zoom);
-    gl.uniform1f(this.uTime, (performance.now() - this.startTime) / 1000);
+    gl.uniform1f(this.uTime, (this.timeFn() - this.startTime) / 1000);
     gl.uniform1f(this.uRailDetailZoom, rs.railDetailZoom);
     gl.uniform1f(this.uRailAlpha, rs.railAlpha);
     gl.uniform1f(this.uRailFade, fade);
@@ -526,6 +528,10 @@ export class RailroadPass {
       type: railExtremity(tileRefs[last], tileRefs[last - 1], w),
     });
     return result;
+  }
+
+  setTimeFn(fn: () => number): void {
+    this.timeFn = fn;
   }
 
   dispose(): void {

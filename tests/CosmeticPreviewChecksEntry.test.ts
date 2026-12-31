@@ -1,3 +1,4 @@
+import { ColoredTeams } from "@openfront/engine-api/game/GameTypes";
 import { describe, expect, test } from "vitest";
 import {
   CARD_ART_HEIGHT,
@@ -5,11 +6,18 @@ import {
   checkCardBackground,
   type LayerSrcOptions,
   parseCardAnimation,
+  PREVIEW_TEAMS,
 } from "../src/client/cosmetic-preview/checks";
 
 // The package's DOM-free entry (@openfront/cosmetic-preview/checks): what a
 // host's server uses to re-check a submission against the game's schema.
 describe("cosmetic-preview checks entry", () => {
+  test("lists the teams a player can be on, in the game's order", () => {
+    const { Bot, Humans, Nations, ...teams } = ColoredTeams;
+    expect([Bot, Humans, Nations]).not.toContain(undefined);
+    expect(PREVIEW_TEAMS).toEqual(Object.values(teams));
+  });
+
   test("parses a layer animation with the game's schema", () => {
     const parsed = parseCardAnimation({
       kind: "layers",
