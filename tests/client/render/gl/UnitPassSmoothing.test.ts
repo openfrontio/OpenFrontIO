@@ -54,6 +54,7 @@ function makeSmoothingHarness(
     missileBuf: { float32: f32, buffer: {} },
     lastUnitsUpdateMs: lastUpdateMs,
     tickIntervalMs: TICK_MS,
+    timeFn: () => performance.now(),
   });
 
   return { pass, f32, bufferSubData };

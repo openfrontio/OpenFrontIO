@@ -270,6 +270,8 @@ export class UnitPass {
   /** Wall-clock start, for uTime (seconds) — matches StructurePass so the
    *  warship/train effects animate at the same pace as the structures effect. */
   private startTime = performance.now();
+  /** What it animates by: a preview passes its scene's own clock. */
+  private timeFn: () => number = () => performance.now();
 
   /** unitType string → atlas column (0-11) */
   private typeToAtlasCol = new Map<string, number>();
@@ -484,7 +486,7 @@ export class UnitPass {
   updateUnits(units: Map<number, UnitState>, gameTick: number): void {
     if (gameTick !== this.lastGameTick) {
       this.lastGameTick = gameTick;
-      this.lastUnitsUpdateMs = performance.now();
+      this.lastUnitsUpdateMs = this.timeFn();
     }
     this.groundCount = 0;
     this.missileCount = 0;
@@ -637,7 +639,7 @@ export class UnitPass {
     const us = this.settings.unit;
     gl.uniformMatrix3fv(this.uCamera, false, cameraMatrix);
     gl.uniform1f(this.uTick, this.frameTick);
-    gl.uniform1f(this.uTime, (performance.now() - this.startTime) / 1000);
+    gl.uniform1f(this.uTime, (this.timeFn() - this.startTime) / 1000);
     gl.uniform1f(this.uUnitSize, us.unitSize);
     gl.uniform1f(this.uFlickerSpeed, us.flickerSpeed);
     gl.uniform3f(this.uAngryColor, us.angryR, us.angryG, us.angryB);
@@ -696,7 +698,7 @@ export class UnitPass {
   private tickProgress(): number {
     return Math.min(
       1,
-      (performance.now() - this.lastUnitsUpdateMs) / this.tickIntervalMs,
+      (this.timeFn() - this.lastUnitsUpdateMs) / this.tickIntervalMs,
     );
   }
 
@@ -731,6 +733,12 @@ export class UnitPass {
       0,
       this.missileCount * FLOATS_PER_INSTANCE,
     );
+  }
+
+  /** `startTime` is what moving colours count from: two passes with the same match. */
+  setTimeFn(fn: () => number, startTime = this.startTime): void {
+    this.startTime = startTime;
+    this.timeFn = fn;
   }
 
   dispose(): void {

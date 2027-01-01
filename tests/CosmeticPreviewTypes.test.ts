@@ -143,6 +143,8 @@ both<typeof D.effectLimits, typeof R.effectLimits>(id, id);
 both<D.EffectLimits, R.EffectLimits>(id, id);
 both<typeof D.EXPLOSION_CARDS, typeof R.EXPLOSION_CARDS>(id, id);
 both<typeof D.explosionInkColors, typeof R.explosionInkColors>(id, id);
+both<typeof D.PREVIEW_BLASTS, typeof R.PREVIEW_BLASTS>(id, id);
+both<typeof D.PREVIEW_TEAMS, typeof R.PREVIEW_TEAMS>(id, id);
 both<D.PerBomb<number>, R.PerBomb<number>>(id, id);
 both<D.EffectSetting, R.EffectSetting>(id, id);
 both<D.EffectStyle, R.EffectStyle>(id, id);
@@ -179,6 +181,8 @@ same<typeof D.effectLimits, typeof R.effectLimits>(true);
 same<D.EffectLimits, R.EffectLimits>(true);
 same<typeof D.EXPLOSION_CARDS, typeof R.EXPLOSION_CARDS>(true);
 same<typeof D.explosionInkColors, typeof R.explosionInkColors>(true);
+same<typeof D.PREVIEW_BLASTS, typeof R.PREVIEW_BLASTS>(true);
+same<typeof D.PREVIEW_TEAMS, typeof R.PREVIEW_TEAMS>(true);
 same<D.PerBomb<number>, R.PerBomb<number>>(true);
 same<D.EffectSetting, R.EffectSetting>(true);
 same<D.EffectStyle, R.EffectStyle>(true);
@@ -187,6 +191,64 @@ same<D.EffectKind, R.EffectKind>(true);
 
 afterAll(() => {
   for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe("the published index.d.ts", () => {
+  test("a host can ask to be told when a preview can't start, or not", () => {
+    const result = compile(`
+import type { CosmeticPreviewModule } from "@openfront/cosmetic-preview";
+declare const preview: CosmeticPreviewModule;
+declare const host: HTMLElement;
+const request = { type: "skin", url: "https://cdn.example.com/s.png" } as const;
+preview.mountCosmeticPreview(host, request);
+preview.mountCosmeticPreview(host, request, {});
+export const { handle, result } = preview.mountCosmeticPreview(host, request, {
+  onError: (message) => console.log(message.toUpperCase()),
+});
+`);
+    expect(result.output).toBe("");
+    expect(result.ok).toBe(true);
+  }, 60_000);
+
+  test("a host can offer what each bomb can show, and ask for it", () => {
+    const result = compile(`
+import type { CosmeticPreviewHandle, PreviewBlasts } from "@openfront/cosmetic-preview";
+import { PREVIEW_BLASTS } from "@openfront/cosmetic-preview/checks";
+declare const handle: CosmeticPreviewHandle;
+const offered: readonly PreviewBlasts[] = PREVIEW_BLASTS.mirvWarhead;
+for (const blasts of offered) handle.setBlasts(blasts);
+`);
+    expect(result.output).toBe("");
+    expect(result.ok).toBe(true);
+  }, 60_000);
+
+  test("a host can offer the teams, and ask for one or none", () => {
+    const result = compile(`
+import type { CosmeticPreviewHandle, PreviewTeam } from "@openfront/cosmetic-preview";
+import { PREVIEW_TEAMS } from "@openfront/cosmetic-preview/checks";
+declare const handle: CosmeticPreviewHandle;
+const offered: readonly PreviewTeam[] = PREVIEW_TEAMS;
+for (const team of offered) handle.setTeamView(team);
+handle.setTeamView(null);
+`);
+    expect(result.output).toBe("");
+    expect(result.ok).toBe(true);
+  }, 60_000);
+
+  test("a host can link two previews, and end that", () => {
+    const result = compile(`
+import type { CosmeticPreviewModule } from "@openfront/cosmetic-preview";
+declare const preview: CosmeticPreviewModule;
+declare const host: HTMLElement;
+const request = { type: "skin", url: "https://cdn.example.com/s.png" } as const;
+const before = preview.mountCosmeticPreview(host, request).handle;
+const after = preview.mountCosmeticPreview(host, request).handle;
+before.playWith(after);
+after.playWith(null);
+`);
+    expect(result.output).toBe("");
+    expect(result.ok).toBe(true);
+  }, 60_000);
 });
 
 describe("the published checks.d.ts", () => {

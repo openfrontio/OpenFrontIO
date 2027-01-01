@@ -49,11 +49,72 @@ export type CosmeticPreviewRequest =
 
 export type CosmeticPreviewResult = { ok: true } | { ok: false; error: string };
 
+/** One blast, five in a row, or 30 in one second. */
+export type PreviewBlasts = "single" | "salvo" | "crowd";
+
+/** A team that setTeamView can show. */
+export type PreviewTeam =
+  | "Red"
+  | "Blue"
+  | "Teal"
+  | "Purple"
+  | "Yellow"
+  | "Orange"
+  | "Green";
+
 export interface CosmeticPreviewHandle {
   /** Switch to another cosmetic without recreating the WebGL context. */
   show(request: CosmeticPreviewRequest): CosmeticPreviewResult;
   zoomIn(): void;
   zoomOut(): void;
+  /** Restart the scene now. */
+  replay(): void;
+  /** 1 is normal, 0.25 slow, 0 paused. Clamped to 0–1. */
+  setSpeed(rate: number): void;
+  /**
+   * "normal" is the usual view, "close" shows the art's pixels, and "far" is a
+   * whole region, as far out as a match starts to draw less detail.
+   *
+   * Once this has been called, ships, trains, rails and buildings are fitted to the
+   * preview's own size: "close" follows the ship or the train, "normal" has its whole
+   * patrol or loop in view, and "far" the land of both teams as well. Without a call
+   * or a team they keep one fixed view.
+   *
+   * For one explosion or a salvo, "close" is about the blast. It fits the bomb's
+   * damage area, and a style that starts out wider than that at its starting
+   * diameter: the diameter it has now makes no difference, another style or bomb
+   * can. The scene always starts 0.3 s before the first impact, and again 0.6 s
+   * after the last blast is over. Going there and back restarts it.
+   */
+  setZoom(level: "close" | "normal" | "far"): void;
+  /**
+   * For an explosion: one blast, five in a row, or 30 in one second. Other
+   * cosmetics ignore it. PREVIEW_BLASTS in the checks entry has what each bomb can
+   * show: a MIRV warhead asked for a salvo plays a single one. The choice stays for
+   * the next cosmetics, and the preview's own Single / Salvo switch goes away.
+   */
+  setBlasts(blasts: PreviewBlasts): void;
+  /**
+   * Show the cosmetic as in a team game: its owner has this team's colours, and the
+   * land beside theirs is the next team's in PREVIEW_TEAMS (the checks entry). null,
+   * the default, is free-for-all. What a cosmetic takes from the team is up to the
+   * game: most keep the artist's colours. The scene carries on playing, unless it
+   * has to be fitted first (see setZoom), and the choice stays for the next cosmetics.
+   */
+  setTeamView(team: PreviewTeam | null): void;
+  /**
+   * Play in step with another preview on this page: both wait until both can draw,
+   * both loop when the longer scene ends, and one item's moving colours are the same
+   * in both. Works both ways. null ends it, and so does destroying either one.
+   *
+   * Linking them, ending that, a replay() and any change that restarts one's scene
+   * restart both. Speed, distance and panning stay each one's own: at different
+   * speeds they part. A preview has one other at most, so a new one ends the link
+   * before. One that is still loading, out of sight or can't draw holds nothing up:
+   * the other plays alone, and both start again when it is there. Ignored for a
+   * destroyed preview and for anything but a handle from mountCosmeticPreview().
+   */
+  playWith(other: CosmeticPreviewHandle | null): void;
   /**
    * Stop rendering and release the WebGL context. Final: afterwards show()
    * returns an error and the host element is left alone.
@@ -126,6 +187,21 @@ export interface CardBackgroundPreviewHandle {
   destroy(): void;
 }
 
+export interface CosmeticPreviewOptions {
+  /**
+   * Called once when the preview can't draw: its map couldn't be fetched, or the
+   * browser has no WebGL2 on a graphics card. The first valid request starts it, so
+   * this comes some time after that one returned `{ ok: true }`, never before.
+   * `message` says why, in English, for a log and not for players.
+   *
+   * It stays that way: a later show() still says only whether its request was valid.
+   * To try again, destroy() the preview and mount another. Not called for an invalid
+   * request, after destroy(), or when an image fails to load or the WebGL context is
+   * lost afterwards.
+   */
+  onError?: (message: string) => void;
+}
+
 export interface CosmeticPreviewModule {
   /**
    * Render `request` into `host` (sized by the host; fill it). Invalid
@@ -134,6 +210,7 @@ export interface CosmeticPreviewModule {
   mountCosmeticPreview(
     host: HTMLElement,
     request: CosmeticPreviewRequest,
+    options?: CosmeticPreviewOptions,
   ): { handle: CosmeticPreviewHandle; result: CosmeticPreviewResult };
 
   /**

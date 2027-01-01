@@ -16,7 +16,9 @@ import {
   isCatalogueLayerSrc,
   type LayerSrcOptions,
 } from "@openfront/shared/CardBackgroundChecks";
+import type { NukeExplosionType } from "@openfront/shared/CosmeticSchemas";
 import { z } from "zod/v4";
+import type { PreviewBlasts, PreviewTeam } from "./api";
 
 export {
   CARD_ART_HEIGHT,
@@ -39,6 +41,26 @@ export type { EffectLimits } from "../render/gl/passes/fx-pass/BlastLimits";
 // What draws an explosion style's picture as the Store's cards do.
 export { EXPLOSION_CARDS } from "../ExplosionCards";
 export { explosionInkColors } from "../ExplosionColors";
+
+/** What setBlasts can show for each bomb. */
+export const PREVIEW_BLASTS: Readonly<
+  Record<NukeExplosionType, readonly PreviewBlasts[]>
+> = {
+  atom: ["single", "salvo", "crowd"],
+  hydro: ["single", "salvo", "crowd"],
+  mirvWarhead: ["single", "crowd"],
+};
+
+/** The teams setTeamView can show, in the game's order (ColoredTeams). */
+export const PREVIEW_TEAMS: readonly PreviewTeam[] = [
+  "Red",
+  "Blue",
+  "Teal",
+  "Purple",
+  "Yellow",
+  "Orange",
+  "Green",
+];
 
 export type {
   EffectKind,
