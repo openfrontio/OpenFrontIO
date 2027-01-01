@@ -1,4 +1,13 @@
 import { assetUrl } from "@openfront/shared/AssetUrls";
+import {
+  NUKE_EXPLOSION_TYPES,
+  type NukeExplosionAttributes,
+} from "@openfront/shared/CosmeticSchemas";
+import {
+  EFFECT_SETTINGS,
+  offersBomb,
+  perBomb,
+} from "@openfront/shared/EffectSettings";
 import type { CosmeticPreviewRequest } from "../../src/client/cosmetic-preview/api";
 import {
   configurePreviewAssets,
@@ -9,6 +18,7 @@ import {
   toResolvedCosmetic,
   type PreviewRequest,
 } from "../../src/client/cosmetic-preview/config";
+import { attributesToExplosionParams } from "../../src/client/WebGLFrameBuilder";
 
 // Compile-time: everything the runtime schema accepts is a request the
 // published types (api.ts, shipped as index.d.ts) allow. If this stops
@@ -96,6 +106,45 @@ describe("parsePreviewRequest", () => {
     const result = parsePreviewRequest({ type: "effect", effect: ATOM });
     if (!result.ok) throw new Error(result.error);
     expect(asPublic(result.request)).toBe(result.request);
+  });
+});
+
+// Every explosion style on every bomb it is offered for, with its defaults.
+// Read from the settings list, so a style added later is covered. The retired
+// styles are here too: players own them.
+describe("every explosion style", () => {
+  const cases = EFFECT_SETTINGS.nukeExplosion.styles.flatMap((style) =>
+    NUKE_EXPLOSION_TYPES.filter((bomb) => offersBomb(style, bomb)).map(
+      (bomb) => [style.type, bomb, style] as const,
+    ),
+  );
+
+  test.each(cases)("previews %s for %s", (type, bomb, style) => {
+    const attributes = Object.fromEntries(
+      style.settings
+        .filter((setting) => offersBomb(setting, bomb))
+        .map((setting) => [setting.key, perBomb(setting.default, bomb)]),
+    );
+    const result = parsePreviewRequest({
+      type: "effect",
+      effect: {
+        ...ATOM,
+        attributes: {
+          ...attributes,
+          type,
+          nukeType: bomb,
+          colors: ["#ffffff"],
+        },
+      },
+    });
+    if (!result.ok) throw new Error(result.error);
+    // And it reaches the renderer as that style, not as another.
+    const { cosmetic } = toResolvedCosmetic(result.request);
+    expect(
+      attributesToExplosionParams(
+        (cosmetic as { attributes: NukeExplosionAttributes }).attributes,
+      ).type,
+    ).toBe(type);
   });
 });
 

@@ -2,6 +2,7 @@ import { base64url } from "jose";
 import { z } from "zod/v4";
 import { CardBackgroundAnimationSchema } from "./CardBackgroundAnimation";
 import { TrackerStatSchema } from "./CardTrackers";
+import { NEW_EXPLOSION_STYLES } from "./EffectSettings";
 import { decodePatternData } from "./PatternDecoder";
 import { PlayerPattern } from "./WireSchemas";
 
@@ -425,6 +426,13 @@ export type NukeExplosionType = (typeof NUKE_EXPLOSION_TYPES)[number];
 // density must be positive — a non-positive value hits undefined shader
 // behavior, so the entry is dropped like the enums; the renderer clamps speed
 // and density.
+//
+// Those three are retired (see EffectSettings): players own them, so what they
+// accept must not change. The newer styles share one member: it asks only that
+// the required keys are there, and keeps the style's own settings as written. A
+// bad value is clamped or replaced by its default when read, never dropped.
+const RequiredValueSchema = z.custom<unknown>((v) => v !== undefined);
+
 export const NukeExplosionAttributesSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("shockwave"),
@@ -454,6 +462,14 @@ export const NukeExplosionAttributesSchema = z.discriminatedUnion("type", [
     thickness: z.number().positive(),
     transitionSpeed: z.number(),
     density: z.number().positive(),
+  }),
+  z.looseObject({
+    type: z.enum(NEW_EXPLOSION_STYLES),
+    nukeType: z.enum(NUKE_EXPLOSION_TYPES),
+    colors: z.array(z.string()),
+    size: RequiredValueSchema,
+    speed: RequiredValueSchema,
+    transitionSpeed: RequiredValueSchema,
   }),
 ]);
 

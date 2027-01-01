@@ -62,6 +62,7 @@ function createMockGl() {
     UNSIGNED_BYTE: 0x1401,
     drawingBufferWidth: 1280,
     drawingBufferHeight: 720,
+    isContextLost: () => false,
     createShader: vi.fn(() => ({}) as WebGLShader),
     shaderSource: vi.fn(),
     compileShader: vi.fn(),

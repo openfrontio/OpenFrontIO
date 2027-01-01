@@ -2,7 +2,7 @@
 // (`@openfront/cosmetic-preview/checks`): the card background schema and
 // checks, for a host's server to re-check what its page already checked.
 // Nothing here may import the renderer, CSS or anything that needs a
-// document.
+// document. BlastLimits.ts is only numbers and sums.
 
 import {
   type LayerAnimation,
@@ -33,6 +33,9 @@ export {
   effectStyle,
   perBomb,
 } from "@openfront/shared/EffectSettings";
+// What each of its sliders should offer: some settings limit others.
+export { effectLimits } from "../render/gl/passes/fx-pass/BlastLimits";
+export type { EffectLimits } from "../render/gl/passes/fx-pass/BlastLimits";
 
 export type {
   EffectKind,

@@ -342,8 +342,14 @@ describe("EFFECT_SETTINGS", () => {
       ...{ min: 0.15, max: 0.5, step: 0.01, default: 0.32 },
       bombs: ["atom", "hydro"],
     });
-    // An item that still has a number of them can't be saved again with it.
+    // The game takes an item that still has a number of them. BlastStyles.test.ts
+    // checks that it draws the same.
     const own = defaults("nukeExplosion", "whorl");
+    for (const arms of [3, 4, 5, 99])
+      expect(
+        NukeExplosionAttributesSchema.parse({ ...own, arms }),
+      ).toMatchObject(own);
+    // It can't be saved again with one.
     expect(check({ ...own, arms: 5 }, own)).toEqual(
       refused('Unknown setting "arms"'),
     );
@@ -379,9 +385,14 @@ describe("EFFECT_SETTINGS", () => {
       ...{ min: 0.25, max: 0.7, step: 0.01, optional: true },
       default: { atom: 0.46, hydro: 0.46, mirvWarhead: 0.6 },
     });
-    // An item that still has a number of them can't be saved again with it.
+    // The game takes an item that still has a number of them. BlastStyles.test.ts
+    // checks that it draws the same.
     const own = defaults("nukeExplosion", "shatter");
     for (const plates of [5, 8, 12, 99]) {
+      expect(
+        NukeExplosionAttributesSchema.parse({ ...own, plates }),
+      ).toMatchObject(own);
+      // It can't be saved again with one.
       expect(check({ ...own, plates }, own)).toEqual(
         refused('Unknown setting "plates"'),
       );
@@ -433,6 +444,10 @@ describe("EFFECT_SETTINGS", () => {
       expect(check({ ...own, bend })).toEqual(
         refused("Bend must be between 0.15 and 0.4"),
       );
+      // The game still takes a stored one.
+      expect(
+        NukeExplosionAttributesSchema.parse({ ...own, bend }),
+      ).toMatchObject({ bend });
     }
     // An item that still has a number of them is fine, and loses it.
     for (const branches of [4, 7, 99])

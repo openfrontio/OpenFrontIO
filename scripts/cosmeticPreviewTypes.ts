@@ -186,4 +186,29 @@ export declare function checkEffectAttributes(
 ):
   | { ok: true; attributes: Record<string, unknown> }
   | { ok: false; error: string };
+
+export interface EffectLimits {
+  /** How long it plays. Explosions only. */
+  seconds?: number;
+  /**
+   * One entry for every setting the style offers on this bomb. \`min\` and
+   * \`max\` are the list's, or closer together where the drawing stops changing
+   * sooner. They can be off the setting's step. \`hasEffect\` is false only where
+   * the setting changes nothing at all. With it, \`min\` can still equal \`max\`: a
+   * whole number with no room for the next one.
+   */
+  settings: Record<string, { min: number; max: number; hasEffect: boolean }>;
+}
+
+/**
+ * What a slider should offer for these attributes, as some settings limit others.
+ * Guides sliders only: it refuses nothing, and an effect may be stored with a
+ * value past a limit. Attributes that are missing or no use count as the
+ * setting's default, and an unknown effect type or style has no settings. Never
+ * throws.
+ */
+export declare function effectLimits(
+  effectType: EffectType,
+  attributes: Record<string, unknown>,
+): EffectLimits;
 `;

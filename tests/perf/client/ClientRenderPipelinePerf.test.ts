@@ -7,6 +7,7 @@
  *   - PointLightPass: Dynamic light batching, nuke smoothing lerp, and bufferSubData uploads
  *   - RailroadPass: Dirty-bbox ghost preview, orientation ALU, and texSubImage2D sub-rect uploads
  *   - FxShockwavePass: 22-float ALU layout instance packing and 18-vertex octagon mesh instancing
+ *   - FxBlastPass: 350 warheads in a new explosion style, beside 350 in FxShockwavePass
  *   - BuildPreviewController: Idle cursor diffing bypass, active drag lerp, and Port placement snapping
  *
  * Usage:
@@ -26,6 +27,7 @@ import type { Config } from "@openfront/engine-lib/configuration/Config";
 import { EventBus } from "@openfront/shared/EventBus";
 import { BuildPreviewController } from "../../../src/client/controllers/BuildPreviewController";
 import type { MapRenderer } from "../../../src/client/render/gl/MapRenderer";
+import type { FxBlastPass as FxBlastPassType } from "../../../src/client/render/gl/passes/fx-pass/FxBlastPass";
 import type { FxShockwavePass as FxShockwavePassType } from "../../../src/client/render/gl/passes/fx-pass/FxShockwavePass";
 import type { PointLightPass as PointLightPassType } from "../../../src/client/render/gl/passes/PointLightPass";
 import type { RailroadPass as RailroadPassType } from "../../../src/client/render/gl/passes/RailroadPass";
@@ -56,6 +58,8 @@ const { PointLightPass } =
   await import("../../../src/client/render/gl/passes/PointLightPass");
 const { RailroadPass } =
   await import("../../../src/client/render/gl/passes/RailroadPass");
+const { FxBlastPass } =
+  await import("../../../src/client/render/gl/passes/fx-pass/FxBlastPass");
 const { FxShockwavePass } =
   await import("../../../src/client/render/gl/passes/fx-pass/FxShockwavePass");
 
@@ -175,6 +179,13 @@ function createBufferStubs(telem: WebGL2Telemetry) {
     vertexAttribIPointer: () => {},
     vertexAttribDivisor: () => {},
     deleteVertexArray: () => {},
+    createFramebuffer: () => ({}) as WebGLFramebuffer,
+    bindFramebuffer: () => {
+      telem.stateChanges++;
+    },
+    framebufferTexture2D: () => {},
+    checkFramebufferStatus: () => 0x8cd5 /* FRAMEBUFFER_COMPLETE */,
+    deleteFramebuffer: () => {},
   };
 }
 
@@ -327,6 +338,7 @@ function createStateStubs(telem: WebGL2Telemetry) {
     clear: () => {},
     clearColor: () => {},
     clearDepth: () => {},
+    isEnabled: () => true,
     isContextLost: () => false,
     getError: () => 0,
     getExtension: () => null,
@@ -377,6 +389,11 @@ function getWebGL2Constants() {
     R8UI: 0x8232,
     RGBA: 0x1908,
     RGBA8: 0x8058,
+    R8: 0x8229,
+    RED: 0x1903,
+    FRAMEBUFFER: 0x8d40,
+    FRAMEBUFFER_COMPLETE: 0x8cd5,
+    COLOR_ATTACHMENT0: 0x8ce0,
     BLEND: 0x0be2,
     DEPTH_TEST: 0x0b71,
     ONE: 1,
@@ -461,6 +478,7 @@ export interface BenchmarkOptions {
     | "lighting"
     | "railroad"
     | "shockwave"
+    | "blast"
     | "preview";
   iterations: number;
   warmup: number;
@@ -1092,7 +1110,133 @@ export function runFxShockwavePassSuite(
 }
 
 // ───────────────────────────────────────────────────────────────────────────
-// Sub-Suite 6: BuildPreviewController & Port Placement Snapping
+// Sub-Suite 6: A MIRV in FxBlastPass, beside the same in FxShockwavePass
+// ───────────────────────────────────────────────────────────────────────────
+
+/** A MIRV's worth of blasts. */
+const WARHEADS = 350;
+/**
+ * Pixels to a tile: close enough for the sheet, on which the new pass first draws each
+ * blast small. That starts at 2 for art pixels of one tile.
+ */
+const WARHEAD_ZOOM = 4;
+const WARHEAD_DAMAGE_RADIUS = 18;
+const WARHEAD_LOOK = {
+  colors: [
+    [1, 1, 0.8],
+    [1, 0.8, 0.3],
+    [1, 0.5, 0.1],
+    [0.6, 0.2, 0.2],
+  ],
+  transitionSpeed: 0.8,
+} as const;
+
+/** A pass with one style ready. Getting there takes about half a second. */
+async function setupBlastFixture(
+  instGl: InstrumentedWebGL2,
+): Promise<FxBlastPassType> {
+  const settings = createRenderSettings();
+  settings.fx.redrawnExplosions = true;
+  const gl = Object.assign(instGl.gl, {
+    getExtension: () => ({ COMPLETION_STATUS_KHR: 0x91b1 }),
+  });
+  const pass = new FxBlastPass(gl, settings, () => false);
+  pass.prepare("boil", "mirvWarhead");
+  while (pass.isPending("boil", "mirvWarhead")) {
+    pass.tick();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return pass;
+}
+
+/**
+ * The time goes back and forth between two moments of a blast: none is over before the
+ * last measurement, and every frame needs all the pictures on the sheet again.
+ */
+export async function runFxBlastPassSuite(
+  opts: BenchmarkOptions,
+): Promise<BenchmarkResult[]> {
+  const camMatrix = new Float32Array([0.004, 0, 0, 0, -0.006, 0, -1, 1, 1]);
+  const at = (i: number) => [20 + (i % 25) * 18, 20 + Math.floor(i / 25) * 18];
+
+  const oldGl = createInstrumentedWebGL2Context();
+  const oldPass = setupShockwaveFixture(oldGl);
+  let oldNow = 0;
+  let newNow = 0;
+  oldPass.setTimeFn(() => oldNow);
+  const newGl = createInstrumentedWebGL2Context();
+  const newPass = await setupBlastFixture(newGl);
+  newPass.setTimeFn(() => newNow);
+  for (let i = 0; i < WARHEADS; i++) {
+    const [x, y] = at(i);
+    oldPass.pushNukeShockwave(x, y, 35, {
+      ...WARHEAD_LOOK,
+      type: "shockwave",
+      speed: 140,
+      thickness: 4,
+      maxRadius: 105,
+    });
+    const isTaken = newPass.push(
+      x,
+      y,
+      "mirvWarhead",
+      WARHEAD_DAMAGE_RADIUS,
+      0,
+      {
+        ...WARHEAD_LOOK,
+        type: "boil",
+        speed: 54,
+        maxRadius: 18,
+        pixelSize: 1,
+        knobs: [8, 1, 1.69],
+      },
+    );
+    if (!isTaken) throw new Error("FxBlastPass didn't take a warhead");
+  }
+
+  // All that the game calls in a frame. Only tick() writes and draw() uploads, so
+  // draw() by itself would leave work out.
+  const nextMoment = (now: number) => (now === 100 ? 200 : 100);
+  const oldFrame = () => {
+    oldNow = nextMoment(oldNow);
+    oldPass.tick();
+    oldPass.draw(camMatrix);
+  };
+  const newFrame = () => {
+    newNow = nextMoment(newNow);
+    newPass.tick();
+    newPass.drawSheet(camMatrix, WARHEAD_ZOOM);
+    newPass.draw(camMatrix);
+  };
+  const measure = (
+    name: string,
+    fn: () => void,
+    instGl: InstrumentedWebGL2,
+  ): BenchmarkResult =>
+    runBenchmark(name, "blast", fn, opts.iterations, opts.warmup, instGl);
+  const results = [
+    measure("350 Warheads, FxShockwavePass Tick", () => oldPass.tick(), oldGl),
+    measure("350 Warheads, FxBlastPass Tick", () => newPass.tick(), newGl),
+    measure("350 Warheads, FxShockwavePass Frame", oldFrame, oldGl),
+    measure("350 Warheads, FxBlastPass Frame", newFrame, newGl),
+  ];
+  // The blasts have to be there for all of it, and the new ones on the sheet too.
+  const drawnIn = (frame: () => void, instGl: InstrumentedWebGL2) => {
+    const before = instGl.getTelemetry().totalInstancesDrawn;
+    frame();
+    return instGl.getTelemetry().totalInstancesDrawn - before;
+  };
+  if (drawnIn(oldFrame, oldGl) !== WARHEADS)
+    throw new Error("Not every old warhead drew");
+  if (drawnIn(newFrame, newGl) !== 2 * WARHEADS)
+    throw new Error("Not every new warhead went through the sheet");
+  oldPass.dispose();
+  newPass.dispose();
+  return results;
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Sub-Suite 7: BuildPreviewController & Port Placement Snapping
 // ───────────────────────────────────────────────────────────────────────────
 
 export interface BuildPreviewFixture {
@@ -1421,6 +1565,7 @@ export function parseCliOptions(argv: string[]): BenchmarkOptions {
     "lighting",
     "railroad",
     "shockwave",
+    "blast",
     "preview",
   ];
   for (const arg of argv) {
@@ -1459,6 +1604,9 @@ export async function runAllSuites(
   if (opts.suite === "all" || opts.suite === "shockwave") {
     results.push(...runFxShockwavePassSuite(opts));
   }
+  if (opts.suite === "all" || opts.suite === "blast") {
+    results.push(...(await runFxBlastPassSuite(opts)));
+  }
   if (opts.suite === "all" || opts.suite === "preview") {
     results.push(...(await runBuildPreviewSuite(opts)));
   }
@@ -1482,7 +1630,7 @@ describe("ClientRenderPipelinePerf — WebGL2 & Pipeline Performance Suite", () 
     const results = await runAllSuites(opts);
     printBenchmarkSummary(results);
 
-    expect(results.length).toBeGreaterThanOrEqual(18);
+    expect(results.length).toBeGreaterThanOrEqual(22);
     for (const r of results) {
       expect(r.p50Ms).toBeLessThan(10.0);
     }
