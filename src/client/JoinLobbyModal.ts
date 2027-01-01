@@ -41,7 +41,7 @@ import {
   translateText,
 } from "../client/Utils";
 import { boostLobby, getApiBase, getUserMe } from "./Api";
-import { userAuth } from "./Auth";
+import { getPlayToken, userAuth } from "./Auth";
 import { BaseModal } from "./components/BaseModal";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
@@ -1561,10 +1561,14 @@ export class JoinLobbyModal extends BaseModal {
 
     let response: Response;
     try {
+      const token = await getPlayToken().catch(() => null);
       const url = `${ClientEnv.gameHttpBase(lobbyId)}/${ClientEnv.gameWorkerPath(lobbyId)}/api/game/${lobbyId}/exists`;
       response = await fetch(url, {
         method: "GET",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
       });
     } catch {
       // Game server is unreachable, dead, or blocked by CORS: lobby is not active.

@@ -621,15 +621,6 @@ export async function startWorker() {
     res.status(204).end();
   });
 
-  app.get("/api/game/:id/exists", async (req, res) => {
-    const lobbyId = req.params.id;
-    const game = gm.game(lobbyId);
-    res.json({
-      exists: game !== null,
-      ...(game?.hasArchived() ? { archived: true } : {}),
-    });
-  });
-
   registerLobbyInfoRoute({ app, gm, log });
 
   registerGamePreviewRoute({
