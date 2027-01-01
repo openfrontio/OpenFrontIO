@@ -1,5 +1,5 @@
 import { PathFinding } from "@openfront/engine/pathfinding/PathFinder";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SAMPLE_FLOATS } from "../../../../src/client/render/frame/SpiralTrails";
 import {
   type BoatPathUse,
@@ -618,6 +618,44 @@ describe("paths of boats", () => {
     const w = boats();
     w.paths.setLook(OWNER, null);
     expect(travel(w, UT_TRANSPORT, steps([E], 5))).toBeUndefined();
+  });
+
+  describe("when no owner is on", () => {
+    it("look at no boat", () => {
+      const paths = new TrailPaths(W, "boat", WAKE_TILES);
+      const units = new Map([[1, unit(1, UT_TRANSPORT, [300, 300])]]);
+      const get = vi.spyOn(units, "get");
+      for (let tick = 1; tick <= 5; tick++) paths.update(units, [1], tick);
+      expect(get).not.toHaveBeenCalled();
+      expect(paths.getPaths()).toHaveLength(0);
+      paths.setLook(OWNER, LOOK);
+      paths.update(units, [1], 6);
+      expect(get).toHaveBeenCalledOnce();
+    });
+
+    it("go on, and age out, if they were there already", () => {
+      const w = boats();
+      const path = travel(w, UT_TRANSPORT, steps([E], 10));
+      w.paths.setLook(OWNER, null);
+      w.tick(unit(1, UT_TRANSPORT, [311, 300], [310, 300]));
+      expect(path.travelled).toBeCloseTo(11);
+      for (let i = 1; i < WAKE_TILES; i++) expect(w.tick()).toEqual([path]);
+      expect(w.tick()).toHaveLength(0);
+    });
+
+    it("start with a right clock once a look arrives", () => {
+      const late = boats();
+      late.paths.setLook(OWNER, null);
+      const boat = unit(1, UT_TRANSPORT, [300, 300]);
+      for (let i = 0; i < 50; i++) late.tick(boat);
+      late.paths.setLook(OWNER, LOOK);
+      const ticks = [late.tick(boat)[0].ticks, late.tick(boat)[0].ticks];
+      const first = boats();
+      expect(ticks).toEqual([
+        first.tick(boat)[0].ticks,
+        first.tick(boat)[0].ticks,
+      ]);
+    });
   });
 
   it("are empty after a reset, and start again where the boat is", () => {

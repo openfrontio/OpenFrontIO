@@ -211,6 +211,8 @@ export class TrailPaths<Look = unknown> {
     const elapsed = this.lastTick === null ? 1 : ticks - this.lastTick;
     this.lastTick = ticks;
     this.updates++;
+    // No owner has a look and no path is left to age: there is nobody to follow.
+    if (this.looks.size === 0 && this.byId.size === 0) return;
     let changed = false;
 
     for (const id of trackedIds) {
