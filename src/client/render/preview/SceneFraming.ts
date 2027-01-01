@@ -7,7 +7,11 @@
 import renderSettings from "../gl/render-settings.json";
 import { UT_TRANSPORT } from "../types/UnitType";
 import type { CosmeticPreviewMode } from "./PreviewAnimationTicker";
-import { PREVIEW_RAIL_STATIONS, PREVIEW_SCENE } from "./PreviewMap";
+import {
+  PREVIEW_CROSSING,
+  PREVIEW_RAIL_STATIONS,
+  PREVIEW_SCENE,
+} from "./PreviewMap";
 
 export interface PreviewView {
   x: number;
@@ -64,6 +68,14 @@ const WAKE: Framings = { ...SHIP, close: round(bay, 17.6, 27) };
 // The port is drawn round the middle of its tile. Close up it is this many tiles wide.
 const { iconSize, iconGrowZoom, shapes } = renderSettings.structure;
 const PORT_WIDTH = (iconSize * shapes.Port.scale) / iconGrowZoom;
+const { from, to } = PREVIEW_CROSSING;
+/** A boat that lands, with its whole way in view and the land of both teams. */
+const CROSSING: Framings = {
+  close: WAKE.close,
+  normal: box(8, from.x - 12, to.x + 12, to.y - 10, from.y + 10),
+  far: box(3, from.x - 28, to.x + 28, to.y - 30, from.y + 24),
+};
+
 const BUILDINGS: Framings = {
   close: round(coast, 9.6, PORT_WIDTH + 1),
   // All but the silo, which stands far to the north of the others.
@@ -110,9 +122,11 @@ const RAILROAD: Framings = {
 function framingsOf(
   mode: CosmeticPreviewMode,
   unitType: string | undefined,
+  crosses = false,
 ): Framings | null {
   switch (mode) {
     case "WARSHIP_BOAT_TRAIL":
+      if (crosses) return CROSSING;
       return unitType === UT_TRANSPORT ? WAKE : SHIP;
     case "BUILDING":
       return BUILDINGS;
@@ -150,8 +164,10 @@ export function frameScene(
   level: keyof Framings,
   width: number,
   height: number,
+  /** Whether the ship lands, instead of its patrol. */
+  crosses = false,
 ): PreviewView | null {
-  const framing = framingsOf(mode, unitType)?.[level];
+  const framing = framingsOf(mode, unitType, crosses)?.[level];
   if (!framing) return null;
   const zoom = Math.min(framing.most, fit(framing, width, height));
   const hasRoomForAll =

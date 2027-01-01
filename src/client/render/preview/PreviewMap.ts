@@ -26,6 +26,17 @@ export const PREVIEW_SCENE = {
   coast: { x: 400, y: 480 },
 } as const;
 
+/**
+ * A boat's way to the same shore, for the wakes: from the open sea, with one turn. It
+ * ends on the first tile of land. Each part is just long enough for a whole wake, so
+ * that a view of all of it shows the wake large.
+ */
+export const PREVIEW_CROSSING = {
+  from: { x: 424, y: 508 },
+  turn: { x: 452, y: 508 },
+  to: { x: 452, y: 474 },
+} as const;
+
 export interface PreviewMapData {
   mapW: number;
   mapH: number;

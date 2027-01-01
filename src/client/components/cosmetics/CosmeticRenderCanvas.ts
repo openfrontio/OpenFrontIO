@@ -68,6 +68,8 @@ export class CosmeticRenderCanvas extends LitElement {
   // renderer is made.
   @property({ attribute: false })
   redrawnExplosions = false;
+  @property({ attribute: false })
+  newBoatWakes = false;
 
   // Also the package's: called when it can't draw, with the reason. The store has
   // enough with the message shown in the picture's place.
@@ -120,6 +122,7 @@ export class CosmeticRenderCanvas extends LitElement {
       if (!this.isConnected) return;
       this.renderer = new CosmeticPreviewRenderer(this.canvas, map, {
         redrawnExplosions: this.redrawnExplosions,
+        newBoatWakes: this.newBoatWakes,
       });
       this.renderer.setSpeed(this.speed);
       if (this.hasDistances) this.renderer.fitSubjects();

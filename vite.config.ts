@@ -49,8 +49,10 @@ const clientForksTests = [
   "tests/client/CosmeticPurchaseDebt.test.ts",
   "tests/client/CosmeticPurchaseInPlace.test.ts",
   "tests/client/CreatorCodePanel.test.ts",
-  // Turn the new explosions on, or fail the load of their pictures, for
-  // components that other client files load too.
+  // Turn new effects on, fail the load of their pictures or watch what those are
+  // drawn with, for components and code that other client files load too.
+  "tests/client/BoatWakeCardLoad.test.ts",
+  "tests/client/EffectScene.test.ts",
   "tests/client/ExplosionCard.test.ts",
   "tests/client/ExplosionCardFailedLoad.test.ts",
   "tests/client/HashedEmail.test.ts",

@@ -13,6 +13,7 @@ import {
   type SpiralParams,
   type SpiralRibbon,
 } from "../frame/SpiralTrails";
+import { WAKE_TILES } from "../frame/TrailPaths";
 import { MAX_EXPLOSION_DURATION_MS } from "../gl/passes/fx-pass";
 import { TrainType } from "../types";
 import type { UnitState } from "../types/Renderer";
@@ -33,6 +34,7 @@ import {
 } from "../types/UnitType";
 import {
   getPreviewRailLoop,
+  PREVIEW_CROSSING,
   PREVIEW_MAP_W,
   PREVIEW_RAIL_STATIONS,
   PREVIEW_SCENE,
@@ -88,6 +90,8 @@ export interface PreviewAnimationConfig {
   startsAtImpact?: boolean;
   /** The middle of a ship's patrol, instead of the open sea. */
   patrolAt?: { x: number; y: number };
+  /** The transport goes along PREVIEW_CROSSING and lands, instead of its patrol. */
+  crosses?: boolean;
 }
 
 /** One simulated tick. `lastPos` trails `pos` by this much, as in a match. */
@@ -117,6 +121,10 @@ const MAX_EXPLOSION_SEC = MAX_EXPLOSION_DURATION_MS / 1000;
 const MIRV_SEP_TIME_SEC = 2.0;
 const MIRV_FLIGHT_DURATION_SEC = 3.8;
 const BOAT_CYCLE_DURATION_SEC = 19.2;
+/** The tiles of a crossing. A transport goes one in each tick. */
+const CROSSING = crossingTiles();
+/** With time at the end for its wake to go, and a little for the empty sea. */
+const CROSSING_SEC = (CROSSING.length + WAKE_TILES + 6) * TICK_SEC;
 /** How far behind a ship the middle of its wake's view is: 6 tiles. */
 const WAKE_VIEW_SEC = 0.6;
 // In-game train geometry: TrainExecution moves 2 tiles per tick with cars
@@ -187,10 +195,21 @@ function warheadHitSec(target: { x: number; y: number }): number {
   );
 }
 
+function crossingTiles(): { x: number; y: number }[] {
+  const { from, turn, to } = PREVIEW_CROSSING;
+  const tiles = [];
+  for (let x = from.x; x < turn.x; x++) tiles.push({ x, y: turn.y });
+  for (let y = turn.y; y >= to.y; y--) tiles.push({ x: to.x, y });
+  return tiles;
+}
+
 /** A time in a ship's patrol, also for one from before it began. */
 const boatTime = (time: number) =>
   ((time % BOAT_CYCLE_DURATION_SEC) + BOAT_CYCLE_DURATION_SEC) %
   BOAT_CYCLE_DURATION_SEC;
+
+/** Which of its tiles a crossing is on. */
+const crossingStep = (time: number) => Math.floor(time / TICK_SEC);
 
 export class PreviewAnimationTicker {
   private readonly ribbonBuffer = new Float32Array(512 * SAMPLE_FLOATS);
@@ -238,7 +257,7 @@ export class PreviewAnimationTicker {
       case "BUILDING":
         return 0;
       case "WARSHIP_BOAT_TRAIL":
-        return BOAT_CYCLE_DURATION_SEC;
+        return this.config.crosses ? CROSSING_SEC : BOAT_CYCLE_DURATION_SEC;
       case "TRAIN":
       case "RAILROAD":
         return getPreviewRailLoop().path.length / TRAIN_TILES_PER_SEC;
@@ -292,8 +311,16 @@ export class PreviewAnimationTicker {
     return true;
   }
 
+  /** Since the scene began. A crossing goes by whole ticks, so that none has two steps. */
+  private elapsedSec(now: number): number {
+    if (!this.config.crosses) return Math.max(0, (now - this.startTime) / 1000);
+    const tickAt = (ms: number) => Math.floor(ms / (TICK_SEC * 1000));
+    // A hair more, as many tenths come out just under what they should be.
+    return Math.max(0, tickAt(now) - tickAt(this.startTime)) * TICK_SEC + 1e-6;
+  }
+
   sample(now: number): PreviewAnimationSnapshot {
-    const elapsed = Math.max(0, (now - this.startTime) / 1000);
+    const elapsed = this.elapsedSec(now);
 
     const loopSec = this.loopSec || this.ownLoopSec;
     const time = elapsed % loopSec;
@@ -307,7 +334,9 @@ export class PreviewAnimationTicker {
       case "BUILDING":
         return this.sampleAllBuildings();
       case "WARSHIP_BOAT_TRAIL":
-        return this.sampleWarship(time);
+        return this.config.crosses
+          ? this.sampleCrossing(time)
+          : this.sampleWarship(time);
       case "TRAIN":
       case "RAILROAD":
         // On its own it goes round and round, so it has no start to go back to.
@@ -326,10 +355,13 @@ export class PreviewAnimationTicker {
    * place on its wake. Null in a scene without one.
    */
   followPoint(now: number): { x: number; y: number } | null {
-    const elapsed = Math.max(0, (now - this.startTime) / 1000);
+    const elapsed = this.elapsedSec(now);
     const time = elapsed % (this.loopSec || this.ownLoopSec);
     let pos: { x: number; y: number };
-    if (this.config.mode === "WARSHIP_BOAT_TRAIL") {
+    if (this.config.crosses) {
+      const step = crossingStep(time - WAKE_VIEW_SEC);
+      pos = CROSSING[Math.min(Math.max(0, step), CROSSING.length - 1)];
+    } else if (this.config.mode === "WARSHIP_BOAT_TRAIL") {
       const hasWake = this.config.cosmeticUnitType === UT_TRANSPORT;
       pos = this.boatAt(boatTime(time - (hasWake ? WAKE_VIEW_SEC : 0)));
     } else if (this.config.mode === "TRAIN") {
@@ -487,6 +519,29 @@ export class PreviewAnimationTicker {
       x: from.x + (to.x - from.x) * segT,
       y: from.y + (to.y - from.y) * segT,
     };
+  }
+
+  /** A transport on its way to the shore, with the line of the tiles it has been on. */
+  private sampleCrossing(time: number): PreviewAnimationSnapshot {
+    const step = crossingStep(time);
+    const snapshot: PreviewAnimationSnapshot = {
+      units: [],
+      spiralRibbons: [],
+      trailPoints: [],
+      detonationEvents: [],
+    };
+    // It has landed.
+    if (step >= CROSSING.length) return snapshot;
+    const ref = (at: number) => {
+      const { x, y } = CROSSING[Math.max(0, at)];
+      return previewTileRef(x, y);
+    };
+    snapshot.units.push(
+      createBaseUnitState(1, UT_TRANSPORT, ref(step), ref(step - 1)),
+    );
+    for (const tile of CROSSING.slice(0, step + 1))
+      snapshot.trailPoints.push({ ...tile, isNuke: false });
+    return snapshot;
   }
 
   private sampleWarship(time: number): PreviewAnimationSnapshot {
