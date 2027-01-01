@@ -17,9 +17,6 @@ import {
 import { PendingImage } from "./BlastFixtures";
 import { blastPainter } from "./runBlastShader";
 
-// Whole squares are drawn, point by point: some tests take seconds on a busy computer.
-vi.setConfig({ testTimeout: 60_000 });
-
 beforeEach(() => {
   PendingImage.waiting.length = 0;
   vi.stubGlobal("Image", PendingImage);
