@@ -17,6 +17,7 @@ import type { NukeExplosionType } from "@openfront/shared/CosmeticSchemas";
 import type { NewExplosionStyle } from "@openfront/shared/EffectSettings";
 import { all, type Cleanup, on } from "../../Lifecycle";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
+import type { TrailPath } from "../frame/TrailPaths";
 import type {
   AttackRingInput,
   BonusEvent,
@@ -304,6 +305,9 @@ export class MapRenderer {
   }
   updateSpiralRibbons(ribbons: readonly SpiralRibbon[]): void {
     this.renderer?.updateSpiralRibbons(ribbons);
+  }
+  updateWakePaths(paths: readonly TrailPath<unknown>[]): void {
+    this.renderer?.updateWakePaths(paths);
   }
   updatePalette(paletteData: Float32Array): void {
     this.renderer?.updatePalette(paletteData);

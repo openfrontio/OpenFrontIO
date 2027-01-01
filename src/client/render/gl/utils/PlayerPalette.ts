@@ -18,6 +18,7 @@ import type { Colord } from "colord";
 import { base64url } from "jose";
 import type { SpiralParams } from "../../frame/SpiralTrails";
 import type { BoatPathUse } from "../../frame/TrailPaths";
+import { isMovingWake } from "../passes/wake/WakePatterns";
 import {
   getPaletteSize,
   MAX_TRAIL_COLORS,
@@ -225,8 +226,7 @@ export function writePlayerEffects(
       const isWake = style !== undefined && isWakeStyle(style);
       // Without a colour that can be read there is no effect.
       const hasPath = isWake && (entry?.[3] ?? 0) > 0;
-      const isLine = style === "wakeLine" || style === "wakeFade";
-      const use = isLine ? "line" : "wake";
+      const use = hasPath && isMovingWake(style) ? "wake" : "line";
       trails.setBoatTrailPath(smallID, hasPath ? use : null);
     }
     if (writeEffectEntry(effectPalette, smallID, block, entry)) changed = true;

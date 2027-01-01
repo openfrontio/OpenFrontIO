@@ -11,6 +11,7 @@ import type {
   UnitState,
 } from "../types";
 import type { SpiralRibbon } from "./SpiralTrails";
+import type { TrailPath } from "./TrailPaths";
 
 /**
  * Structural interface for the GPU view target.
@@ -32,6 +33,8 @@ export interface FrameUploadTarget {
     changedTiles?: readonly number[],
   ): void;
   updateSpiralRibbons(ribbons: readonly SpiralRibbon[]): void;
+  /** Optional until something draws the boat wakes. */
+  updateWakePaths?(paths: readonly TrailPath<unknown>[]): void;
   uploadRailroadState(data: Uint8Array): void;
   applyRailroadDust(tileRefs: number[]): void;
   updateUnits(units: ReadonlyMap<number, UnitState>, gameTick: number): void;
@@ -83,6 +86,8 @@ export function uploadFrameData(
   // Live refs into SpiralTrails; streams only newly appended samples, and a
   // no-op while no spiral nuke is in flight.
   view.updateSpiralRibbons(frame.spiralRibbons);
+  // A live ref into TrailPaths, for the boat wakes.
+  view.updateWakePaths?.(frame.wakePaths);
 
   // --- Railroads ---
   if (frame.railroadDirty) {

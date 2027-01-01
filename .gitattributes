@@ -30,3 +30,4 @@
 
 # Written by scripts, not by hand. GitHub folds them in a pull request.
 packages/shared/effect-settings.json linguist-generated
+tests/client/render/gl/fixtures/wake-patterns.json linguist-generated
