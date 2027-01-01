@@ -4,6 +4,7 @@ import {
   LevelBadge,
   packLevelBadge,
 } from "@openfront/shared/LevelBadgeWire";
+import { createHmac, randomBytes } from "node:crypto";
 
 // Prestige 1, level 99: the highest a decoy goes, whatever the real rank.
 const DECOY_MAX_RANK = 2 * LEVEL_BADGE_MAX_LEVEL - 1;
@@ -26,12 +27,34 @@ export function levelBadgeForPlayer(
   return player.levelHidden === true ? decoyLevelBadge(real, random) : real;
 }
 
+// One secret per server process. A game lives in one process, and a lobby
+// reconnect comes back to it, so the same secret is there for the whole game.
+const DECOY_SECRET = randomBytes(32);
+
+// The "random" a decoy is drawn from, fixed for one player in one game: the
+// same number on every call, so a player who reconnects before the game starts
+// (which joins them again from scratch) keeps the badge the lobby already saw,
+// and a new game draws a new one. It comes from a keyed hash, so the badge
+// says nothing about the real level to anyone without the secret, and the
+// number itself does not depend on the real rank.
+export function decoyRandomFor(
+  gameID: string,
+  persistentID: string,
+): () => number {
+  const digest = createHmac("sha256", DECOY_SECRET)
+    .update(`${gameID}\n${persistentID}`)
+    .digest();
+  const draw = digest.readUIntBE(0, 6) / 2 ** 48;
+  return () => draw;
+}
+
 // A made-up badge in place of a real one, never above it and never above
 // prestige 1. Rank is prestige * 100 + level, so level 34 at prestige 1 is
 // rank 134. The decoy is a whole number drawn evenly from 1..rank (at most
 // 199), shown the same way: 1..100 is that level at prestige 0, 101..199 is
-// prestige 1. It is drawn once at join, so it stays the same for the whole
-// lobby. Never a legend. Display-only, like every roster badge.
+// prestige 1. Pass decoyRandomFor(...) as `random` so a player gets the same
+// badge every time they join the same game; the default is for tests. Never a
+// legend. Display-only, like every roster badge.
 export function decoyLevelBadge(
   real: LevelBadge,
   random: () => number = Math.random,

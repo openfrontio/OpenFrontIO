@@ -14,6 +14,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   decoyLevelBadge,
+  decoyRandomFor,
   levelBadgeForPlayer,
   levelBadgeFromProgress,
 } from "../../src/server/LevelBadge";
@@ -256,6 +257,44 @@ describe("decoy badge for a player who hides their level", () => {
     expect(decoyLevelBadge(real(100, 10, true), () => 0.999999)).toEqual(
       real(99, 1),
     );
+  });
+
+  it("the same player in the same game gets the same badge on every join", () => {
+    // A reconnect before the start joins them again from scratch.
+    const hidden = userMe({ progress, levelHidden: true }).player;
+    const first = levelBadgeForPlayer(
+      hidden,
+      decoyRandomFor("game0001", "p-1"),
+    );
+    for (let i = 0; i < 5; i++) {
+      expect(
+        levelBadgeForPlayer(hidden, decoyRandomFor("game0001", "p-1")),
+      ).toEqual(first);
+    }
+  });
+
+  it("another game or another player can draw a different badge", () => {
+    const top = real(57, 1);
+    const badges = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const b = decoyLevelBadge(top, decoyRandomFor(`game${i}`, "p-1"));
+      badges.add(`${b.prestige}:${b.level}`);
+    }
+    expect(badges.size).toBeGreaterThan(10);
+    const players = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const b = decoyLevelBadge(top, decoyRandomFor("game0001", `p-${i}`));
+      players.add(`${b.prestige}:${b.level}`);
+    }
+    expect(players.size).toBeGreaterThan(10);
+  });
+
+  it("the draw is a number from 0 up to but not including 1", () => {
+    for (let i = 0; i < 200; i++) {
+      const n = decoyRandomFor(`g${i}`, `p${i}`)();
+      expect(n).toBeGreaterThanOrEqual(0);
+      expect(n).toBeLessThan(1);
+    }
   });
 
   it("a level 1 player can only show level 1", () => {
