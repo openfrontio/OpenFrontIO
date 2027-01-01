@@ -66,7 +66,7 @@ export class DesktopNavBar extends LitElement {
         class="hidden lg:flex w-full bg-zinc-900/90 backdrop-blur-md items-center justify-center py-4 shrink-0 z-50 relative compact:[zoom:0.75]"
       >
         <div
-          class="flex items-center justify-center gap-8 desktop:min-[90rem]:w-[clamp(78rem,50%-5rem,88rem)] desktop:min-[90rem]:min-w-max desktop:compact:w-[min(100%-4rem/0.75,78rem/0.75)] desktop:compact:min-w-max"
+          class="flex items-center justify-center gap-8 desktop:min-[90rem]:w-[clamp(78rem,50%-5rem,88rem)] desktop:min-[90rem]:min-w-max desktop:compact:w-[min(100%-4rem/0.75,clamp(78rem/0.75,50%-3rem/0.75,88rem/0.75))] desktop:compact:min-w-max"
         >
           <div class="flex flex-col items-center justify-center mr-auto">
             <div class="h-8">
