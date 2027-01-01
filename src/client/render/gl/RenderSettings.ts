@@ -1,3 +1,4 @@
+import { REDRAWN_EXPLOSIONS_LIVE } from "@openfront/shared/EffectSettings";
 import colorblindTheme from "./colorblind-theme.json";
 import defaultTheme from "./default-theme.json";
 import { PALETTE_NAMES } from "./GraphicsOverrides";
@@ -319,6 +320,12 @@ export interface RenderSettings {
     nukeRadiusMirv: number;
     /** Multiplier on the nuke debris sprite count (1 = default scatter). */
     debrisDensity: number;
+    /**
+     * Draw the new explosion styles, with FxBlastPass. Not in
+     * render-settings.json: createRenderSettings() sets it from
+     * REDRAWN_EXPLOSIONS_LIVE.
+     */
+    redrawnExplosions: boolean;
   };
   nukeTrajectory: {
     lineWidth: number; // px — main line stroke width
@@ -466,10 +473,12 @@ export function createThemeSettings(
  * active theme JSON.
  */
 export function createRenderSettings(): RenderSettings {
-  return {
+  const settings: RenderSettings = {
     ...(JSON.parse(JSON.stringify(defaults)) as Omit<RenderSettings, "theme">),
     theme: createThemeSettings(),
   };
+  settings.fx.redrawnExplosions = REDRAWN_EXPLOSIONS_LIVE;
+  return settings;
 }
 
 /** Dump current settings to a downloadable JSON file. */

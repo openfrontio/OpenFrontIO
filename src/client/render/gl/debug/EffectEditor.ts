@@ -14,6 +14,7 @@ import {
   type EffectType,
   NUKE_EXPLOSION_TYPES,
 } from "@openfront/shared/CosmeticSchemas";
+import { perBomb } from "@openfront/shared/EffectSettings";
 import type GUI from "lil-gui";
 import type { Controller } from "lil-gui";
 import {
@@ -21,10 +22,12 @@ import {
   defaultSlotState,
   EFFECT_EDITOR_TYPES,
   type EffectSlotState,
-  fieldsForType,
   maxColorsFor,
+  settingsFor,
   slotAttributes,
+  styleValues,
 } from "./EffectEditorState";
+import { saveExplosionCardSheet } from "./ExplosionCardSheet";
 
 export interface EffectEditorHooks {
   setOverride<T extends EffectType>(
@@ -43,26 +46,6 @@ const SLOT_LABELS: Record<EffectType, string> = {
   nukeExplosion: "Nuke Explosion",
 };
 
-type NumericField = Exclude<
-  keyof EffectSlotState,
-  "enabled" | "type" | "nukeType" | "colors"
->;
-
-// field, label, min, max, step
-const NUMERIC_FIELDS: [NumericField, string, number, number, number][] = [
-  ["colorSize", "Color Size (tiles)", 0.5, 40, 0.5],
-  ["movementSpeed", "Movement (tiles/s)", -50, 50, 0.5],
-  ["frequency", "Frequency (colors/s)", -10, 10, 0.1],
-  ["radius", "Radius (tiles)", 1, 30, 0.5],
-  ["strands", "Strands", 1, 8, 1],
-  ["rotationSpeed", "Rotation (rad/s)", -20, 20, 0.1],
-  ["size", "Size (tiles)", 10, 800, 5],
-  ["speed", "Speed (tiles/s)", 5, 1000, 5],
-  ["thickness", "Thickness (tiles)", 0.5, 40, 0.5],
-  ["transitionSpeed", "Transition (colors/s)", -10, 10, 0.1],
-  ["density", "Density", 2, 2000, 1],
-];
-
 /**
  * Populate `gui` (the "Effect Editor" folder) with one sub-folder per effect
  * slot. Returns a function that disables every slot (clearing its override)
@@ -78,8 +61,8 @@ export function buildEffectEditor(
     const state = defaultSlotState(effectType);
     slots.push({ effectType, state });
     const folder = gui.addFolder(SLOT_LABELS[effectType]);
-    const fieldCtrls: [keyof EffectSlotState, Controller][] = [];
     const colorCtrls: Controller[] = [];
+    let settingsFolder: GUI | undefined;
 
     const apply = () => {
       const attrs = state.enabled ? slotAttributes(effectType, state) : null;
@@ -88,12 +71,30 @@ export function buildEffectEditor(
       }
       hooks.setOverride(effectType, attrs);
     };
-    const refresh = () => {
-      const shown = fieldsForType(effectType, state.type);
-      for (const [field, ctrl] of fieldCtrls) ctrl.show(shown.has(field));
-      colorCtrls.forEach((ctrl, i) =>
-        ctrl.show(shown.has("colors") && i < state.colorCount),
-      );
+    // Rebuilt on a type or bomb change: each has its own values and ranges.
+    const buildSettings = () => {
+      const target = settingsFolder!;
+      for (const ctrl of [...target.controllers]) ctrl.destroy();
+      const values = styleValues(effectType, state);
+      for (const setting of settingsFor(
+        effectType,
+        state.type,
+        state.nukeType,
+      )) {
+        target
+          .add(
+            values,
+            setting.key,
+            perBomb(setting.min, state.nukeType),
+            perBomb(setting.max, state.nukeType),
+            setting.step,
+          )
+          .name(setting.label)
+          .onChange(apply);
+      }
+    };
+    const showColors = () => {
+      colorCtrls.forEach((ctrl, i) => ctrl.show(i < state.colorCount));
     };
 
     folder.add(state, "enabled").name("Enabled").onChange(apply);
@@ -101,40 +102,26 @@ export function buildEffectEditor(
       .add(state, "type", [...EFFECT_EDITOR_TYPES[effectType]])
       .name("Type")
       .onChange(() => {
-        refresh();
+        buildSettings();
         apply();
       });
     if (effectType === "nukeExplosion") {
-      fieldCtrls.push([
-        "nukeType",
-        folder
-          .add(state, "nukeType", [...NUKE_EXPLOSION_TYPES])
-          .name("Bomb")
-          .onChange(apply),
-      ]);
-    }
-    // Only the fields some type of this slot uses; refresh() hides the rest.
-    const usable = new Set<keyof EffectSlotState>();
-    for (const t of EFFECT_EDITOR_TYPES[effectType]) {
-      for (const f of fieldsForType(effectType, t)) usable.add(f);
-    }
-    for (const [field, label, min, max, step] of NUMERIC_FIELDS) {
-      if (!usable.has(field)) continue;
-      fieldCtrls.push([
-        field,
-        folder.add(state, field, min, max, step).name(label).onChange(apply),
-      ]);
-    }
-    fieldCtrls.push([
-      "colorCount",
       folder
-        .add(state, "colorCount", 0, maxColorsFor(effectType), 1)
-        .name("Colors")
+        .add(state, "nukeType", [...NUKE_EXPLOSION_TYPES])
+        .name("Bomb")
         .onChange(() => {
-          refresh();
+          buildSettings();
           apply();
-        }),
-    ]);
+        });
+    }
+    settingsFolder = folder.addFolder("Settings");
+    folder
+      .add(state, "colorCount", 0, maxColorsFor(effectType), 1)
+      .name("Colors")
+      .onChange(() => {
+        showColors();
+        apply();
+      });
     for (let i = 0; i < maxColorsFor(effectType); i++) {
       colorCtrls.push(
         folder
@@ -158,8 +145,23 @@ export function buildEffectEditor(
         "copy",
       )
       .name("Copy catalog JSON");
+    if (effectType === "nukeExplosion") {
+      folder
+        .add(
+          {
+            save: () => {
+              saveExplosionCardSheet().catch((e) =>
+                console.error("Effect editor: card pictures not saved:", e),
+              );
+            },
+          },
+          "save",
+        )
+        .name("Save card pictures");
+    }
 
-    refresh();
+    buildSettings();
+    showColors();
     folder.close();
   }
 

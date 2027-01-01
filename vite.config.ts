@@ -36,9 +36,23 @@ const clientForksTests = [
   "tests/client/ClientGameRunnerMessages.test.ts",
   "tests/client/ColourSetOfferHook.test.ts",
   "tests/client/CosmeticPackPurchase.test.ts",
+  // Replace the preview's canvas, its renderer or the passes, which other
+  // client files load too.
+  "tests/client/CosmeticPreviewFailure.test.ts",
+  "tests/client/CosmeticPreviewHandle.test.ts",
+  "tests/client/CosmeticPreviewSwitch.test.ts",
+  "tests/client/CosmeticRenderCanvasControls.test.ts",
+  "tests/client/render/gl/CosmeticPreviewFraming.test.ts",
+  "tests/client/render/gl/CosmeticPreviewFx.test.ts",
+  "tests/client/render/gl/FxPassFallback.test.ts",
+  "tests/client/render/gl/OldExplosions.test.ts",
   "tests/client/CosmeticPurchaseDebt.test.ts",
   "tests/client/CosmeticPurchaseInPlace.test.ts",
   "tests/client/CreatorCodePanel.test.ts",
+  // Turn the new explosions on, or fail the load of their pictures, for
+  // components that other client files load too.
+  "tests/client/ExplosionCard.test.ts",
+  "tests/client/ExplosionCardFailedLoad.test.ts",
   "tests/client/HashedEmail.test.ts",
   "tests/client/InlineCheckout.test.ts",
   "tests/client/MainInitialize.test.ts",

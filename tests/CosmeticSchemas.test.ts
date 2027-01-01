@@ -15,6 +15,7 @@ import {
   SubscriptionSchema,
   TrailEffectAttributesSchema,
 } from "@openfront/shared/CosmeticSchemas";
+import { NEW_EXPLOSION_STYLES } from "@openfront/shared/EffectSettings";
 import {
   PlayerCosmeticRefsSchema,
   PlayerCosmeticsSchema,
@@ -1531,5 +1532,76 @@ describe("Starter pack schemas", () => {
       },
     });
     expect(Object.keys(parsed.starterPacks ?? {})).toEqual(["starter_pack"]);
+  });
+});
+
+describe("NukeExplosionAttributesSchema new styles", () => {
+  const required = {
+    nukeType: "atom",
+    colors: ["#ffffff"],
+    size: 60,
+    speed: 70,
+    transitionSpeed: 0,
+  };
+
+  it.each(NEW_EXPLOSION_STYLES)("accepts %s with only required fields", (t) => {
+    const attrs = { ...required, type: t };
+    expect(NukeExplosionAttributesSchema.parse(attrs)).toEqual(attrs);
+  });
+
+  it("keeps a new style whose settings are strings or out of range", () => {
+    for (const patch of [
+      { lobes: "many" },
+      { burnout: 99 },
+      { pixelSize: "big" },
+      { size: "huge" },
+      { speed: -5 },
+      { transitionSpeed: null },
+    ]) {
+      const parsed = NukeExplosionAttributesSchema.safeParse({
+        ...required,
+        type: "boil",
+        ...patch,
+      });
+      expect(parsed.success, JSON.stringify(patch)).toBe(true);
+    }
+  });
+
+  it.each(["pixelsSplit", "pixelsSurge"])(
+    "keeps a %s whose settings are strings, out of range or missing",
+    (type) => {
+      const attrs = { ...required, type, thickness: 4, density: 100 };
+      for (const patch of [
+        { thickness: -1 },
+        { thickness: "big" },
+        { density: 0 },
+        { density: undefined },
+        { dither: "lots" },
+        { size: -10 },
+      ]) {
+        const parsed = NukeExplosionAttributesSchema.safeParse({
+          ...attrs,
+          ...patch,
+        });
+        expect(parsed.success, JSON.stringify(patch)).toBe(true);
+      }
+    },
+  );
+
+  it("still requires the required fields to be there", () => {
+    for (const key of Object.keys(required)) {
+      const attrs: Record<string, unknown> = { ...required, type: "boil" };
+      delete attrs[key];
+      expect(NukeExplosionAttributesSchema.safeParse(attrs).success, key).toBe(
+        false,
+      );
+    }
+  });
+
+  it("still drops an unknown type", () => {
+    expect(
+      NukeExplosionAttributesSchema.safeParse({ ...required, type: "pixels" })
+        .success,
+    ).toBe(false);
   });
 });

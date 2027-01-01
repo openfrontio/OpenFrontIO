@@ -62,6 +62,7 @@ function makePass(seasonal?: SeasonalArt) {
           }
         };
       }
+      if (name === "isContextLost") return () => false;
       // Constants read as numbers; every call returns a truthy handle.
       return /^[A-Z0-9_]+$/.test(String(name)) ? 1 : () => ({});
     },

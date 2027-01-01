@@ -13,6 +13,7 @@ import {
 import { DynamicInstanceBuffer } from "../../DynamicBuffer";
 import type { RenderSettings } from "../../RenderSettings";
 import { createProgram } from "../../utils/GlUtils";
+import { explosionMs } from "./BlastLimits";
 
 import shockwaveFragSrc from "../../shaders/fx/shockwave.frag.glsl?raw";
 import shockwaveVertSrc from "../../shaders/fx/shockwave.vert.glsl?raw";
@@ -60,23 +61,13 @@ const OCTAGON_VERTS = new Float32Array([
 const SHOCKWAVE_FLOATS = 22;
 const SHOCKWAVE_STRIDE = SHOCKWAVE_FLOATS * 4; // bytes
 
-/**
- * Calculates shockwave/sparkle explosion duration in milliseconds,
- * clamped between 100ms and 15,000ms.
- */
-/** The longest a blast plays, whatever its size and speed. */
-export const MAX_EXPLOSION_DURATION_MS = 15_000;
-
+/** How long an explosion plays, in milliseconds: see explosionMs(). */
 export function calculateExplosionDurationMs(
   params: NukeExplosionRenderParams | undefined,
   defaultDurationMs: number,
 ): number {
   if (!params) return defaultDurationMs;
-  const widthPx = params.maxRadius * 2;
-  return Math.min(
-    Math.max((widthPx / Math.max(params.speed, 0.001)) * 1000, 100),
-    MAX_EXPLOSION_DURATION_MS,
-  );
+  return explosionMs(params.maxRadius * 2, params.speed);
 }
 
 // ---------------------------------------------------------------------------
@@ -186,7 +177,10 @@ export class FxShockwavePass {
     x: number,
     y: number,
     nukeRadius: number,
-    params?: NukeExplosionRenderParams,
+    params?: Extract<
+      NukeExplosionRenderParams,
+      { type: "shockwave" | "sparkles" | "embers" }
+    >,
   ): void {
     const fx = this.settings.fx;
     const durationMs = calculateExplosionDurationMs(

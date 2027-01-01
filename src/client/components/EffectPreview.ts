@@ -4,6 +4,12 @@ import {
   StructuresEffectAttributes,
   TrailEffectAttributes,
 } from "@openfront/shared/CosmeticSchemas";
+import {
+  effectStyle,
+  isNewExplosionStyle,
+  isSparklesStyle,
+  readSetting,
+} from "@openfront/shared/EffectSettings";
 import { colord } from "colord";
 import {
   html,
@@ -637,6 +643,28 @@ export class EffectScene extends LitElement {
 // renderer's default purple).
 const DEFAULT_RING_COLOR = "#9919ff";
 
+// The numbers the explosion swatches animate. The newer styles borrow them for
+// now: their values are clamped like in game, with the usual ring thickness and
+// a few dots if they have no such setting.
+function swatchShape(attrs: NukeExplosionAttributes) {
+  if (!isNewExplosionStyle(attrs)) return { density: 10, ...attrs };
+  const { settings } = effectStyle("nukeExplosion", attrs.type)!;
+  const find = (key: string) => settings.find((s) => s.key === key);
+  const read = (key: string) =>
+    readSetting(find(key)!, attrs[key], attrs.nukeType);
+  return {
+    size: read("size"),
+    speed: read("speed"),
+    thickness: find("thickness") ? read("thickness") : 4,
+    transitionSpeed: read("transitionSpeed"),
+    density: find("density") ? read("density") / dotShare(attrs.type) : 10,
+  };
+}
+
+// The new Sparkles has far more streaks than the card has dots, so one stands
+// for three. Otherwise most amounts would show the same number.
+const dotShare = (type: string) => (type === "sparklesStars" ? 3 : 1);
+
 /**
  * Preview of a nuke-explosion shockwave: a ring expanding from the center and
  * fading out, looping. Mirrors the in-game semantics — loop duration is
@@ -678,7 +706,8 @@ export class ShockwaveSwatch extends LitElement {
     // Border thickness ∝ thickness/size, measured against the tile; a
     // thickness ≥ size/2 renders as a filled disc, like in game.
     const d = ring.clientWidth || 100;
-    const ratio = attrs.size > 0 ? attrs.thickness / attrs.size : 0.1;
+    const { size, speed, thickness, transitionSpeed } = swatchShape(attrs);
+    const ratio = size > 0 ? thickness / size : 0.1;
     const px = Math.min(Math.max(ratio * d, 2), d / 2);
     ring.style.borderStyle = "solid";
     ring.style.borderWidth = `${px}px`;
@@ -686,10 +715,7 @@ export class ShockwaveSwatch extends LitElement {
 
     // Expansion + fade, looping at the in-game pace (size / speed seconds),
     // clamped so extreme catalog values still read as an explosion.
-    const durS = Math.min(
-      Math.max(attrs.size / Math.max(attrs.speed, 0.001), 0.6),
-      3,
-    );
+    const durS = Math.min(Math.max(size / Math.max(speed, 0.001), 0.6), 3);
     this.animations.push(
       ring.animate(
         [
@@ -702,13 +728,13 @@ export class ShockwaveSwatch extends LitElement {
 
     // Palette cycle at transitionSpeed steps/s (one full cycle =
     // count / |transitionSpeed| s); 0 or a single color stays static.
-    if (colors.length >= 2 && attrs.transitionSpeed !== 0) {
-      const list = attrs.transitionSpeed > 0 ? colors : [...colors].reverse();
+    if (colors.length >= 2 && transitionSpeed !== 0) {
+      const list = transitionSpeed > 0 ? colors : [...colors].reverse();
       this.animations.push(
         ring.animate(
           [...list, list[0]].map((c) => ({ borderColor: c })),
           {
-            duration: (colors.length / Math.abs(attrs.transitionSpeed)) * 1000,
+            duration: (colors.length / Math.abs(transitionSpeed)) * 1000,
             iterations: Infinity,
             easing: "linear",
           },
@@ -757,7 +783,8 @@ export class SparklesSwatch extends LitElement {
   // clamped to keep the DOM preview cheap.
   private dotCount(): number {
     const attrs = this.explosion;
-    const density = attrs?.type === "sparkles" ? attrs.density : 10;
+    const density =
+      attrs && isSparklesStyle(attrs.type) ? swatchShape(attrs).density : 10;
     return Math.round(Math.min(Math.max(density, 4), 40));
   }
 
@@ -795,14 +822,12 @@ export class SparklesSwatch extends LitElement {
     // Average dot size ∝ thickness/size, measured against the tile, like the
     // ring's border thickness; each dot varies ±50% around it, like in game.
     const d = box.clientWidth || 100;
-    const ratio = attrs.size > 0 ? attrs.thickness / attrs.size : 0.05;
+    const { size, speed, thickness, transitionSpeed } = swatchShape(attrs);
+    const ratio = size > 0 ? thickness / size : 0.05;
     const px = Math.min(Math.max(ratio * d, 3), d / 4);
 
     // One loop = the in-game pace (size / speed seconds), clamped watchable.
-    const durS = Math.min(
-      Math.max(attrs.size / Math.max(attrs.speed, 0.001), 0.6),
-      3,
-    );
+    const durS = Math.min(Math.max(size / Math.max(speed, 0.001), 0.6), 3);
 
     // The whole burst expands from the center — dots keep their layout
     // positions and the container scales up, so each dot rides outward
@@ -837,16 +862,15 @@ export class SparklesSwatch extends LitElement {
 
       // Palette cycle at transitionSpeed steps/s, rotated by the dot's own
       // palette index (mirroring the shader's per-glint offset).
-      if (colors.length >= 2 && attrs.transitionSpeed !== 0) {
-        const list = attrs.transitionSpeed > 0 ? colors : [...colors].reverse();
+      if (colors.length >= 2 && transitionSpeed !== 0) {
+        const list = transitionSpeed > 0 ? colors : [...colors].reverse();
         const start = i % list.length;
         const rotated = [...list.slice(start), ...list.slice(0, start)];
         this.animations.push(
           dot.animate(
             [...rotated, rotated[0]].map((c) => ({ backgroundColor: c })),
             {
-              duration:
-                (colors.length / Math.abs(attrs.transitionSpeed)) * 1000,
+              duration: (colors.length / Math.abs(transitionSpeed)) * 1000,
               iterations: Infinity,
               easing: "linear",
             },

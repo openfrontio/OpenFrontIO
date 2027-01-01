@@ -15,11 +15,19 @@ import { setStandaloneTranslations } from "../Translate";
 import type {
   CosmeticPreviewHandle,
   CosmeticPreviewModule,
+  CosmeticPreviewOptions,
   CosmeticPreviewRequest,
   CosmeticPreviewResult,
+  PreviewBlasts,
 } from "./api";
 import { cardPreviewModule } from "./card";
+import { PREVIEW_TEAMS } from "./checks";
 import { parsePreviewRequest, toResolvedCosmetic } from "./config";
+import { teamView } from "./teamView";
+
+const ZOOM_LEVELS: readonly Parameters<CosmeticPreviewHandle["setZoom"]>[0][] =
+  ["close", "normal", "far"];
+const BLASTS: readonly PreviewBlasts[] = ["single", "salvo", "crowd"];
 
 // The only strings the previews show: CosmeticRenderCanvas's, and the
 // player card's (tracker labels, the level line, the sample name). A host app
@@ -45,6 +53,9 @@ setStandaloneTranslations({
   ...prefixed("card_preview", card_preview),
 });
 
+/** The canvas of each preview that hasn't been destroyed, for playWith. */
+const canvases = new WeakMap<CosmeticPreviewHandle, CosmeticRenderCanvas>();
+
 /**
  * Create a preview handle and return the initial request's validation result.
  * Replace the host's contents on the first valid request; invalid requests leave
@@ -53,6 +64,7 @@ setStandaloneTranslations({
 function mountCosmeticPreview(
   host: HTMLElement,
   request: CosmeticPreviewRequest,
+  options: CosmeticPreviewOptions = {},
 ): { handle: CosmeticPreviewHandle; result: CosmeticPreviewResult } {
   const canvas = document.createElement(
     "cosmetic-render-canvas",
@@ -61,10 +73,15 @@ function mountCosmeticPreview(
   // One canvas shows one cosmetic after another: same-scene changes update
   // in place and keep the camera (CosmeticRenderCanvas.reuseScene).
   canvas.reuseScene = true;
+  // Artists preview styles before players see them.
+  canvas.redrawnExplosions = true;
   let mounted = false;
   // Terminal: reattaching the canvas would start a new WebGL context and
   // clear whatever the host has put in `host` since.
   let destroyed = false;
+  canvas.onError = (message) => {
+    if (!destroyed) options.onError?.(message);
+  };
 
   const show = (next: CosmeticPreviewRequest): CosmeticPreviewResult => {
     if (destroyed) return { ok: false, error: "This preview was destroyed." };
@@ -88,12 +105,40 @@ function mountCosmeticPreview(
     zoomOut: () => {
       if (!destroyed) canvas.zoomOut();
     },
+    // Hosts may not be typed: a value that makes no sense is ignored.
+    replay: () => {
+      if (!destroyed) canvas.replay();
+    },
+    setSpeed: (rate) => {
+      if (destroyed || typeof rate !== "number" || Number.isNaN(rate)) return;
+      canvas.setSpeed(Math.min(Math.max(rate, 0), 1));
+    },
+    setZoom: (level) => {
+      if (destroyed || !ZOOM_LEVELS.includes(level)) return;
+      canvas.setZoom(level);
+    },
+    setBlasts: (blasts) => {
+      if (destroyed || !BLASTS.includes(blasts)) return;
+      canvas.setBlasts(blasts);
+    },
+    setTeamView: (team) => {
+      if (destroyed || (team !== null && !PREVIEW_TEAMS.includes(team))) return;
+      canvas.setTeams(team === null ? null : teamView(team));
+    },
+    playWith: (other) => {
+      if (destroyed) return;
+      const others = other === null ? null : canvases.get(other);
+      if (others !== undefined && others !== canvas) canvas.playWith(others);
+    },
     destroy: () => {
       destroyed = true;
+      canvases.delete(handle);
+      canvas.playWith(null);
       // Disconnecting is what releases the context (disconnectedCallback).
       canvas.remove();
     },
   };
+  canvases.set(handle, canvas);
   return { handle, result: show(request) };
 }
 

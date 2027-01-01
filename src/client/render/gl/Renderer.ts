@@ -11,6 +11,8 @@
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import type { NukeExplosionType } from "@openfront/shared/CosmeticSchemas";
+import type { NewExplosionStyle } from "@openfront/shared/EffectSettings";
 import { translateText } from "../../Utils";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type {
@@ -235,6 +237,7 @@ export class GPURenderer {
     raf: typeof requestAnimationFrame = requestAnimationFrame.bind(window),
     caf: typeof cancelAnimationFrame = cancelAnimationFrame.bind(window),
     seasonal?: SeasonalArt,
+    reducedMotion?: () => boolean,
   ) {
     this.canvas = canvas;
     // Settings are resolved (defaults + user overrides) by the caller and
@@ -607,7 +610,14 @@ export class GPURenderer {
       this.settings,
       config,
     );
-    this.fxPass = new FxPass(gl, header, this.settings, config, seasonal);
+    this.fxPass = new FxPass(
+      gl,
+      header,
+      this.settings,
+      config,
+      seasonal,
+      reducedMotion,
+    );
     this.barPass = new BarPass(gl, header, this.settings, config);
     this.worldTextPass = new WorldTextPass(gl, this.settings, config);
     this.worldTextPass.setMapWidth(this.mapW);
@@ -1001,6 +1011,11 @@ export class GPURenderer {
     this.defenseCoveragePass.updateDefensePosts(posts);
   }
 
+  /** Gets a player's explosion ready before its first blast, without waiting. */
+  prepareExplosion(type: NewExplosionStyle, bomb: NukeExplosionType): void {
+    this.fxPass.prepareExplosion(type, bomb);
+  }
+
   applyDeadUnits(deadUnits: DeadUnitFx[]): void {
     if (deadUnits.length > 0) this.fxPass.applyDeadUnits(deadUnits);
   }
@@ -1313,6 +1328,11 @@ export class GPURenderer {
     const ch = this.canvas.height;
     const compositingActive = this.isLightCompositingActive();
 
+    if (this.settings.passEnabled.fx) {
+      this.fxPass.tick();
+      this.fxPass.drawOffscreen(cam, zoom);
+    }
+
     if (compositingActive) {
       this.resizeSceneTargetIfNeeded(cw, ch);
       const sceneTex = toTarget(this.gl, this.sceneTarget, () =>
@@ -1406,10 +1426,7 @@ export class GPURenderer {
     if (!this.altView) this.spiralRibbonPass.draw(cam);
     if (pe.unit) this.unitPass.drawMissiles(cam);
 
-    if (pe.fx) {
-      this.fxPass.tick();
-      this.fxPass.draw(cam, zoom);
-    }
+    if (pe.fx) this.fxPass.draw(cam, zoom);
 
     // Grid shows on either trigger; names hide only under alt-view (space
     // hold), not under the persistent M-key gridView toggle.

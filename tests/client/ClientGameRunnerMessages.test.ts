@@ -154,8 +154,13 @@ const debugGui = vi.hoisted(() => {
 vi.mock("../../src/client/render/gl/debug/index", () => ({
   createDebugGui: debugGui.create,
 }));
+const explosions = vi.hoisted(() => ({
+  prepare: vi.fn(),
+  starting: [{ effects: {} }],
+}));
 vi.mock("../../src/client/WebGLFrameBuilder", () => ({
   WebGLFrameBuilder: class {
+    prepareExplosions = explosions.prepare;
     clearCaches() {}
     update() {}
     refreshNames() {}
@@ -189,6 +194,9 @@ vi.mock("../../src/client/view", () => ({
       return null;
     }
     update() {}
+    startingCosmetics() {
+      return explosions.starting;
+    }
     refreshPlayerColors() {}
     invalidateTeamClanTags() {}
     frameData() {
@@ -661,6 +669,15 @@ describe("joinLobby lobby-phase messages", () => {
     expect(document.querySelectorAll("#game-input-overlay")).toHaveLength(1);
     result.stop(true);
     expect(document.getElementById("game-input-overlay")).toBeNull();
+  });
+
+  it("gets the players' explosions ready while it loads", async () => {
+    explosions.prepare.mockClear();
+    const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+    startGame(); // and no turn after it
+    await vi.waitFor(() => expect(explosions.prepare).toHaveBeenCalled());
+    expect(explosions.prepare.mock.calls).toEqual([[explosions.starting]]);
+    result.stop(true);
   });
 
   it("retries a failed load on the next start", async () => {

@@ -2,7 +2,7 @@
 // (`@openfront/cosmetic-preview/checks`): the card background schema and
 // checks, for a host's server to re-check what its page already checked.
 // Nothing here may import the renderer, CSS or anything that needs a
-// document.
+// document. BlastLimits.ts is only numbers and sums.
 
 import {
   type LayerAnimation,
@@ -16,7 +16,9 @@ import {
   isCatalogueLayerSrc,
   type LayerSrcOptions,
 } from "@openfront/shared/CardBackgroundChecks";
+import type { NukeExplosionType } from "@openfront/shared/CosmeticSchemas";
 import { z } from "zod/v4";
+import type { PreviewBlasts, PreviewTeam } from "./api";
 
 export {
   CARD_ART_HEIGHT,
@@ -26,6 +28,46 @@ export {
   MAX_SET_BYTES,
 } from "@openfront/shared/CardBackgroundChecks";
 export type { LayerSrcOptions } from "@openfront/shared/CardBackgroundChecks";
+// Every cosmetic effect's settings, and the check against them.
+export {
+  checkEffectAttributes,
+  EFFECT_SETTINGS,
+  effectStyle,
+  perBomb,
+} from "@openfront/shared/EffectSettings";
+// What each of its sliders should offer: some settings limit others.
+export { effectLimits } from "../render/gl/passes/fx-pass/BlastLimits";
+export type { EffectLimits } from "../render/gl/passes/fx-pass/BlastLimits";
+// What draws an explosion style's picture as the Store's cards do.
+export { EXPLOSION_CARDS } from "../ExplosionCards";
+export { explosionInkColors } from "../ExplosionColors";
+
+/** What setBlasts can show for each bomb. */
+export const PREVIEW_BLASTS: Readonly<
+  Record<NukeExplosionType, readonly PreviewBlasts[]>
+> = {
+  atom: ["single", "salvo", "crowd"],
+  hydro: ["single", "salvo", "crowd"],
+  mirvWarhead: ["single", "crowd"],
+};
+
+/** The teams setTeamView can show, in the game's order (ColoredTeams). */
+export const PREVIEW_TEAMS: readonly PreviewTeam[] = [
+  "Red",
+  "Blue",
+  "Teal",
+  "Purple",
+  "Yellow",
+  "Orange",
+  "Green",
+];
+
+export type {
+  EffectKind,
+  EffectSetting,
+  EffectStyle,
+  PerBomb,
+} from "@openfront/shared/EffectSettings";
 // The card check types, as the package root also exports them, so a server
 // can import everything it needs from this entry.
 export type {

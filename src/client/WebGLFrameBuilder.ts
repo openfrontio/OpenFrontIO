@@ -5,22 +5,29 @@ import {
   type EffectType,
   findEffectForSlot,
   isNukeExplosionEffect,
+  NUKE_EXPLOSION_TYPES,
   type NukeExplosionAttributes,
-  type NukeExplosionType,
 } from "@openfront/shared/CosmeticSchemas";
+import {
+  type EffectSetting,
+  effectStyle,
+  isNewExplosionStyle,
+  isPixelsStyle,
+  type NewExplosionStyle,
+  readSetting,
+} from "@openfront/shared/EffectSettings";
 import { STAFF_ROLES } from "@openfront/shared/StaffTag";
-import { colord } from "colord";
+import type { PlayerCosmetics } from "@openfront/shared/WireSchemas";
 import type { AmbientFx } from "./AmbientFx";
 import { staffTagText } from "./components/StaffTag";
 import { getCachedCosmetics } from "./CosmeticsCache";
+import { explosionColors } from "./ExplosionColors";
 import { buildTerrainRowSpans } from "./render/frame/derive/TerrainRowSpans";
 import { uploadFrameData } from "./render/frame/Upload";
 // Type-only: a value import would pull GPURenderer and its `.glsl?raw` shader
 // imports into any non-Vite consumer (e.g. the Node perf harness).
 import type { MapRenderer, PlayerStatic, SpawnCenter } from "./render/gl";
 import {
-  DEFAULT_NUKE_EXPLOSION_COLOR,
-  MAX_NUKE_EXPLOSION_COLORS,
   type NukeExplosionRenderParams,
   type PlayerNameStatic,
   type UnitState,
@@ -40,11 +47,7 @@ import {
   writePatternEntry,
   writePlayerEffects,
 } from "./render/gl/utils/PlayerPalette";
-import {
-  UT_ATOM_BOMB,
-  UT_HYDROGEN_BOMB,
-  UT_MIRV_WARHEAD,
-} from "./render/types/UnitType";
+import { UNIT_TYPE_TO_NUKE_TYPE } from "./render/types/UnitType";
 import type { GameView, PlayerView } from "./view";
 
 // A human player counts as "small" (and glows) at or below this fraction of the
@@ -63,33 +66,15 @@ const SMALL_PLAYER_GLOW_RESCAN_TICKS = 10;
 //   thickness = the ring band's thickness in world tiles.
 //   transitionSpeed passes through as the palette step rate (colors/s).
 
-// Detonating bomb → nuke-explosion slot.
-// Only these unit types produce a shockwave; plain MIRV splits and never detonates.
-const UNIT_TYPE_TO_NUKE_TYPE: Readonly<Record<string, NukeExplosionType>> = {
-  [UT_ATOM_BOMB]: "atom",
-  [UT_HYDROGEN_BOMB]: "hydro",
-  [UT_MIRV_WARHEAD]: "mirvWarhead",
-};
-
-function toRgb01(s: string): [number, number, number] | null {
-  const c = colord(s);
-  if (!c.isValid()) return null;
-  const { r, g, b } = c.toRgb();
-  return [r / 255, g / 255, b / 255];
-}
-
 /** Resolve a nuke-explosion cosmetic's catalog attributes into render params. */
 export function attributesToExplosionParams(
   attrs: NukeExplosionAttributes,
 ): NukeExplosionRenderParams {
-  // The shader cycles through the whole palette; the instance layout carries
-  // at most MAX_NUKE_EXPLOSION_COLORS, extras are dropped.
-  const colors = attrs.colors
-    .map(toRgb01)
-    .filter((c): c is [number, number, number] => c !== null)
-    .slice(0, MAX_NUKE_EXPLOSION_COLORS);
+  const palette = explosionColors(attrs.colors);
+  if (isNewExplosionStyle(attrs)) return newStyleParams(attrs, palette);
+  // Owned items keep their values as written: no clamping here.
   const base = {
-    colors: colors.length > 0 ? colors : [DEFAULT_NUKE_EXPLOSION_COLOR],
+    colors: palette,
     maxRadius: attrs.size / 2,
     speed: attrs.speed,
     thickness: attrs.thickness,
@@ -100,6 +85,56 @@ export function attributesToExplosionParams(
     : attrs.type === "embers"
       ? { ...base, type: "embers", density: attrs.density }
       : { ...base, type: "shockwave" };
+}
+
+// What every style with knobs has besides them.
+const SHARED_KEYS = ["size", "speed", "transitionSpeed", "pixelSize", "hold"];
+
+function newStyleParams(
+  attrs: Extract<NukeExplosionAttributes, { type: NewExplosionStyle }>,
+  colors: NukeExplosionRenderParams["colors"],
+): NukeExplosionRenderParams {
+  const { type } = attrs;
+  const { settings } = effectStyle("nukeExplosion", type)!;
+  const read = (setting: EffectSetting) =>
+    readSetting(setting, attrs[setting.key], attrs.nukeType);
+  const named = (key: string) => read(settings.find((s) => s.key === key)!);
+  const base = {
+    colors,
+    maxRadius: named("size") / 2,
+    speed: named("speed"),
+    transitionSpeed: named("transitionSpeed"),
+  };
+  if (type === "shockwaveRing") {
+    return { ...base, type, thickness: named("thickness") };
+  }
+  if (type === "sparklesStars") {
+    return {
+      ...base,
+      type,
+      density: named("density"),
+      starArm: named("starArm"),
+    };
+  }
+  // Not every style offers Impact.
+  const impact = settings.find((s) => s.key === "hold");
+  const hold = impact ? { hold: read(impact) } : {};
+  if (isPixelsStyle(type)) {
+    return {
+      ...base,
+      ...hold,
+      type,
+      thickness: named("thickness"),
+      density: named("density"),
+      dither: named("dither"),
+    };
+  }
+  // Thunder has only two.
+  const [a, b, c = 0] = settings
+    .filter((s) => !SHARED_KEYS.includes(s.key))
+    .map(read);
+  const pixelSize = named("pixelSize");
+  return { ...base, ...hold, type, knobs: [a, b, c], pixelSize };
 }
 
 /**
@@ -134,6 +169,8 @@ export class WebGLFrameBuilder {
    * — keeping it separate lets us retry next tick instead of skipping forever.
    */
   private readonly effectResolved = new Set<number>();
+  /** Explosion styles, with their bomb, that the renderer has been told to get ready. */
+  private readonly preparedExplosions = new Set<string>();
   /**
    * Effect-editor overrides (debug GUI): catalog-shaped attributes that
    * replace the LOCAL player's equipped effect per type — this client's
@@ -181,6 +218,7 @@ export class WebGLFrameBuilder {
   clearCaches(): void {
     this.knownSmallIDs.clear();
     this.effectResolved.clear();
+    this.preparedExplosions.clear();
     // Effect uploads are change-driven against this mirror; the restored GPU
     // texture starts zeroed, so the mirror must too or nothing re-uploads.
     this.effectPalette.fill(0);
@@ -315,6 +353,7 @@ export class WebGLFrameBuilder {
         du.ownerSmallID === this.localPlayerSmallID
       ) {
         du.explosion = attributesToExplosionParams(override);
+        du.waitsForExplosion = true;
         continue;
       }
       if (!catalog) continue;
@@ -638,8 +677,43 @@ export class WebGLFrameBuilder {
       if (writePlayerEffects(this.effectPalette, smallID, attrsFor, gameView)) {
         dirty = true;
       }
+
+      this.prepareExplosion(
+        overrides?.get("nukeExplosion") as NukeExplosionAttributes | undefined,
+      );
+      if (catalog) this.prepareExplosions([p.cosmetics]);
     }
     if (dirty) this.view.updateEffectPalette(this.effectPalette);
+  }
+
+  /**
+   * Has the renderer get the explosions in these cosmetics ready before their
+   * first blast. Without the catalog it does nothing: update() does it later.
+   */
+  prepareExplosions(cosmetics: Iterable<PlayerCosmetics>): void {
+    const catalog = getCachedCosmetics();
+    if (!catalog) return;
+    for (const { effects } of cosmetics) {
+      for (const nukeType of NUKE_EXPLOSION_TYPES) {
+        const name = effects?.[nukeType]?.name;
+        if (!name) continue;
+        const effect = findEffectForSlot(catalog, nukeType, name);
+        if (effect && isNukeExplosionEffect(effect)) {
+          this.prepareExplosion(effect.attributes);
+        }
+      }
+    }
+  }
+
+  /** The same for one item, once for each style and bomb. */
+  private prepareExplosion(attrs: NukeExplosionAttributes | undefined): void {
+    // The retired styles are drawn the old way, which needs nothing.
+    if (attrs === undefined || !isNewExplosionStyle(attrs)) return;
+    const { type, nukeType } = attrs;
+    const key = `${type} ${nukeType}`;
+    if (this.preparedExplosions.has(key)) return;
+    this.preparedExplosions.add(key);
+    this.view.prepareExplosion(type, nukeType);
   }
 }
 

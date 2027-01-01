@@ -99,7 +99,9 @@ export class StructurePass {
   private uTime: WebGLUniformLocation;
   private uHoverOwner: WebGLUniformLocation;
   // Anchored at construction so the uniform stays small (float32 precision).
-  private readonly startTime = performance.now();
+  private startTime = performance.now();
+  /** What it animates by: a preview passes its scene's own clock. */
+  private timeFn: () => number = () => performance.now();
   /** smallID of the hovered territory's owner (0 = none) — gates the effect. */
   private hoverOwner = 0;
 
@@ -409,7 +411,7 @@ export class StructurePass {
     gl.uniform3f(this.uIconColor, ss.iconR, ss.iconG, ss.iconB);
     gl.uniform1f(this.uIconDarken, ss.iconDarken);
     // Seconds; drives the structures-effect gradient scroll / transition cycle.
-    gl.uniform1f(this.uTime, (performance.now() - this.startTime) / 1000);
+    gl.uniform1f(this.uTime, (this.timeFn() - this.startTime) / 1000);
     gl.uniform1f(this.uHoverOwner, this.hoverOwner);
 
     gl.activeTexture(gl.TEXTURE0);
@@ -486,6 +488,12 @@ export class StructurePass {
       gl.vertexAttribPointer(1, 4, gl.FLOAT, false, BYTES_PER_INSTANCE, 0);
       gl.vertexAttribPointer(2, 2, gl.FLOAT, false, BYTES_PER_INSTANCE, 16);
     }
+  }
+
+  /** `startTime` is what moving colours count from: two passes with the same match. */
+  setTimeFn(fn: () => number, startTime = this.startTime): void {
+    this.startTime = startTime;
+    this.timeFn = fn;
   }
 
   dispose(): void {

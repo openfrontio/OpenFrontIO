@@ -25,6 +25,7 @@ import {
 } from "./card/CardItems";
 import { cosmeticDisplayName } from "./CosmeticPresentation";
 import "./EffectPreview";
+import { explosionPicture } from "./ExplosionCard";
 import { observeNear } from "./LazyVisibility";
 import { renderPatternPreview } from "./PatternPreview";
 import "./PlutoniumIcon";
@@ -143,16 +144,7 @@ export class CosmeticPreview extends LitElement {
         return this.renderDefaultPreview();
       }
       if (isNukeExplosionEffect(cosmetic)) {
-        if (cosmetic.attributes.type === "sparkles") {
-          return html`<sparkles-swatch
-            class="block w-full h-full"
-            .explosion=${cosmetic.attributes}
-          ></sparkles-swatch>`;
-        }
-        return html`<shockwave-swatch
-          class="block w-full h-full"
-          .explosion=${cosmetic.attributes}
-        ></shockwave-swatch>`;
+        return explosionPicture(cosmetic.attributes);
       }
       return html`<effect-scene
         class="block w-full h-full"

@@ -1,4 +1,13 @@
 import type { TileRef } from "@openfront/engine-api/game/GameMap";
+import {
+  EFFECT_SETTINGS,
+  type KnobStyle,
+  type PixelsStyle,
+} from "@openfront/shared/EffectSettings";
+import {
+  DEFAULT_NUKE_EXPLOSION_COLOR,
+  type Rgb,
+} from "@openfront/shared/ExplosionInks";
 
 /** TrainType enum — numeric values matching UnitState.trainType. */
 export enum TrainType {
@@ -154,15 +163,21 @@ export interface DeadUnitFx {
    * undefined when the owner has no nuke-explosion cosmetic (default FX).
    */
   explosion?: NukeExplosionRenderParams;
+  /**
+   * The blast starts late when its explosion isn't ready yet, where a player's
+   * would play the normal one. For the effect editor.
+   */
+  waitsForExplosion?: boolean;
   /** Ticks since the event occurred (0 = this frame, >0 = seeked past it). */
   tickAge?: number;
 }
 
 /**
- * Max palette colors a shockwave instance can carry (vertex-attribute budget);
- * a longer cosmetic palette is truncated.
+ * Max palette colors a shockwave instance can carry; a longer cosmetic palette is
+ * truncated. shockwave.vert.glsl has an attribute for each, so more need changes there.
  */
-export const MAX_NUKE_EXPLOSION_COLORS = 4;
+export const MAX_NUKE_EXPLOSION_COLORS =
+  EFFECT_SETTINGS.nukeExplosion.maxColors;
 
 /**
  * A firing player's nuke-explosion cosmetic, resolved from catalog attributes
@@ -184,22 +199,47 @@ export const MAX_NUKE_EXPLOSION_COLORS = 4;
  * in the burst (the renderer derives its grid pitch from it, clamped sane).
  */
 interface NukeExplosionRenderParamsBase {
-  colors: readonly (readonly [number, number, number])[];
+  colors: readonly Rgb[];
   maxRadius: number;
   speed: number;
   thickness?: number;
   transitionSpeed: number;
 }
 
+/** For the styles that offer Impact. */
+interface Holdable {
+  /** How long the first bright shape stays, in milliseconds. */
+  hold?: number;
+}
+
 export type NukeExplosionRenderParams =
+  // The retired styles, drawn by FxShockwavePass.
   | (NukeExplosionRenderParamsBase & { type: "shockwave" })
   | (NukeExplosionRenderParamsBase & { type: "sparkles"; density?: number })
-  | (NukeExplosionRenderParamsBase & { type: "embers"; density?: number });
+  | (NukeExplosionRenderParamsBase & { type: "embers"; density?: number })
+  // The new ones, drawn by FxBlastPass.
+  | (NukeExplosionRenderParamsBase & { type: "shockwaveRing" })
+  | (NukeExplosionRenderParamsBase & {
+      type: "sparklesStars";
+      density: number;
+      /** How far the points of the big stars reach, in blocks of two tiles. */
+      starArm: number;
+    })
+  | (NukeExplosionRenderParamsBase &
+      Holdable & {
+        type: PixelsStyle;
+        density?: number;
+        dither?: number;
+      })
+  // knobs are the style's own settings, in shader order. 0 for one it doesn't have.
+  | (NukeExplosionRenderParamsBase &
+      Holdable & {
+        type: KnobStyle;
+        knobs: readonly [number, number, number];
+        pixelSize: number;
+      });
 
-/** Default nuke-explosion color (purple) when a cosmetic has no usable color. */
-export const DEFAULT_NUKE_EXPLOSION_COLOR: readonly [number, number, number] = [
-  0.6, 0.1, 1,
-];
+export { DEFAULT_NUKE_EXPLOSION_COLOR };
 
 /** Conquest event data for the gold popup + sword sprite FX. */
 export interface ConquestFx {

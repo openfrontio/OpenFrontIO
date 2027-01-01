@@ -3,6 +3,7 @@ import fs from "fs";
 import { createRequire } from "module";
 import os from "os";
 import path from "path";
+import { build } from "vite";
 import { afterAll, describe, expect, test } from "vitest";
 import { CHECKS_DTS, indexDts } from "../scripts/cosmeticPreviewTypes";
 import * as checksEntry from "../src/client/cosmetic-preview/checks";
@@ -134,6 +135,20 @@ both<typeof D.CARD_ART_WIDTH, typeof R.CARD_ART_WIDTH>(id, id);
 both<typeof D.CARD_ART_HEIGHT, typeof R.CARD_ART_HEIGHT>(id, id);
 both<typeof D.MAX_SET_BYTES, typeof R.MAX_SET_BYTES>(id, id);
 both<typeof D.MAX_LAYERS, typeof R.MAX_LAYERS>(id, id);
+both<typeof D.EFFECT_SETTINGS, typeof R.EFFECT_SETTINGS>(id, id);
+both<typeof D.effectStyle, typeof R.effectStyle>(id, id);
+both<typeof D.perBomb, typeof R.perBomb>(id, id);
+both<typeof D.checkEffectAttributes, typeof R.checkEffectAttributes>(id, id);
+both<typeof D.effectLimits, typeof R.effectLimits>(id, id);
+both<D.EffectLimits, R.EffectLimits>(id, id);
+both<typeof D.EXPLOSION_CARDS, typeof R.EXPLOSION_CARDS>(id, id);
+both<typeof D.explosionInkColors, typeof R.explosionInkColors>(id, id);
+both<typeof D.PREVIEW_BLASTS, typeof R.PREVIEW_BLASTS>(id, id);
+both<typeof D.PREVIEW_TEAMS, typeof R.PREVIEW_TEAMS>(id, id);
+both<D.PerBomb<number>, R.PerBomb<number>>(id, id);
+both<D.EffectSetting, R.EffectSetting>(id, id);
+both<D.EffectStyle, R.EffectStyle>(id, id);
+both<D.EffectKind, R.EffectKind>(id, id);
 
 // Identical: also catches an optional member or parameter added on one side.
 type Same<A, B> =
@@ -158,10 +173,82 @@ same<typeof D.CARD_ART_WIDTH, typeof R.CARD_ART_WIDTH>(true);
 same<typeof D.CARD_ART_HEIGHT, typeof R.CARD_ART_HEIGHT>(true);
 same<typeof D.MAX_SET_BYTES, typeof R.MAX_SET_BYTES>(true);
 same<typeof D.MAX_LAYERS, typeof R.MAX_LAYERS>(true);
+same<typeof D.EFFECT_SETTINGS, typeof R.EFFECT_SETTINGS>(true);
+same<typeof D.effectStyle, typeof R.effectStyle>(true);
+same<typeof D.perBomb, typeof R.perBomb>(true);
+same<typeof D.checkEffectAttributes, typeof R.checkEffectAttributes>(true);
+same<typeof D.effectLimits, typeof R.effectLimits>(true);
+same<D.EffectLimits, R.EffectLimits>(true);
+same<typeof D.EXPLOSION_CARDS, typeof R.EXPLOSION_CARDS>(true);
+same<typeof D.explosionInkColors, typeof R.explosionInkColors>(true);
+same<typeof D.PREVIEW_BLASTS, typeof R.PREVIEW_BLASTS>(true);
+same<typeof D.PREVIEW_TEAMS, typeof R.PREVIEW_TEAMS>(true);
+same<D.PerBomb<number>, R.PerBomb<number>>(true);
+same<D.EffectSetting, R.EffectSetting>(true);
+same<D.EffectStyle, R.EffectStyle>(true);
+same<D.EffectKind, R.EffectKind>(true);
 `;
 
 afterAll(() => {
   for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe("the published index.d.ts", () => {
+  test("a host can ask to be told when a preview can't start, or not", () => {
+    const result = compile(`
+import type { CosmeticPreviewModule } from "@openfront/cosmetic-preview";
+declare const preview: CosmeticPreviewModule;
+declare const host: HTMLElement;
+const request = { type: "skin", url: "https://cdn.example.com/s.png" } as const;
+preview.mountCosmeticPreview(host, request);
+preview.mountCosmeticPreview(host, request, {});
+export const { handle, result } = preview.mountCosmeticPreview(host, request, {
+  onError: (message) => console.log(message.toUpperCase()),
+});
+`);
+    expect(result.output).toBe("");
+    expect(result.ok).toBe(true);
+  }, 60_000);
+
+  test("a host can offer what each bomb can show, and ask for it", () => {
+    const result = compile(`
+import type { CosmeticPreviewHandle, PreviewBlasts } from "@openfront/cosmetic-preview";
+import { PREVIEW_BLASTS } from "@openfront/cosmetic-preview/checks";
+declare const handle: CosmeticPreviewHandle;
+const offered: readonly PreviewBlasts[] = PREVIEW_BLASTS.mirvWarhead;
+for (const blasts of offered) handle.setBlasts(blasts);
+`);
+    expect(result.output).toBe("");
+    expect(result.ok).toBe(true);
+  }, 60_000);
+
+  test("a host can offer the teams, and ask for one or none", () => {
+    const result = compile(`
+import type { CosmeticPreviewHandle, PreviewTeam } from "@openfront/cosmetic-preview";
+import { PREVIEW_TEAMS } from "@openfront/cosmetic-preview/checks";
+declare const handle: CosmeticPreviewHandle;
+const offered: readonly PreviewTeam[] = PREVIEW_TEAMS;
+for (const team of offered) handle.setTeamView(team);
+handle.setTeamView(null);
+`);
+    expect(result.output).toBe("");
+    expect(result.ok).toBe(true);
+  }, 60_000);
+
+  test("a host can link two previews, and end that", () => {
+    const result = compile(`
+import type { CosmeticPreviewModule } from "@openfront/cosmetic-preview";
+declare const preview: CosmeticPreviewModule;
+declare const host: HTMLElement;
+const request = { type: "skin", url: "https://cdn.example.com/s.png" } as const;
+const before = preview.mountCosmeticPreview(host, request).handle;
+const after = preview.mountCosmeticPreview(host, request).handle;
+before.playWith(after);
+after.playWith(null);
+`);
+    expect(result.output).toBe("");
+    expect(result.ok).toBe(true);
+  }, 60_000);
 });
 
 describe("the published checks.d.ts", () => {
@@ -312,7 +399,12 @@ checkCardBackground(files, {}, { allowedLayerHosts: "https://cdn.example.com" })
         "CardIssue",
         "CardIssueCode",
         "CardLayerAnimation",
+        "EffectKind",
+        "EffectLimits",
+        "EffectSetting",
+        "EffectStyle",
         "LayerSrcOptions",
+        "PerBomb",
       ].sort(),
     );
   });
@@ -327,6 +419,40 @@ checkCardBackground(files, {}, { allowedLayerHosts: "https://cdn.example.com" })
     ]);
   });
 });
+
+// It runs on a host's server, so nothing of the renderer may come along but the
+// two tables that effectLimits() reads.
+test("the checks entry is built without the renderer", async () => {
+  const built = await build({
+    configFile: path.join(root, "vite.cosmetic-preview.config.ts"),
+    logLevel: "silent",
+    build: {
+      write: false,
+      lib: {
+        entry: path.join(
+          root,
+          "src",
+          "client",
+          "cosmetic-preview",
+          "checks.ts",
+        ),
+      },
+    },
+  });
+  const outputs = (Array.isArray(built) ? built : [built]) as {
+    output: { moduleIds?: string[] }[];
+  }[];
+  const ids = outputs
+    .flatMap(({ output }) => output.flatMap((o) => o.moduleIds ?? []))
+    .map((id) => id.split(path.sep).join("/"));
+  const from = (folder: string) =>
+    ids.filter((id) => id.includes(folder)).map((id) => path.basename(id));
+  expect(from("/src/client/cosmetic-preview/")).toEqual(["checks.ts"]);
+  expect(from("/src/client/render/").sort()).toEqual([
+    "BlastLimits.ts",
+    "BlastStyles.ts",
+  ]);
+}, 60_000);
 
 /**
  * The names a module exports, values and types alike, read from its text: the

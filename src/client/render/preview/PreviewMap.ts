@@ -20,6 +20,8 @@ export const PREVIEW_SCENE = {
   land: { x: 520, y: 380 },
   /** Great Australian Bight — warship / transport patrol. */
   ocean: { x: 400, y: 600 },
+  /** The same water near its north shore, where the distances have the patrol. */
+  bay: { x: 430, y: 520 },
   /** Great Australian Bight's north shore: land to the north, sea south — buildings. */
   coast: { x: 400, y: 480 },
 } as const;
