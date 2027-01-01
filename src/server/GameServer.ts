@@ -198,7 +198,7 @@ export interface GameServerDeps {
   // Hand a finished game's record on for upload. The default stamps the
   // deployment (finalizeGameRecord) first; a test receives the record as the
   // game built it.
-  archive: (record: PartialGameRecord) => Promise<void>;
+  archive: (record: PartialGameRecord) => Promise<boolean | void>;
   // Replays the game to settle a disputed winner vote (see settleWinner).
   replayWinner: WinnerReplayer;
   // Replays waiting or running on this worker, against LONE_VOTER_REPLAY_CAP.
@@ -3018,8 +3018,10 @@ export class GameServer {
       ),
     );
     void archivePromise.then(
-      () => {
-        this.archived = true;
+      (ok) => {
+        if (ok !== false) {
+          this.archived = true;
+        }
       },
       () => {},
     );

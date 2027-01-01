@@ -1352,3 +1352,58 @@ describe("JoinLobbyModal XP booster pill", () => {
     expect(pill.className).not.toContain("lime");
   });
 });
+
+describe("JoinLobbyModal.checkActiveLobby archived games", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("returns false and does not join live when the server reports archived: true", async () => {
+    const modal = new JoinLobbyModal();
+    const joinEvents: Event[] = [];
+    modal.addEventListener("join-lobby", (e) => joinEvents.push(e));
+    vi.spyOn(ClientEnv, "gameHttpBase").mockReturnValue(
+      "https://s1.openfront.io",
+    );
+    vi.spyOn(ClientEnv, "gameWorkerPath").mockReturnValue("w0");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ exists: true, archived: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+
+    const active = await (modal as any).checkActiveLobby("AbCd1234", true);
+    expect(active).toBe(false);
+    expect(joinEvents).toHaveLength(0);
+  });
+
+  it("joins live when the server reports exists: true without archived", async () => {
+    const modal = new JoinLobbyModal();
+    const joinEvents: Event[] = [];
+    modal.addEventListener("join-lobby", (e) => joinEvents.push(e));
+    vi.spyOn(ClientEnv, "gameHttpBase").mockReturnValue(
+      "https://s1.openfront.io",
+    );
+    vi.spyOn(ClientEnv, "gameWorkerPath").mockReturnValue("w0");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ exists: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+
+    const active = await (modal as any).checkActiveLobby("AbCd1234", true);
+    expect(active).toBe(true);
+    expect(joinEvents).toHaveLength(1);
+  });
+});
