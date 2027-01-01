@@ -936,3 +936,23 @@ describe("GameView.unitsOwnedBy — per-tick owner index", () => {
     expect(alice.units()).toHaveLength(3);
   });
 });
+
+describe("GameView.update — bonus events", () => {
+  it("leaves a gain with no tile off the map", () => {
+    const game = makeGameView();
+    const gu = withPlayers(1, [makePlayerUpdate({ id: "alice", smallID: 1 })]);
+    const bonus = {
+      type: GameUpdateType.BonusEvent as const,
+      player: "alice",
+      gold: 100,
+      troops: 0,
+    };
+    gu.updates[GameUpdateType.BonusEvent] = [
+      { ...bonus, tile: null },
+      { ...bonus, tile: 5 },
+    ];
+    game.update(gu);
+
+    expect(game.frameData().events.bonusEvents.map((b) => b.tile)).toEqual([5]);
+  });
+});

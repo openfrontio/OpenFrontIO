@@ -156,7 +156,8 @@ export type GameUpdate =
 export interface BonusEventUpdate {
   type: GameUpdateType.BonusEvent;
   player: PlayerID;
-  tile: TileRef;
+  /** Where the map popup goes; null for none. */
+  tile: TileRef | null;
   gold: number;
   troops: number;
 }

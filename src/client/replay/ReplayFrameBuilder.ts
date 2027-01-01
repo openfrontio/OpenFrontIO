@@ -359,10 +359,11 @@ export class ReplayFrameBuilder {
     for (const raw of f.miscUpdates?.BonusEvent ?? []) {
       const b = raw as {
         player: string;
-        tile: number;
+        tile: number | null;
         gold: number;
         troops: number;
       };
+      if (b.tile === null) continue;
       const smallID = this.smallIDs.get(b.player);
       if (smallID === undefined || !f.players.has(smallID)) continue;
       out.push({

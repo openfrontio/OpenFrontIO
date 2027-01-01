@@ -385,7 +385,11 @@ export interface Player extends PlayerLike {
   gold(): Gold;
   /** Sets gold outright, as starting gold is: not counted as income. */
   setGold(gold: Gold): void;
-  addGold(toAdd: Gold, tile?: TileRef): void;
+  /**
+   * Passing a tile reports the gain to the client, with a popup there. Null
+   * reports it without a popup.
+   */
+  addGold(toAdd: Gold, tile?: TileRef | null): void;
   removeGold(toRemove: Gold): Gold;
 
   // Cumulative trade revenue, surfaced on the live PlayerUpdate so clients can

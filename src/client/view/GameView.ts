@@ -680,6 +680,7 @@ export class GameView implements GameLike {
       });
     }
     for (const b of gu.updates[GameUpdateType.BonusEvent] ?? []) {
+      if (b.tile === null) continue;
       const player = this._players.get(b.player);
       if (player === undefined) continue;
       ev.bonusEvents.push({
