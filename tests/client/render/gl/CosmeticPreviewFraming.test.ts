@@ -12,6 +12,7 @@ import type {
   CosmeticPreviewRequest,
   PreviewTeam,
 } from "../../../../src/client/cosmetic-preview/api";
+import renderSettings from "../../../../src/client/render/gl/render-settings.json";
 import { fakeBlastGl } from "./BlastFixtures";
 
 const { gl } = fakeBlastGl();
@@ -97,6 +98,10 @@ const { terrainBytes, tileState } = preview.map as {
   tileState: Uint16Array;
 };
 const isLand = (x: number, y: number) => (terrainBytes[y * W + x] & 0x80) !== 0;
+const { iconSize, iconGrowZoom, shapes } = renderSettings.structure;
+/** How many pixels wide the port is drawn. It grows with the zoom from iconGrowZoom on. */
+const portSize = (zoom: number) =>
+  iconSize * shapes.Port.scale * Math.max(1, zoom / iconGrowZoom);
 
 type Point = { x: number; y: number };
 type Unit = { pos: number; unitType: string };
@@ -352,8 +357,7 @@ describe.each(each)("a preview of %s, %s", (_size, _mode, at, team) => {
     const { renderer } = await mount("a building", at, "close", team);
     const port = place(structures.find((s) => s.unitType === "Port")!);
     const { zoom } = renderer.camera.getState();
-    // An icon is 60 pixels wide, and grows with the zoom from 7 on.
-    const half = 30 * 1.08 * Math.max(1, zoom / 7);
+    const half = portSize(zoom) / 2;
     expect(inside(renderer, port) * zoom).toBeGreaterThanOrEqual(half);
     expect(isLand(Math.floor(port.x), Math.floor(port.y) - 3)).toBe(true);
     expect(isLand(Math.floor(port.x), Math.floor(port.y) + 6)).toBe(false);
@@ -385,7 +389,7 @@ it.each([
     const { renderer } = await mount("a building", at, "close");
     const port = place(structures.find((s) => s.unitType === "Port")!);
     const { zoom } = renderer.camera.getState();
-    const half = 30 * 1.08 * Math.max(1, zoom / 7);
+    const half = portSize(zoom) / 2;
     expect(inside(renderer, port) * zoom).toBeGreaterThanOrEqual(half);
   },
 );

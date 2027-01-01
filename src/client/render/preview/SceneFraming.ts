@@ -4,6 +4,7 @@
  * fitted to the picture's own size, so that a small one shows as much as a large one.
  */
 
+import renderSettings from "../gl/render-settings.json";
 import { UT_TRANSPORT } from "../types/UnitType";
 import type { CosmeticPreviewMode } from "./PreviewAnimationTicker";
 import { PREVIEW_RAIL_STATIONS, PREVIEW_SCENE } from "./PreviewMap";
@@ -60,9 +61,9 @@ const SHIP: Framings = {
 /** Close up, a wake needs more room than its ship: see followPoint. */
 const WAKE: Framings = { ...SHIP, close: round(bay, 17.6, 27) };
 
-// The port is drawn round the middle of its tile. Close up it is this many tiles wide,
-// from its size in render-settings.json: iconSize x scale / iconGrowZoom.
-const PORT_WIDTH = (60 * 1.08) / 7;
+// The port is drawn round the middle of its tile. Close up it is this many tiles wide.
+const { iconSize, iconGrowZoom, shapes } = renderSettings.structure;
+const PORT_WIDTH = (iconSize * shapes.Port.scale) / iconGrowZoom;
 const BUILDINGS: Framings = {
   close: round(coast, 9.6, PORT_WIDTH + 1),
   // All but the silo, which stands far to the north of the others.
