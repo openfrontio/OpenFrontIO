@@ -45,10 +45,34 @@ function countPaletteClasses(source: string): number {
   return source.match(PALETTE_CLASS)?.length ?? 0;
 }
 
-/** Class strings (the text between two quotes) with `fixed` and `inset-0`. */
+/**
+ * Class strings (the text between two quotes) with `fixed` and `inset-0`.
+ * A `${...}` is counted on its own and its place left blank, so the classes
+ * on both sides of it stay one string. Quotes inside an arbitrary value
+ * (`[&[data-state='open']]:block`, never any whitespace) don't end a string.
+ */
 function countFixedInset0(source: string): number {
   let n = 0;
-  for (const segment of source.split(/["'`]/)) {
+  let rest = "";
+  for (let i = 0; i < source.length; i++) {
+    if (source.startsWith("${", i)) {
+      let depth = 0;
+      let j = i + 1;
+      for (; j < source.length; j++) {
+        if (source[j] === "{") depth++;
+        else if (source[j] === "}" && --depth === 0) break;
+      }
+      n += countFixedInset0(source.slice(i + 2, j));
+      rest += " ";
+      i = j;
+    } else {
+      rest += source[i];
+    }
+  }
+  rest = rest.replace(/\[[^\s[\]]*(?:\[[^\s[\]]*\][^\s[\]]*)*\]/g, (value) =>
+    value.replace(/["'`]/g, ""),
+  );
+  for (const segment of rest.split(/["'`]/)) {
     const classes = new Set(
       segment
         .split(/\s+/)
@@ -97,7 +121,7 @@ const FIX: Record<Kind, string> = {
 describe("UI standard counts", () => {
   const counts = currentCounts();
 
-  if (process.env.UPDATE_UI_COUNTS) {
+  if (process.env.UPDATE_UI_COUNTS === "1") {
     fs.writeFileSync(BASELINE, `${JSON.stringify(counts, null, 2)}\n`);
   }
   const baseline: Counts = JSON.parse(fs.readFileSync(BASELINE, "utf8"));
@@ -174,6 +198,10 @@ describe("countFixedInset0", () => {
     ['class="[&.open]:fixed [&.open]:inset-0"', 1],
     ['class="!fixed inset-0"', 1],
     ['a = "fixed inset-0"; b = `fixed inset-0 ${x}`', 2],
+    ["class=\"fixed [&[data-state='open']]:block inset-0\"", 1],
+    ["class=\"fixed ${open ? 'flex' : 'hidden'} inset-0\"", 1],
+    ['class="${open ? "fixed inset-0" : ""} flex"', 1],
+    ['class="fixed ${x}" style="inset-0"', 0],
     ['class="absolute inset-0"', 0],
     ['class="fixed top-0 left-0"', 0],
     ['class="fixed" other="inset-0"', 0],
