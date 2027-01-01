@@ -75,6 +75,7 @@ import {
 } from "./Experiments";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import { on } from "./Lifecycle";
+import { isWaitingEffect, listedCosmetics } from "./ListedCosmetics";
 import {
   classifyPurchaseReturn,
   paymentsProvider,
@@ -2513,8 +2514,10 @@ export function resolveCosmetics(
 
   // Effects (boat-trail wakes, etc.) — a cosmetic category like skins/flags.
   // Catalog is nested: effects[effectType][effectName]. We carry effectType (the
-  // outer key, which each effect also stores) on the resolved item.
-  for (const [effectType, byName] of Object.entries(cosmetics.effects ?? {})) {
+  // outer key, which each effect also stores) on the resolved item. One whose style
+  // waits for its switch is left out of everything that shows or sells cosmetics.
+  const listed = listedCosmetics(cosmetics);
+  for (const [effectType, byName] of Object.entries(listed.effects ?? {})) {
     for (const [effectKey, effect] of Object.entries(byName ?? {})) {
       const rel = effectRelationship(effect, userMeResponse, affiliateCode);
       result.push({
@@ -2550,7 +2553,7 @@ export function resolveCosmetics(
   // leaves to the Store's Card tab.
   const packFlares =
     userMeResponse === false ? [] : (userMeResponse.player.flares ?? []);
-  for (const [packKey, pack] of Object.entries(cosmetics.packs ?? {})) {
+  for (const [packKey, pack] of Object.entries(listed.packs ?? {})) {
     const packItems = resolvePackItems(
       pack.items,
       result,
@@ -2817,7 +2820,8 @@ function collectOwnedEffectsBySlot(
 ): Map<string, string[]> {
   const wildcard = flares.includes("effect:*");
   const bySlot = new Map<string, string[]>();
-  for (const group of Object.values(cosmetics.effects ?? {})) {
+  const listed = listedCosmetics(cosmetics);
+  for (const group of Object.values(listed.effects ?? {})) {
     if (!group) continue;
     for (const effect of Object.values(group)) {
       if (!wildcard && !flares.includes(`effect:${effect.name}`)) continue;
@@ -2825,7 +2829,7 @@ function collectOwnedEffectsBySlot(
         effect.effectType === "nukeExplosion"
           ? effect.attributes.nukeType
           : effect.effectType;
-      if (!findEffectForSlot(cosmetics, slot, effect.name)) continue;
+      if (!findEffectForSlot(listed, slot, effect.name)) continue;
       const list = bySlot.get(slot) ?? [];
       list.push(effect.name);
       bySlot.set(slot, list);
@@ -2930,8 +2934,9 @@ function resolveLoadoutEffects(
 ): Record<string, string> | undefined {
   if (!cosmetics) return undefined;
   const effects: Record<string, string> = {};
+  const listed = listedCosmetics(cosmetics);
   for (const [slot, name] of Object.entries(loadoutEffects)) {
-    const effect = findEffectForSlot(cosmetics, slot, name);
+    const effect = findEffectForSlot(listed, slot, name);
     if (
       effect &&
       (flares.includes("effect:*") || flares.includes(`effect:${effect.name}`))
@@ -3157,6 +3162,8 @@ export async function getPlayerCosmeticsRefs(
       }
       continue;
     }
+    // Its switch is off: keep the selection for when it is on, but do not send it.
+    if (isWaitingEffect(effect)) continue;
     const userMe = await getUserMe();
     if (userMe) {
       const flares = userMe.player.flares ?? [];

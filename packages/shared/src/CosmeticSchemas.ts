@@ -2,7 +2,14 @@ import { base64url } from "jose";
 import { z } from "zod/v4";
 import { CardBackgroundAnimationSchema } from "./CardBackgroundAnimation";
 import { TrackerStatSchema } from "./CardTrackers";
-import { NEW_EXPLOSION_STYLES, WAKE_STYLES } from "./EffectSettings";
+import {
+  BOAT_WAKES_LIVE,
+  isNewExplosionStyle,
+  isWakeStyle,
+  NEW_EXPLOSION_STYLES,
+  REDRAWN_EXPLOSIONS_LIVE,
+  WAKE_STYLES,
+} from "./EffectSettings";
 import { decodePatternData } from "./PatternDecoder";
 import { PlayerPattern } from "./WireSchemas";
 
@@ -619,6 +626,24 @@ export function isTrailEffect(
   effect: Effect,
 ): effect is Extract<Effect, { effectType: TrailEffectType }> {
   return (TRAIL_EFFECT_TYPES as readonly string[]).includes(effect.effectType);
+}
+
+/**
+ * Whether effects with this style wait for a switch in EffectSettings.ts. The catalogue
+ * may have them already, and the server knows them, but until the switch is on the game
+ * can't draw them as designed. So nobody is shown, sold or given one: see
+ * ListedCosmetics.ts. A kind with a switch of its own adds its new styles here. The
+ * styles that were on sale before never wait.
+ */
+export function isWaitingStyle(effectType: EffectType, style: string): boolean {
+  switch (effectType) {
+    case "transportShipTrail":
+      return !BOAT_WAKES_LIVE && isWakeStyle(style);
+    case "nukeExplosion":
+      return !REDRAWN_EXPLOSIONS_LIVE && isNewExplosionStyle({ type: style });
+    default:
+      return false;
+  }
 }
 
 /** Narrows an Effect to a nuke-explosion effect (exposes its nukeType). */
