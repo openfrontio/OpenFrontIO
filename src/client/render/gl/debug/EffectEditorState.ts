@@ -15,6 +15,7 @@ import {
   StructuresEffectAttributesSchema,
   TRAIL_EFFECT_TYPES,
   TrailEffectAttributesSchema,
+  TransportShipTrailAttributesSchema,
 } from "@openfront/shared/CosmeticSchemas";
 import {
   EFFECT_SETTINGS,
@@ -160,9 +161,11 @@ export function slotAttributes(
   const schema =
     effectType === "nukeExplosion"
       ? NukeExplosionAttributesSchema
-      : isTrailEffectType(effectType)
-        ? TrailEffectAttributesSchema
-        : StructuresEffectAttributesSchema;
+      : effectType === "transportShipTrail"
+        ? TransportShipTrailAttributesSchema
+        : isTrailEffectType(effectType)
+          ? TrailEffectAttributesSchema
+          : StructuresEffectAttributesSchema;
   const parsed = schema.safeParse(candidate);
   if (!parsed.success) return null;
   return parsed.data as EffectAttributesFor<EffectType>;

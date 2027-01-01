@@ -16,7 +16,7 @@ import type {
 } from "@openfront/shared/WireSchemas";
 import { fetchCosmetics, getCachedCosmetics } from "../Cosmetics";
 import type { MapRenderer } from "../render/gl";
-import type { SpiralSink } from "../render/gl/utils/PlayerPalette";
+import type { TrailSink } from "../render/gl/utils/PlayerPalette";
 import type { PlayerStatic } from "../render/types";
 import { themeProvider } from "../theme/ThemeProvider";
 import type { UserSettings } from "../UserSettings";
@@ -43,7 +43,7 @@ export class ReplayAppearance {
     private readonly players: readonly PlayerStatic[],
     gameStartInfo: WireGameStartInfo,
     private readonly userSettings: UserSettings,
-    private readonly spirals: SpiralSink,
+    private readonly effectSink: TrailSink,
   ) {
     this.equipped = new Map(
       (gameStartInfo.players ?? []).flatMap((p) =>
@@ -151,7 +151,7 @@ export class ReplayAppearance {
     if (catalog === null || this.view === null) return;
     applyReplayEffects(
       this.view,
-      this.spirals,
+      this.effectSink,
       this.players,
       this.cosmetics,
       catalog,

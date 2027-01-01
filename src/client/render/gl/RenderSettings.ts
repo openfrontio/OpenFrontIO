@@ -1,4 +1,7 @@
-import { REDRAWN_EXPLOSIONS_LIVE } from "@openfront/shared/EffectSettings";
+import {
+  BOAT_WAKES_LIVE,
+  REDRAWN_EXPLOSIONS_LIVE,
+} from "@openfront/shared/EffectSettings";
 import colorblindTheme from "./colorblind-theme.json";
 import defaultTheme from "./default-theme.json";
 import { PALETTE_NAMES } from "./GraphicsOverrides";
@@ -162,6 +165,11 @@ export interface RenderSettings {
     friendlyTintR: number;
     friendlyTintG: number;
     friendlyTintB: number;
+    /**
+     * Whether boats leave their moving wakes. Not in render-settings.json:
+     * createRenderSettings() sets it from BOAT_WAKES_LIVE.
+     */
+    boatWakes: boolean;
   };
   /** Alt-view affiliation colors (0–1 RGB). */
   affiliation: {
@@ -478,6 +486,7 @@ export function createRenderSettings(): RenderSettings {
     theme: createThemeSettings(),
   };
   settings.fx.redrawnExplosions = REDRAWN_EXPLOSIONS_LIVE;
+  settings.mapOverlay.boatWakes = BOAT_WAKES_LIVE;
   return settings;
 }
 
