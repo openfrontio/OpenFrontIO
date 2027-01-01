@@ -7,6 +7,7 @@
 import {
   EFFECT_TYPES,
   type EffectAttributesFor,
+  EffectSchema,
   type EffectType,
   NUKE_EXPLOSION_TYPES,
   NukeExplosionAttributesSchema,
@@ -18,6 +19,7 @@ import {
 import {
   EFFECT_SETTINGS,
   type EffectSetting,
+  type EffectStyle,
   effectStyle,
   offersBomb,
   perBomb,
@@ -32,6 +34,22 @@ export function maxColorsFor(effectType: EffectType): number {
 }
 
 /**
+ * Whether the catalogue takes a style yet. The settings list also has styles that the game
+ * can't draw yet, and the catalogue drops an item with one of those.
+ */
+function isInCatalogue(effectType: EffectType, style: EffectStyle): boolean {
+  const nukeType = style.bombs?.[0] ?? "atom";
+  const settings = Object.fromEntries(
+    style.settings.map((s) => [s.key, perBomb(s.default, nukeType)]),
+  );
+  const attributes = { type: style.type, nukeType, colors: [], ...settings };
+  return EffectSchema.safeParse({
+    ...{ name: "style", effectType, attributes },
+    ...{ product: null, rarity: "common" },
+  }).success;
+}
+
+/**
  * Attribute `type` options per effect slot, from the settings list. `spiral`
  * is only listed for nuke trails: the vortex renders as ribbon geometry that
  * the renderer builds for nukes only (see SpiralTrails); ship trails would
@@ -41,7 +59,9 @@ export function maxColorsFor(effectType: EffectType): number {
 export const EFFECT_EDITOR_TYPES = Object.fromEntries(
   EFFECT_TYPES.map((effectType) => [
     effectType,
-    EFFECT_SETTINGS[effectType].styles.map((style) => style.type),
+    EFFECT_SETTINGS[effectType].styles
+      .filter((style) => isInCatalogue(effectType, style))
+      .map((style) => style.type),
   ]),
 ) as unknown as Record<EffectType, readonly string[]>;
 

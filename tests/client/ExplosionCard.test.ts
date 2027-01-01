@@ -39,7 +39,7 @@ describe("the sheet of card pictures", () => {
   it("has a column for each style an item can be made in, in order", () => {
     expect(EXPLOSION_CARD_STYLES).toEqual(
       EFFECT_SETTINGS.nukeExplosion.styles
-        .filter((style) => !style.retired)
+        .filter((style) => !style.retired && style.type !== "classic")
         .map((style) => style.type),
     );
   });

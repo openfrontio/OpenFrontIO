@@ -6,14 +6,12 @@
  * file, so it may import nothing of the renderer but BlastStyles.ts.
  */
 
-import type {
-  EffectType,
-  NukeExplosionType,
-} from "@openfront/shared/CosmeticSchemas";
+import type { NukeExplosionType } from "@openfront/shared/CosmeticSchemas";
 import {
   EFFECT_SETTINGS,
   type EffectSetting,
   effectStyle,
+  type EffectType,
   isKnobStyle,
   isNewExplosionStyle,
   isPixelsStyle,
@@ -33,6 +31,12 @@ import { BLAST_STYLES } from "./BlastStyles";
 /** The shortest and longest a blast plays, whatever its size and speed. */
 const MIN_EXPLOSION_DURATION_MS = 100;
 export const MAX_EXPLOSION_DURATION_MS = 15_000;
+
+/**
+ * How long the normal explosion's ring spreads, which is how long Classic plays
+ * apart from its debris: nukeShockwaveDurationMs in render-settings.json.
+ */
+const NORMAL_EXPLOSION_MS = 1500;
 
 /** How long a blast plays, from its diameter (tiles) and playback speed. */
 export function explosionMs(diameter: number, speed: number): number {
@@ -173,6 +177,10 @@ export function effectLimits(
   if (!style || !offersBomb(style, bomb)) return { settings: {} };
 
   const isExplosion = effectType === "nukeExplosion";
+  // It has no size or speed to read.
+  if (isExplosion && style.type === "classic") {
+    return { seconds: NORMAL_EXPLOSION_MS / 1000, settings: {} };
+  }
   const offered = style.settings.filter((s) => offersBomb(s, bomb));
   const value = (key: string) =>
     readSetting(

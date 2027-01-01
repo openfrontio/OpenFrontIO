@@ -502,7 +502,8 @@ describe("playback controls", () => {
     /** Each style on each bomb it is for, as an artist starts with it. */
     const starts = EFFECT_SETTINGS.nukeExplosion.styles.flatMap((style) =>
       (["atom", "hydro", "mirvWarhead"] as const)
-        .filter((bomb) => offersBomb(style, bomb))
+        // The catalogue doesn't take Classic yet.
+        .filter((bomb) => style.type !== "classic" && offersBomb(style, bomb))
         .map((bomb) => {
           const attributes: Record<string, unknown> = {
             type: style.type,

@@ -6,7 +6,7 @@
       "styles": [
         {
           "type": "gradient",
-          "label": "Gradient",
+          "label": "Gradient (old)",
           "about": "Bands of colour move along the trail.",
           "settings": [
             {
@@ -27,11 +27,12 @@
               "step": 0.1,
               "default": 2
             }
-          ]
+          ],
+          "retired": true
         },
         {
           "type": "transition",
-          "label": "Transition",
+          "label": "Transition (old)",
           "about": "The whole trail changes colour.",
           "settings": [
             {
@@ -41,6 +42,337 @@
               "min": 0,
               "max": 10,
               "step": 0.1,
+              "default": 1
+            }
+          ],
+          "retired": true
+        },
+        {
+          "type": "wakeGradient",
+          "label": "Gradient",
+          "about": "Two crests open behind the boat, and colours move along them.",
+          "settings": [
+            {
+              "key": "colorSize",
+              "label": "Colour band size",
+              "help": "How long the bands of colour are. Higher makes them longer.",
+              "min": 2,
+              "max": 50,
+              "step": 1,
+              "default": 5
+            },
+            {
+              "key": "movementSpeed",
+              "label": "Movement speed",
+              "help": "How fast the colours move back along the wake, in tiles a second. A negative number turns them round, and 0 keeps them still.",
+              "min": -40,
+              "max": 40,
+              "step": 1,
+              "default": 5
+            }
+          ]
+        },
+        {
+          "type": "wakeTransition",
+          "label": "Transition",
+          "about": "Two crests open behind the boat and change colour as a whole.",
+          "settings": [
+            {
+              "key": "frequency",
+              "label": "Colour changes",
+              "help": "How many times a second the colour changes. At 0 the wake stays one colour.",
+              "min": 0,
+              "max": 3,
+              "step": 0.1,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "wakePaddles",
+          "label": "Paddles",
+          "about": "Strokes alternate left and right behind the boat, like oars.",
+          "settings": [
+            {
+              "key": "pitch",
+              "label": "Spacing",
+              "help": "How far it is from one stroke to the next. Higher leaves fewer.",
+              "min": 3,
+              "max": 8,
+              "step": 1,
+              "default": 4,
+              "integer": true
+            },
+            {
+              "key": "spread",
+              "label": "Spread",
+              "help": "How far the strokes move out to the sides.",
+              "min": 2,
+              "max": 8,
+              "step": 0.5,
+              "default": 6
+            },
+            {
+              "key": "stroke",
+              "label": "Stroke length",
+              "help": "How long each stroke is.",
+              "min": 1,
+              "max": 4,
+              "step": 0.5,
+              "default": 2.5
+            }
+          ]
+        },
+        {
+          "type": "wakeFoamBeads",
+          "label": "Foam beads",
+          "about": "A string of bubbles swells and strays from side to side.",
+          "settings": [
+            {
+              "key": "pitch",
+              "label": "Spacing",
+              "help": "How far it is from one bubble to the next. Higher leaves fewer and bigger ones.",
+              "min": 4,
+              "max": 9,
+              "step": 1,
+              "default": 6,
+              "integer": true
+            },
+            {
+              "key": "drift",
+              "label": "Drift",
+              "help": "How far the bubbles stray to the sides.",
+              "min": 0,
+              "max": 4,
+              "step": 0.5,
+              "default": 2
+            },
+            {
+              "key": "spray",
+              "label": "Spray",
+              "help": "How many flecks fly off the bubbles. 0 leaves none.",
+              "min": 0,
+              "max": 1,
+              "step": 0.1,
+              "default": 0
+            }
+          ]
+        },
+        {
+          "type": "wakeScales",
+          "label": "Scales",
+          "about": "Curved waves fan out behind the boat in overlapping rows.",
+          "settings": [
+            {
+              "key": "pitch",
+              "label": "Spacing",
+              "help": "How far it is from one wave to the next. Higher leaves fewer.",
+              "min": 3,
+              "max": 8,
+              "step": 1,
+              "default": 6,
+              "integer": true
+            },
+            {
+              "key": "fan",
+              "label": "Width",
+              "help": "How wide the waves get.",
+              "min": 3,
+              "max": 9,
+              "step": 0.5,
+              "default": 7
+            },
+            {
+              "key": "bow",
+              "label": "Bend",
+              "help": "How strongly the waves bend.",
+              "min": 1,
+              "max": 7,
+              "step": 0.5,
+              "default": 4
+            }
+          ]
+        },
+        {
+          "type": "wakeEddies",
+          "label": "Eddies",
+          "about": "Pairs of curls roll outwards and unwind.",
+          "settings": [
+            {
+              "key": "pitch",
+              "label": "Spacing",
+              "help": "How far it is from one pair of curls to the next. Higher leaves fewer.",
+              "min": 6,
+              "max": 12,
+              "step": 1,
+              "default": 8,
+              "integer": true
+            },
+            {
+              "key": "curl",
+              "label": "Curl size",
+              "help": "How big the curls are.",
+              "min": 1,
+              "max": 3,
+              "step": 0.25,
+              "default": 2.5
+            },
+            {
+              "key": "spread",
+              "label": "Spread",
+              "help": "How far apart the two rows of curls move.",
+              "min": 2,
+              "max": 7,
+              "step": 0.5,
+              "default": 5
+            }
+          ]
+        },
+        {
+          "type": "wakePlait",
+          "label": "Plait",
+          "about": "Two narrow streams cross again and again.",
+          "settings": [
+            {
+              "key": "pitch",
+              "label": "Twist length",
+              "help": "How long each twist is. Higher leaves fewer crossings.",
+              "min": 9,
+              "max": 22,
+              "step": 1,
+              "default": 12,
+              "integer": true
+            },
+            {
+              "key": "width",
+              "label": "Width",
+              "help": "How far apart the two streams swing.",
+              "min": 1,
+              "max": 5,
+              "step": 0.5,
+              "default": 3
+            },
+            {
+              "key": "weave",
+              "label": "Weave speed",
+              "help": "How fast the crossings move. 0 keeps them still.",
+              "min": 0,
+              "max": 4,
+              "step": 0.5,
+              "default": 3
+            }
+          ]
+        },
+        {
+          "type": "wakeLine",
+          "label": "Line",
+          "about": "A thin line in one colour, or in bands of two.",
+          "maxColors": 2,
+          "settings": [
+            {
+              "key": "bandLength",
+              "label": "Band length",
+              "help": "How long each band is, in tiles. A line in one colour has no bands.",
+              "min": 2,
+              "max": 20,
+              "step": 1,
+              "default": 5,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "wakeFade",
+          "label": "Fading line",
+          "about": "A thin line that goes from one colour to the other behind the boat.",
+          "maxColors": 2,
+          "settings": [
+            {
+              "key": "fadeLength",
+              "label": "Fade length",
+              "help": "How far behind the boat the second colour is reached, in tiles.",
+              "min": 12,
+              "max": 48,
+              "step": 1,
+              "default": 24,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "wakeFlame",
+          "label": "Flame",
+          "about": "Tongues of flame of uneven length trail behind the boat.",
+          "maxColors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds one loop takes. Higher is calmer.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            },
+            {
+              "key": "spread",
+              "label": "Width",
+              "help": "How wide the wake is. 1 is as designed.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.05,
+              "default": 1
+            }
+          ]
+        },
+        {
+          "type": "wakeSplit",
+          "label": "Split",
+          "about": "Two streaks part behind the boat and run side by side.",
+          "maxColors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds one loop takes. Higher is calmer.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            },
+            {
+              "key": "spread",
+              "label": "Width",
+              "help": "How wide the wake is. 1 is as designed.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.05,
+              "default": 1
+            }
+          ]
+        },
+        {
+          "type": "wakeStepped",
+          "label": "Steps",
+          "about": "Blocks get wider and darker the further they are behind the boat.",
+          "maxColors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds one loop takes. Higher is calmer.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            },
+            {
+              "key": "spread",
+              "label": "Width",
+              "help": "How wide the wake is. 1 is as designed.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.05,
               "default": 1
             }
           ]
@@ -52,7 +384,7 @@
       "styles": [
         {
           "type": "gradient",
-          "label": "Gradient",
+          "label": "Gradient (old)",
           "about": "Bands of colour move along the trail.",
           "settings": [
             {
@@ -73,11 +405,12 @@
               "step": 0.1,
               "default": 2
             }
-          ]
+          ],
+          "retired": true
         },
         {
           "type": "transition",
-          "label": "Transition",
+          "label": "Transition (old)",
           "about": "The whole trail changes colour.",
           "settings": [
             {
@@ -89,11 +422,12 @@
               "step": 0.1,
               "default": 1
             }
-          ]
+          ],
+          "retired": true
         },
         {
           "type": "spiral",
-          "label": "Spiral",
+          "label": "Spiral (old)",
           "about": "Strands twist around the flight path.",
           "settings": [
             {
@@ -123,6 +457,382 @@
               "max": 10,
               "step": 0.1,
               "default": 2
+            }
+          ],
+          "retired": true
+        },
+        {
+          "type": "trailLine",
+          "label": "Line",
+          "about": "A thin line in one colour, or in bands that follow each other.",
+          "settings": [
+            {
+              "key": "bandLength",
+              "label": "Band length",
+              "help": "How long each band is, in tiles. A line in one colour has no bands.",
+              "min": 2,
+              "max": 60,
+              "step": 1,
+              "default": 5,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailFade",
+          "label": "Fade",
+          "about": "A thin line that goes from one colour to the next towards the nuke.",
+          "settings": [
+            {
+              "key": "fadeLength",
+              "label": "Fade length",
+              "help": "How far behind the nuke the first colour is reached, in tiles.",
+              "min": 60,
+              "max": 300,
+              "step": 1,
+              "default": 175,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailSpiral",
+          "label": "Spiral",
+          "about": "Thick strands wind around the flight path.",
+          "settings": [
+            {
+              "key": "radius",
+              "label": "Spiral width",
+              "help": "How far the strands reach from the path, in tiles. Wider spirals also have longer turns.",
+              "min": 1,
+              "max": 10,
+              "step": 0.5,
+              "default": 5
+            },
+            {
+              "key": "strands",
+              "label": "Strands",
+              "help": "How many strands there are.",
+              "min": 1,
+              "max": 8,
+              "step": 1,
+              "default": 2,
+              "integer": true
+            },
+            {
+              "key": "rotationSpeed",
+              "label": "Spin speed",
+              "help": "How fast the spiral turns. A negative number turns it the other way.",
+              "min": -6,
+              "max": 6,
+              "step": 0.1,
+              "default": 2.5
+            }
+          ]
+        },
+        {
+          "type": "trailWrap",
+          "label": "Slanted bands",
+          "about": "A slanted stripe wraps around a solid line.",
+          "settings": [
+            {
+              "key": "spacing",
+              "label": "Stripe spacing",
+              "help": "How far it is from one stripe to the next, in tiles.",
+              "min": 12,
+              "max": 24,
+              "step": 1,
+              "default": 16,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailGradient",
+          "label": "Gradient",
+          "about": "Arrow-shaped pieces come apart as they fall behind.",
+          "settings": [
+            {
+              "key": "length",
+              "label": "Length",
+              "help": "How far the pieces reach back, in tiles.",
+              "min": 80,
+              "max": 125,
+              "step": 1,
+              "default": 101,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailSparkSpiral",
+          "label": "Spark spiral",
+          "about": "Three strands wind around each other and scatter sparks.",
+          "settings": [
+            {
+              "key": "rotationSpeed",
+              "label": "Spin speed",
+              "help": "How fast the spiral turns. A negative number turns it the other way.",
+              "min": -6,
+              "max": 6,
+              "step": 0.1,
+              "default": 2
+            },
+            {
+              "key": "sparkSpacing",
+              "label": "Spark spacing",
+              "help": "How far apart the sparks are, in tiles. Higher leaves fewer.",
+              "min": 10,
+              "max": 20,
+              "step": 1,
+              "default": 13,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailCrystal",
+          "label": "Crystal",
+          "about": "Crystal spikes grow in pairs and peel away from the line.",
+          "settings": [
+            {
+              "key": "spacing",
+              "label": "Spacing",
+              "help": "How far it is from one pair of spikes to the next, in tiles.",
+              "min": 11,
+              "max": 15,
+              "step": 1,
+              "default": 13,
+              "integer": true
+            },
+            {
+              "key": "blade",
+              "label": "Spike length",
+              "help": "How long the spikes get, in tiles.",
+              "min": 10,
+              "max": 15,
+              "step": 1,
+              "default": 13,
+              "integer": true
+            },
+            {
+              "key": "base",
+              "label": "Spike width",
+              "help": "How wide the spikes are at the bottom, in tiles.",
+              "min": 6,
+              "max": 9,
+              "step": 1,
+              "default": 7,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailCinder",
+          "label": "Cinder",
+          "about": "Clouds of embers swell, rise and cool.",
+          "settings": [
+            {
+              "key": "spacing",
+              "label": "Spacing",
+              "help": "How far it is from one cloud to the next, in tiles.",
+              "min": 7,
+              "max": 10,
+              "step": 1,
+              "default": 8,
+              "integer": true
+            },
+            {
+              "key": "puff",
+              "label": "Cloud size",
+              "help": "How big the clouds get.",
+              "min": 8,
+              "max": 10,
+              "step": 1,
+              "default": 9,
+              "integer": true
+            },
+            {
+              "key": "lift",
+              "label": "Rise",
+              "help": "How far old clouds rise, in tiles.",
+              "min": 4,
+              "max": 11,
+              "step": 1,
+              "default": 7,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailThunder",
+          "label": "Thunder",
+          "about": "One crooked bolt with short branches.",
+          "settings": [
+            {
+              "key": "spacing",
+              "label": "Bend spacing",
+              "help": "How far it is from one bend to the next, in tiles.",
+              "min": 16,
+              "max": 23,
+              "step": 1,
+              "default": 19,
+              "integer": true
+            },
+            {
+              "key": "reach",
+              "label": "Bend size",
+              "help": "How far the bends reach from the path, in tiles.",
+              "min": 7,
+              "max": 11,
+              "step": 1,
+              "default": 9,
+              "integer": true
+            },
+            {
+              "key": "width",
+              "label": "Thickness",
+              "help": "How thick the bolt is, in tiles.",
+              "min": 4,
+              "max": 6,
+              "step": 1,
+              "default": 5,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailPixels",
+          "label": "Pixels",
+          "about": "Squares split into two streams and shed small chips.",
+          "settings": [
+            {
+              "key": "spacing",
+              "label": "Spacing",
+              "help": "How far it is from one square to the next, in tiles.",
+              "min": 8,
+              "max": 10,
+              "step": 1,
+              "default": 9,
+              "integer": true
+            },
+            {
+              "key": "spread",
+              "label": "Spread",
+              "help": "How far the two streams move apart.",
+              "min": 9,
+              "max": 15,
+              "step": 1,
+              "default": 12,
+              "integer": true
+            },
+            {
+              "key": "block",
+              "label": "Square size",
+              "help": "How big the squares start.",
+              "min": 4,
+              "max": 6,
+              "step": 1,
+              "default": 5,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailStepped",
+          "label": "Flame tail",
+          "about": "A thick tail of flame in clear steps of colour, with sparks around it.",
+          "settings": [
+            {
+              "key": "length",
+              "label": "Length",
+              "help": "How long the tail is, in tiles.",
+              "min": 100,
+              "max": 145,
+              "step": 1,
+              "default": 145,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailCrackle",
+          "label": "Crackle",
+          "about": "Three streams of sparks fan out and cool.",
+          "settings": [
+            {
+              "key": "spread",
+              "label": "Spread",
+              "help": "How far the sparks fan out. 1 is as designed.",
+              "min": 0.6,
+              "max": 1.2,
+              "step": 0.05,
+              "default": 1
+            }
+          ]
+        },
+        {
+          "type": "trailGhostSmoke",
+          "label": "Ghost smoke",
+          "about": "Two streams of glowing smoke curl apart, with small wisps above.",
+          "settings": [
+            {
+              "key": "puff",
+              "label": "Smoke size",
+              "help": "How big the puffs of smoke are. 1 is as designed.",
+              "min": 0.7,
+              "max": 1.2,
+              "step": 0.05,
+              "default": 1
+            }
+          ]
+        },
+        {
+          "type": "trailDataBars",
+          "label": "Data bars",
+          "about": "Rows of bars slide back and forth and shed loose squares.",
+          "settings": [
+            {
+              "key": "slide",
+              "label": "Slide",
+              "help": "How far the bars slide, in tiles.",
+              "min": 2,
+              "max": 8,
+              "step": 1,
+              "default": 5,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "trailPetals",
+          "label": "Petals",
+          "about": "Petals, leaves and pollen flutter away on both sides.",
+          "settings": [
+            {
+              "key": "spread",
+              "label": "Spread",
+              "help": "How far the petals drift from the path. 1 is as designed.",
+              "min": 0.6,
+              "max": 1.2,
+              "step": 0.05,
+              "default": 1
+            }
+          ]
+        },
+        {
+          "type": "trailTransition",
+          "label": "Transition",
+          "about": "One broad plume that changes colour as a whole.",
+          "settings": [
+            {
+              "key": "frequency",
+              "label": "Colour changes",
+              "help": "How many times a second the colour changes. 0 keeps the first colour.",
+              "min": 0,
+              "max": 2,
+              "step": 0.1,
+              "default": 0.6
             }
           ]
         }
@@ -305,6 +1015,13 @@
               "default": 300
             }
           ]
+        },
+        {
+          "type": "classic",
+          "label": "Classic",
+          "about": "The game's normal explosion in your own colours.",
+          "maxColors": 2,
+          "settings": []
         },
         {
           "type": "shockwaveRing",
@@ -2864,6 +3581,53 @@
             }
           ]
         }
+      ],
+      "drawings": [
+        {
+          "type": "rockBomb",
+          "label": "Flaming rock",
+          "about": "A burning rock. The hydrogen bomb is a planet with a ring.",
+          "colors": {
+            "atom": 7,
+            "hydro": 6
+          }
+        },
+        {
+          "type": "rocketBomb",
+          "label": "Rocket",
+          "about": "A striped rocket. The hydrogen bomb is a bundle of three.",
+          "colors": {
+            "atom": 6,
+            "hydro": 6
+          }
+        },
+        {
+          "type": "skullBomb",
+          "label": "Skull",
+          "about": "A skull with a moving jaw. The hydrogen bomb's has horns.",
+          "colors": {
+            "atom": 5,
+            "hydro": 4
+          }
+        },
+        {
+          "type": "satelliteBomb",
+          "label": "Satellite",
+          "about": "A tilted dish. The hydrogen bomb has solar panels.",
+          "colors": {
+            "atom": 6,
+            "hydro": 6
+          }
+        },
+        {
+          "type": "seedBomb",
+          "label": "Seed pod",
+          "about": "A split husk of seeds. The hydrogen bomb is an opening flower.",
+          "colors": {
+            "atom": 5,
+            "hydro": 7
+          }
+        }
       ]
     },
     "structures": {
@@ -2907,6 +3671,358 @@
               "max": 10,
               "step": 0.1,
               "default": 1
+            }
+          ]
+        },
+        {
+          "type": "flat",
+          "label": "Solid",
+          "about": "One colour fills the whole building.",
+          "maxColors": 1,
+          "settings": []
+        },
+        {
+          "type": "diagonalSplit",
+          "label": "Diagonal split",
+          "about": "Two colours meet along a slanted line.",
+          "maxColors": 2,
+          "settings": []
+        },
+        {
+          "type": "centreStripe",
+          "label": "Centre stripe",
+          "about": "A wide upright stripe runs behind the icon.",
+          "maxColors": 2,
+          "settings": []
+        },
+        {
+          "type": "innerRing",
+          "label": "Inner ring",
+          "about": "A narrow ring runs along the inside of the edge.",
+          "maxColors": 2,
+          "settings": []
+        },
+        {
+          "type": "cinder",
+          "label": "Cinder",
+          "about": "Four bands of rising heat flicker.",
+          "maxColors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "crystal",
+          "label": "Crystal",
+          "about": "Slanted facets slide from side to side.",
+          "maxColors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "circuit",
+          "label": "Circuit",
+          "about": "Signals run along level lanes.",
+          "maxColors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "tide",
+          "label": "Tide",
+          "about": "A wave travels along a bright waterline.",
+          "maxColors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "eclipse",
+          "label": "Eclipse",
+          "about": "A dark disc with a bright edge slides behind the icon.",
+          "maxColors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "pixels",
+          "label": "Pixels",
+          "about": "Four columns of big blocks step up one after another.",
+          "maxColors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "brickTerraces",
+          "label": "Brick terraces",
+          "about": "Stacked brick blocks whose windows light up in turn.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "iceSpires",
+          "label": "Ice spires",
+          "about": "Tall ice with a glint that runs down one edge.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "pipeworks",
+          "label": "Pipeworks",
+          "about": "Workshops of thick pipes that let out puffs of smoke.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "treeHouses",
+          "label": "Tree houses",
+          "about": "Houses on forked trunks with lanterns that light up in turn.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "canvasTents",
+          "label": "Canvas tents",
+          "about": "Peaked tents with a light at the opening.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "stoneArches",
+          "label": "Stone arches",
+          "about": "Round stone arches with openings that light up.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "castle",
+          "label": "Castle",
+          "about": "Towers with a waving flag, a gate that opens and rows of lights.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "skyscrapers",
+          "label": "Skyscrapers",
+          "about": "Stepped towers with lifts that run up and down.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "steamEngines",
+          "label": "Steam engines",
+          "about": "Workshops with a turning gear, a crank and steam.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 4,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "glassDomes",
+          "label": "Glass domes",
+          "about": "Curved glass with rising bubbles and a light that sweeps past.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "spaceStation",
+          "label": "Space station",
+          "about": "Lit towers on a platform that floats on its thrusters.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "type": "hauntedManor",
+          "label": "Haunted manor",
+          "about": "Pitched roofs and lit windows with smiling ghosts that drift past.",
+          "maxColors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it starts again. Higher is slower.",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 4,
+              "optional": true
             }
           ]
         }
@@ -2955,6 +4071,246 @@
               "default": 1
             }
           ]
+        },
+        {
+          "type": "hullBand",
+          "label": "Two-tone hull",
+          "about": "The rim and a diamond in the middle share a colour.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "hullPlain",
+          "label": "Plain hull",
+          "about": "The whole ship is one colour.",
+          "colors": 1,
+          "settings": []
+        },
+        {
+          "type": "hullMark",
+          "label": "Centre mark",
+          "about": "A filled diamond sits in the middle.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "hullRim",
+          "label": "Contrast rim",
+          "about": "A rim stands out around a plain hull.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "sonar",
+          "label": "Ring sweep",
+          "about": "A light sweeps around the rim.",
+          "colors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "furnace",
+          "label": "Rising heat",
+          "about": "Flames rise through the hull.",
+          "colors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "keel",
+          "label": "Two-way split",
+          "about": "Light splits from the middle into two opposite halves.",
+          "colors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "mosaic",
+          "label": "Shifting facets",
+          "about": "Cut plates shift inside a rim made of segments.",
+          "colors": 4,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "shipRam",
+          "label": "Ram ship",
+          "about": "A raised bow, a ram under the water and a short gun.",
+          "colors": 6,
+          "settings": []
+        },
+        {
+          "type": "shipSpeedboat",
+          "label": "Speedboat",
+          "about": "Two engines and a swept-back cockpit.",
+          "colors": 6,
+          "settings": []
+        },
+        {
+          "type": "shipIcebreaker",
+          "label": "Icebreaker",
+          "about": "A tall, wedge-shaped bow.",
+          "colors": 6,
+          "settings": []
+        },
+        {
+          "type": "shipTrawler",
+          "label": "Fishing trawler",
+          "about": "A net hangs from the boom at the back.",
+          "colors": 6,
+          "settings": []
+        },
+        {
+          "type": "shipHovercraft",
+          "label": "Hovercraft",
+          "about": "A big fan above an inflated skirt.",
+          "colors": 6,
+          "settings": []
+        },
+        {
+          "type": "shipPaddle",
+          "label": "Paddle boat",
+          "about": "A wheel at the side and an awning behind.",
+          "colors": 6,
+          "settings": []
+        },
+        {
+          "type": "shipFerry",
+          "label": "Steam ferry",
+          "about": "Two chimneys smoke above lit rooms.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "shipSail",
+          "label": "Sailing ship",
+          "about": "The sails swell and the flag flutters.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "shipSubmarine",
+          "label": "Submarine",
+          "about": "The periscope rises and the searchlight sweeps.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "shipRadar",
+          "label": "Radar ship",
+          "about": "The dish turns and a row of lights sweeps.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "shipCarrier",
+          "label": "Aircraft carrier",
+          "about": "A jet rolls along the deck.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "shipWhale",
+          "label": "Whale ship",
+          "about": "A whale with a cabin on its back beats its tail and spouts.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
         }
       ]
     },
@@ -3001,6 +4357,306 @@
               "default": 1
             }
           ]
+        },
+        {
+          "type": "trainTwoTone",
+          "label": "Two-tone cars",
+          "about": "Empty cars have a middle in the other colour.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trainSolid",
+          "label": "Solid cars",
+          "about": "Cars change colour when they are loaded.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trainMark",
+          "label": "Marked cars",
+          "about": "The engine and loaded cars have a middle in the other colour.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trainPlain",
+          "label": "Plain cars",
+          "about": "One colour, with a mark on loaded cars.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trainShine",
+          "label": "Metal shine",
+          "about": "A reflection crosses each roof.",
+          "colors": 3,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainCircuit",
+          "label": "Circuit",
+          "about": "Lights pass from car to car.",
+          "colors": 3,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainFacets",
+          "label": "Facets",
+          "about": "Triangles of light appear on opposite sides.",
+          "colors": 2,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainWaves",
+          "label": "Waves",
+          "about": "A wave rolls over the roofs.",
+          "colors": 2,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainFreight",
+          "label": "Freight diesel",
+          "about": "Exhaust rises from an engine with its cab to one side.",
+          "colors": 5,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainLogs",
+          "label": "Log train",
+          "about": "A smoking steam engine pulls logs.",
+          "colors": 6,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainPlough",
+          "label": "Snowplough",
+          "about": "Snow sprays up from the engine's sloped blade.",
+          "colors": 6,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainTank",
+          "label": "Tank cars",
+          "about": "A smoking engine pulls round tanks.",
+          "colors": 6,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainCoal",
+          "label": "Coal wagons",
+          "about": "A low, smoking engine pulls wagons of coal.",
+          "colors": 6,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainTram",
+          "label": "Tram",
+          "about": "The windows light up in turn.",
+          "colors": 6,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainSteam",
+          "label": "Passenger steam train",
+          "about": "An engine with a working piston pulls lit coaches.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainFurnace",
+          "label": "Furnace train",
+          "about": "Flames burn above a pot of molten metal.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainBullet",
+          "label": "Bullet train",
+          "about": "Reflections race over a long nose and smooth pods.",
+          "colors": 7,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainLantern",
+          "label": "Lantern train",
+          "about": "A lantern sways at the front of the engine.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainMine",
+          "label": "Mine train",
+          "about": "A drill turns in front of wagons of glittering ore.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trainDragon",
+          "label": "Dragon train",
+          "about": "A dragon opens its jaw and blinks.",
+          "colors": 8,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
         }
       ]
     },
@@ -3045,6 +4701,568 @@
               "max": 10,
               "step": 0.1,
               "default": 1
+            }
+          ]
+        },
+        {
+          "type": "trackPlain",
+          "label": "Plain rails",
+          "about": "The whole track is one colour.",
+          "colors": 1,
+          "settings": []
+        },
+        {
+          "type": "trackTwoTone",
+          "label": "Two-tone rails",
+          "about": "Each rail has its own colour.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trackTies",
+          "label": "Contrast ties",
+          "about": "The ties stand out from the rails.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trackStriped",
+          "label": "Striped rails",
+          "about": "Narrow stripes cross the rails.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trackPolished",
+          "label": "Polished ties",
+          "about": "Shiny ties sit between the rails.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trackContacts",
+          "label": "Contacts",
+          "about": "Small contacts line the rails.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trackStuds",
+          "label": "Glass studs",
+          "about": "Studs sit between the rails.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trackWaves",
+          "label": "Wave ties",
+          "about": "The ties are shaped like waves.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trackSignals",
+          "label": "Signal lights",
+          "about": "Small signals stand along the rails.",
+          "colors": 4,
+          "settings": []
+        },
+        {
+          "type": "trackTimber",
+          "label": "Timber ties",
+          "about": "Thick wooden ties hold the rails.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trackFrost",
+          "label": "Frosted joints",
+          "about": "Frost covers the joints.",
+          "colors": 3,
+          "settings": []
+        },
+        {
+          "type": "trackClamps",
+          "label": "Pipe clamps",
+          "about": "Clamps hold the rails down.",
+          "colors": 3,
+          "settings": []
+        },
+        {
+          "type": "trackSleepers",
+          "label": "Wide sleepers",
+          "about": "Wide sleepers lie under the rails.",
+          "colors": 2,
+          "settings": []
+        },
+        {
+          "type": "trackInset",
+          "label": "Inset rails",
+          "about": "The rails are set into the ground.",
+          "colors": 3,
+          "settings": []
+        },
+        {
+          "type": "trackLights",
+          "label": "Passing lights",
+          "about": "Lights run along the track.",
+          "colors": 6,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trackEmbers",
+          "label": "Hot coals",
+          "about": "Coals glow between the rails.",
+          "colors": 5,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trackStripe",
+          "label": "Running stripe",
+          "about": "A stripe runs along the track.",
+          "colors": 5,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trackLamps",
+          "label": "Hanging lamps",
+          "about": "Lamps hang along the track.",
+          "colors": 6,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trackOre",
+          "label": "Ore glints",
+          "about": "Pieces of ore glint between the rails.",
+          "colors": 5,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        },
+        {
+          "type": "trackScales",
+          "label": "Moving scales",
+          "about": "Scales ripple along the track.",
+          "colors": 5,
+          "settings": [
+            {
+              "key": "cycleSeconds",
+              "label": "Loop time",
+              "help": "How many seconds the movement takes before it repeats.",
+              "min": 1.5,
+              "max": 6,
+              "step": 0.5,
+              "default": 2
+            }
+          ]
+        }
+      ]
+    },
+    "boatSprite": {
+      "maxColors": 4,
+      "styles": [
+        {
+          "type": "dolphins",
+          "label": "Dolphins",
+          "about": "A dolphin leaps over the wake, from one side and then the other.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Size",
+              "help": "How big it is. 1 is as drawn.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.25,
+              "default": 1
+            },
+            {
+              "key": "interval",
+              "label": "Interval",
+              "help": "How long it is from one appearance to the next, in seconds.",
+              "min": 1,
+              "max": 3,
+              "step": 0.05,
+              "default": 1.3
+            },
+            {
+              "key": "lift",
+              "label": "Jump height",
+              "help": "How high it rises from the boat's path. A higher number is higher.",
+              "min": 1,
+              "max": 8,
+              "step": 0.5,
+              "default": 4
+            },
+            {
+              "key": "groups",
+              "label": "Groups",
+              "help": "How many groups follow each other.",
+              "min": 1,
+              "max": 2,
+              "step": 1,
+              "default": 1,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "flyingFish",
+          "label": "Flying fish",
+          "about": "Three fish skim the water in a row and splash down one by one.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Size",
+              "help": "How big it is. 1 is as drawn.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.25,
+              "default": 1
+            },
+            {
+              "key": "interval",
+              "label": "Interval",
+              "help": "How long it is from one appearance to the next, in seconds.",
+              "min": 1,
+              "max": 3,
+              "step": 0.05,
+              "default": 1.5
+            },
+            {
+              "key": "lift",
+              "label": "Jump height",
+              "help": "How high it rises from the boat's path. A higher number is higher.",
+              "min": 1,
+              "max": 8,
+              "step": 0.5,
+              "default": 4
+            },
+            {
+              "key": "groups",
+              "label": "Groups",
+              "help": "How many groups follow each other.",
+              "min": 1,
+              "max": 2,
+              "step": 1,
+              "default": 1,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "seaSerpent",
+          "label": "Sea serpent",
+          "about": "A head, two humps and a tail come up one after the other.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Size",
+              "help": "How big it is. 1 is as drawn.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.25,
+              "default": 1
+            },
+            {
+              "key": "interval",
+              "label": "Interval",
+              "help": "How long it is from one appearance to the next, in seconds.",
+              "min": 1,
+              "max": 3,
+              "step": 0.05,
+              "default": 1.5
+            },
+            {
+              "key": "lift",
+              "label": "Jump height",
+              "help": "How high it rises from the boat's path. A higher number is higher.",
+              "min": 1,
+              "max": 8,
+              "step": 0.5,
+              "default": 3
+            },
+            {
+              "key": "groups",
+              "label": "Groups",
+              "help": "How many groups follow each other.",
+              "min": 1,
+              "max": 2,
+              "step": 1,
+              "default": 1,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "ducklings",
+          "label": "Ducklings",
+          "about": "Ducklings bob on the water and tip forwards to dive.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Size",
+              "help": "How big it is. 1 is as drawn.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.25,
+              "default": 1
+            },
+            {
+              "key": "interval",
+              "label": "Interval",
+              "help": "How long it is from one appearance to the next, in seconds.",
+              "min": 1,
+              "max": 3,
+              "step": 0.05,
+              "default": 1.5
+            },
+            {
+              "key": "lift",
+              "label": "Jump height",
+              "help": "How high it rises from the boat's path. A higher number is higher.",
+              "min": 1,
+              "max": 8,
+              "step": 0.5,
+              "default": 3
+            },
+            {
+              "key": "groups",
+              "label": "Groups",
+              "help": "How many groups follow each other.",
+              "min": 1,
+              "max": 2,
+              "step": 1,
+              "default": 2,
+              "integer": true
+            }
+          ]
+        }
+      ]
+    },
+    "nukeSprite": {
+      "maxColors": 4,
+      "styles": [
+        {
+          "type": "stars",
+          "label": "Stars",
+          "about": "Small stars open beside the path and close again.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Size",
+              "help": "How big it is. 1 is as drawn.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.25,
+              "default": 1
+            },
+            {
+              "key": "interval",
+              "label": "Interval",
+              "help": "How long it is from one appearance to the next, in seconds.",
+              "min": 1,
+              "max": 3,
+              "step": 0.05,
+              "default": 1.25
+            },
+            {
+              "key": "lift",
+              "label": "Spread",
+              "help": "How far it drifts from the flight path. A higher number is further.",
+              "min": 1,
+              "max": 8,
+              "step": 0.5,
+              "default": 5
+            },
+            {
+              "key": "groups",
+              "label": "Groups",
+              "help": "How many groups follow each other.",
+              "min": 1,
+              "max": 2,
+              "step": 1,
+              "default": 2,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "ghosts",
+          "label": "Ghosts",
+          "about": "Little ghosts float up with a swaying hem.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Size",
+              "help": "How big it is. 1 is as drawn.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.25,
+              "default": 1
+            },
+            {
+              "key": "interval",
+              "label": "Interval",
+              "help": "How long it is from one appearance to the next, in seconds.",
+              "min": 1,
+              "max": 3,
+              "step": 0.05,
+              "default": 2.5
+            },
+            {
+              "key": "lift",
+              "label": "Spread",
+              "help": "How far it drifts from the flight path. A higher number is further.",
+              "min": 1,
+              "max": 8,
+              "step": 0.5,
+              "default": 6
+            },
+            {
+              "key": "groups",
+              "label": "Groups",
+              "help": "How many groups follow each other.",
+              "min": 1,
+              "max": 2,
+              "step": 1,
+              "default": 2,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "butterflies",
+          "label": "Butterflies",
+          "about": "Butterflies flap along beside the path.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Size",
+              "help": "How big it is. 1 is as drawn.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.25,
+              "default": 1
+            },
+            {
+              "key": "interval",
+              "label": "Interval",
+              "help": "How long it is from one appearance to the next, in seconds.",
+              "min": 1,
+              "max": 3,
+              "step": 0.05,
+              "default": 1.25
+            },
+            {
+              "key": "lift",
+              "label": "Spread",
+              "help": "How far it drifts from the flight path. A higher number is further.",
+              "min": 1,
+              "max": 8,
+              "step": 0.5,
+              "default": 5
+            },
+            {
+              "key": "groups",
+              "label": "Groups",
+              "help": "How many groups follow each other.",
+              "min": 1,
+              "max": 2,
+              "step": 1,
+              "default": 2,
+              "integer": true
+            }
+          ]
+        },
+        {
+          "type": "hearts",
+          "label": "Hearts",
+          "about": "Hearts grow from a bud and lift off the path.",
+          "settings": [
+            {
+              "key": "size",
+              "label": "Size",
+              "help": "How big it is. 1 is as drawn.",
+              "min": 0.75,
+              "max": 1.25,
+              "step": 0.25,
+              "default": 1
+            },
+            {
+              "key": "interval",
+              "label": "Interval",
+              "help": "How long it is from one appearance to the next, in seconds.",
+              "min": 1,
+              "max": 3,
+              "step": 0.05,
+              "default": 1.25
+            },
+            {
+              "key": "lift",
+              "label": "Spread",
+              "help": "How far it drifts from the flight path. A higher number is further.",
+              "min": 1,
+              "max": 8,
+              "step": 0.5,
+              "default": 7
+            },
+            {
+              "key": "groups",
+              "label": "Groups",
+              "help": "How many groups follow each other.",
+              "min": 1,
+              "max": 2,
+              "step": 1,
+              "default": 2,
+              "integer": true
             }
           ]
         }
