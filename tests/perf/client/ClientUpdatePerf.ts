@@ -163,6 +163,7 @@ function createGlStub() {
 
   const view = {
     // WebGLFrameBuilder syncs
+    getSettings: () => ({}),
     addPlayers: (players: unknown[]) => bump("addPlayers", players.length),
     updatePalette: noop("updatePalette"),
     setPlayerSkin: noop("setPlayerSkin"),
@@ -202,6 +203,7 @@ function createGlStub() {
     setSAMAllianceClusters: noop("setSAMAllianceClusters"),
     updateSmallPlayerGlow: noop("updateSmallPlayerGlow"),
     updateSpiralRibbons: noop("updateSpiralRibbons"),
+    updateWakePaths: noop("updateWakePaths"),
   };
   return {
     view,

@@ -14,8 +14,12 @@ import {
   NukeExplosionAttributesSchema,
   SubscriptionSchema,
   TrailEffectAttributesSchema,
+  TransportShipTrailAttributesSchema,
 } from "@openfront/shared/CosmeticSchemas";
-import { NEW_EXPLOSION_STYLES } from "@openfront/shared/EffectSettings";
+import {
+  NEW_EXPLOSION_STYLES,
+  WAKE_STYLES,
+} from "@openfront/shared/EffectSettings";
 import {
   PlayerCosmeticRefsSchema,
   PlayerCosmeticsSchema,
@@ -144,6 +148,65 @@ describe("Effect cosmetic schemas", () => {
       expect(
         TrailEffectAttributesSchema.safeParse({ ...valid, strands: 0 }).success,
       ).toBe(false);
+    });
+  });
+
+  describe.each([
+    ["TransportShipTrail", TransportShipTrailAttributesSchema, WAKE_STYLES],
+  ])("%sAttributesSchema", (_, schema, styles) => {
+    const colors = ["#ff0000", "#00ffb3"];
+
+    it("reads the old shapes exactly as they always were", () => {
+      for (const attributes of [
+        { type: "gradient", colors, colorSize: 0.5, movementSpeed: 2 },
+        { type: "gradient", colors: [], colorSize: 99, movementSpeed: -99 },
+        { type: "gradient", colors, colorSize: 0.5 },
+        { type: "transition", colors, frequency: 2, radius: 4 },
+        { type: "transition", colors, frequency: "2" },
+        { type: "spiral", colors, radius: 15, strands: 4, rotationSpeed: 5 },
+        { type: "spiral", colors, radius: 0, strands: 4, rotationSpeed: 5 },
+        { type: "hologram", colors },
+      ]) {
+        const now = schema.safeParse(attributes);
+        const before = TrailEffectAttributesSchema.safeParse(attributes);
+        expect(now.success).toBe(before.success);
+        expect(now.data).toEqual(before.data);
+      }
+    });
+
+    it("keeps a new trail whatever its settings are", () => {
+      for (const type of styles) {
+        for (const settings of [{}, { spacing: 999 }, { spacing: "wide" }]) {
+          const attributes = { type, colors, ...settings };
+          expect(schema.parse(attributes)).toEqual(attributes);
+        }
+        expect(schema.safeParse({ type }).success).toBe(false);
+      }
+    });
+  });
+
+  describe("a trail in the catalogue", () => {
+    const colors = ["#ff0000", "#00ffb3"];
+
+    it("is dropped alone when its style is unknown", () => {
+      const item = (effectType: string, name: string, type: string) => ({
+        name,
+        effectType,
+        attributes: { type, colors },
+        product: null,
+        rarity: "common",
+      });
+      const { effects } = CosmeticsSchema.parse({
+        patterns: {},
+        flags: {},
+        effects: {
+          transportShipTrail: {
+            good: item("transportShipTrail", "good", "wakeScales"),
+            future: item("transportShipTrail", "future", "wakeHologram"),
+          },
+        },
+      });
+      expect(Object.keys(effects?.transportShipTrail ?? {})).toEqual(["good"]);
     });
   });
 

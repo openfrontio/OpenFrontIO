@@ -20,6 +20,7 @@ function setup(visibility: CosmeticVisibility = {}) {
   const cosmeticUploads: PlayerStatic[][] = [];
   const effectUploads: Float32Array[] = [];
   const view = {
+    getSettings: () => ({}), // as without a renderer
     initSkinAtlas: () => {},
     addPlayers: () => {},
     setLocalPlayerID: () => {},
@@ -58,6 +59,7 @@ function setup(visibility: CosmeticVisibility = {}) {
     },
     setNukeTrailSpiral: () => {},
     clearNukeTrailSpiral: () => {},
+    setBoatTrailPath: () => {},
   };
   return { builder, gameView, skinCalls, cosmeticUploads, effectUploads };
 }

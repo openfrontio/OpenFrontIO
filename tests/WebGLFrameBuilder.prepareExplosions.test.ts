@@ -52,6 +52,7 @@ const CATALOG = {
 function setup(players: Record<string, string>[]) {
   const prepared: string[] = [];
   const view = {
+    getSettings: () => ({}), // as without a renderer
     updateEffectPalette: () => {},
     prepareExplosion: (type: string, bomb: string) =>
       prepared.push(`${type} ${bomb}`),
@@ -79,6 +80,7 @@ function setup(players: Record<string, string>[]) {
       })),
     setNukeTrailSpiral: () => {},
     clearNukeTrailSpiral: () => {},
+    setBoatTrailPath: () => {},
   };
   return { builder, prepared, sync: () => builder.syncPlayerEffects(gameView) };
 }
