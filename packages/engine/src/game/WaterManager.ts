@@ -522,7 +522,6 @@ export class WaterManager {
         source === null
           ? undefined
           : { terrain: terrainOf(source), width: source.width() },
-      dist: this.magnitudeScratch(source !== null).distArr,
       set: (tile, value) => {
         map.setTerrainByte(tile, value);
         changed?.push(tile);

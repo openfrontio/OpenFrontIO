@@ -2,24 +2,29 @@
 // start info and turns, replays them, sends back the result and exits.
 import { GameMapType } from "@openfront/engine-api/game/GameTypes";
 import { MapManifest } from "@openfront/engine-api/game/MapFiles";
+import { OmapLevels } from "@openfront/engine-lib/mapgen/MapCodec";
 import { replayWinner } from "@openfront/engine/WinnerReplay";
 import {
   GameMapLoader,
   loadMapFiles,
   MapData,
 } from "@openfront/shared/GameMapLoader";
+import { decodeOmap } from "@openfront/shared/OmapFile";
 import fs from "fs";
 import { readMapFile } from "./MapFiles";
 import type { ReplayRequest, ReplayResponse } from "./WinnerReplay";
 
 class ServerGameMapLoader implements GameMapLoader {
   getMapData(map: GameMapType): MapData {
-    const bin = (name: string) => async () =>
-      new Uint8Array(await readMapFile(map, name));
+    let levels: Promise<OmapLevels> | undefined;
+    const level = (name: keyof OmapLevels) => async () => {
+      levels ??= readMapFile(map, "map.omap").then(decodeOmap);
+      return (await levels)[name];
+    };
     return {
-      mapBin: bin("map.bin"),
-      map4xBin: bin("map4x.bin"),
-      map16xBin: bin("map16x.bin"),
+      mapBin: level("map"),
+      map4xBin: level("map4x"),
+      map16xBin: level("map16x"),
       manifest: async () =>
         JSON.parse(
           (await readMapFile(map, "manifest.json")).toString("utf8"),

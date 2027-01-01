@@ -25,6 +25,7 @@ import {
 import fs from "fs";
 import path, { dirname } from "path";
 import { fileURLToPath } from "url";
+import { readShippedTerrain } from "../util/ShippedMap";
 import { TestConfig } from "../util/TestConfig";
 
 export type BenchmarkRoute = {
@@ -226,31 +227,25 @@ export async function setupFromPath(
   console.debug = () => {};
 
   // Load map files from specified directory
-  const mapBinPath = path.join(mapDirectory, mapName, "map.bin");
-  const miniMapBinPath = path.join(mapDirectory, mapName, "map4x.bin");
+  const mapPath = path.join(mapDirectory, mapName, "map.omap");
   const manifestPath = path.join(mapDirectory, mapName, "manifest.json");
 
   // Check if files exist
-  if (!fs.existsSync(mapBinPath)) {
-    throw new Error(`Map not found: ${mapBinPath}`);
-  }
-
-  if (!fs.existsSync(miniMapBinPath)) {
-    throw new Error(`Mini map not found: ${miniMapBinPath}`);
+  if (!fs.existsSync(mapPath)) {
+    throw new Error(`Map not found: ${mapPath}`);
   }
 
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`Manifest not found: ${manifestPath}`);
   }
 
-  const mapBinBuffer = fs.readFileSync(mapBinPath);
-  const miniMapBinBuffer = fs.readFileSync(miniMapBinPath);
+  const terrain = readShippedTerrain(mapName, { mapsDir: mapDirectory });
   const manifest = JSON.parse(
     fs.readFileSync(manifestPath, "utf8"),
   ) satisfies MapManifest;
 
-  const gameMap = await genTerrainFromBin(manifest.map, mapBinBuffer);
-  const miniGameMap = await genTerrainFromBin(manifest.map4x, miniMapBinBuffer);
+  const gameMap = await genTerrainFromBin(manifest.map, terrain.map);
+  const miniGameMap = await genTerrainFromBin(manifest.map4x, terrain.map4x);
 
   const config = new TestConfig(
     {

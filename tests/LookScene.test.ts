@@ -21,11 +21,10 @@ import {
   previewTileRef,
 } from "../src/client/render/preview/PreviewMap";
 import { UT_ATOM_BOMB, UT_MIRV } from "../src/client/render/types/UnitType";
+import { readShippedTerrain } from "./util/ShippedMap";
 
 // The real preview map: the scene's places are fixed tile coords on it.
-const terrain = new Uint8Array(
-  readFileSync("resources/maps/australia/map4x.bin"),
-);
+const terrain = readShippedTerrain("australia").map4x;
 const isLand = (x: number, y: number) =>
   (terrain[previewTileRef(x, y)] & 0x80) !== 0;
 

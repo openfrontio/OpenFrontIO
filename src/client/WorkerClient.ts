@@ -107,6 +107,8 @@ export class WorkerClient {
      * instead of loading the game's map.
      */
     private editorMap?: MapFiles,
+    /** A saved game's terrain hash, as loadMapFiles takes it. */
+    private savedTerrain?: number,
   ) {
     this.messageHandlers = new Map();
   }
@@ -152,7 +154,12 @@ export class WorkerClient {
     try {
       map =
         this.editorMap ??
-        (await loadMapFiles(terrainMapFileLoader, gameMap, gameMapSize));
+        (await loadMapFiles(
+          terrainMapFileLoader,
+          gameMap,
+          gameMapSize,
+          this.savedTerrain,
+        ));
     } catch (err) {
       // Nothing will use the worker; don't leave it running.
       created.then(

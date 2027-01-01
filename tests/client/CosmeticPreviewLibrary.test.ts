@@ -158,8 +158,8 @@ describe("configurePreviewAssets", () => {
 
   test("resolves the preview map where loadPreviewMap asks for it", () => {
     configurePreviewAssets("/openfront-preview");
-    expect(assetUrl("maps/australia/map4x.bin")).toBe(
-      "/openfront-preview/maps/australia/map4x.bin",
+    expect(assetUrl("maps/australia/map.omap")).toBe(
+      "/openfront-preview/maps/australia/map.omap",
     );
   });
 

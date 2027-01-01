@@ -291,6 +291,7 @@ export function readSnapshotHeader(bytes: Uint8Array): SnapshotHeader {
     gameID: root.gameID,
     tick: root.tick,
     gameConfig: GameConfigSchema.parse(root.gameConfig),
+    terrainHash: readVersioned(GameMapSnapshot, root.map).pristineHash,
     humans,
     players,
     nations: state.nations.map((n) => headerPlayer(n.playerInfo)),

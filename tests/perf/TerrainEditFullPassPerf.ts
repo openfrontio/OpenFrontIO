@@ -20,6 +20,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { scriptedGameStart } from "../util/ScriptedGame";
+import { readShippedTerrain } from "../util/ShippedMap";
 
 type Span = { name: string; duration?: number; children: Span[] };
 
@@ -43,9 +44,8 @@ const dir = path.join(
   "../../resources/maps",
   mapName,
 );
-const read = (file: string) =>
-  new Uint8Array(fs.readFileSync(path.join(dir, file)));
 
+const terrain = readShippedTerrain(mapName);
 const loadStart = performance.now();
 const manifest = JSON.parse(
   fs.readFileSync(path.join(dir, "manifest.json"), "utf8"),
@@ -65,8 +65,8 @@ const runner = await createGameRunner(
     map: CustomGameMap,
     mapSize: GameMapSize.Normal,
     manifest,
-    mapBin: read("map.bin"),
-    map4xBin: read("map4x.bin"),
+    mapBin: terrain.map,
+    map4xBin: terrain.map4x,
   },
   () => {},
   true,

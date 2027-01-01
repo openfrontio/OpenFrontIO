@@ -43,9 +43,8 @@ Maps are discovered automatically from the `assets/maps/` folders — `info.json
 ## Output Files
 
 - `../resources/maps/<map_name>/manifest.json` - JSON metadata containing map dimensions and land tile counts for all scales.
-- `../resources/maps/<map_name>/map.bin` - Full-scale binary map data packed with terrain type and magnitude.
-- `../resources/maps/<map_name>/map4x.bin` - 1/4 scale (half dimensions) binary map data used for mini-maps.
-- `../resources/maps/<map_name>/map16x.bin` - 1/16 scale (quarter dimensions) binary map data used for mini-maps.
+- `../resources/maps/<map_name>/map.omap` - The map's terrain, compressed (`../packages/engine-lib/src/mapgen/MapCodec.ts`). Every tile keeps its terrain type (water, plains, highland, mountain or impassable); the elevation within it is smoothed over blocks of 8x8 tiles. The 1/4 and 1/16 scale maps are derived from it on load. Test maps get uncompressed `map.bin`, `map4x.bin` and `map16x.bin` files instead.
+- `../resources/maps/<map_name>/map.lossless.omap` - Only for maps that shipped before elevation was smoothed: their terrain as it was, which games saved back then restore onto. The generator doesn't write it; leave it as it is, even when you change the map.
 - `../resources/maps/<map_name>/thumbnail.webp` - WebP image thumbnail of the map.
 - `../packages/engine-api/src/game/Maps.gen.ts` - Generated TypeScript (the `GameMapType` enum and the `maps` list of `MapInfo` objects) built from every map's info.json. Regenerated on every run, even with `--maps`.
 - `../resources/lang/en.json` - The `map` section is rewritten with each map's display name. Regenerated on every run, even with `--maps`.

@@ -351,15 +351,9 @@ describe("Map consistency", () => {
     expect(getEnJsonSection("map_description")).toEqual(expected);
   });
 
-  test("Every GameMapType has resources/maps/ with thumbnail.webp, bin files, and manifest.json", () => {
+  test("Every GameMapType has resources/maps/ with thumbnail.webp, map.omap, and manifest.json", () => {
     const errors: string[] = [];
-    const requiredFiles = [
-      "manifest.json",
-      "map.bin",
-      "map4x.bin",
-      "map16x.bin",
-      "thumbnail.webp",
-    ];
+    const requiredFiles = ["manifest.json", "map.omap", "thumbnail.webp"];
 
     for (const key of allMapKeys) {
       const folder = toFolderName(key);
@@ -375,6 +369,11 @@ describe("Map consistency", () => {
         if (!files.includes(req)) {
           errors.push(`${key}: missing "${req}" in resources/maps/${folder}/`);
         }
+      }
+      for (const file of files.filter((f) => f.endsWith(".bin"))) {
+        errors.push(
+          `${key}: stale "${file}" in resources/maps/${folder}/ (maps ship as map.omap)`,
+        );
       }
     }
     if (errors.length > 0) {

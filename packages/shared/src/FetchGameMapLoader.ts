@@ -4,16 +4,23 @@ import {
   GameMapType,
 } from "@openfront/engine-api/game/GameTypes";
 import { MapFiles } from "@openfront/engine-api/game/MapFiles";
+import { OmapLevels } from "@openfront/engine-lib/mapgen/MapCodec";
 import { GameMapLoader, MapData } from "./GameMapLoader";
+import { decodeOmap } from "./OmapFile";
 
 export class FetchGameMapLoader implements GameMapLoader {
-  private maps: Map<GameMapId, MapData>;
+  private maps: Map<string, MapData>;
   private custom: MapData | null = null;
+  private lastTerrain: {
+    map: string;
+    files: Map<string, Promise<OmapLevels>>;
+  } | null = null;
 
   public constructor(
     private readonly pathResolver: string | ((path: string) => string),
+    private readonly decode: typeof decodeOmap = decodeOmap,
   ) {
-    this.maps = new Map<GameMapId, MapData>();
+    this.maps = new Map<string, MapData>();
   }
 
   /**
@@ -39,12 +46,14 @@ export class FetchGameMapLoader implements GameMapLoader {
     };
   }
 
-  public getMapData(map: GameMapId): MapData {
+  public getMapData(map: GameMapId, lossless = false): MapData {
     if (map === CustomGameMap) {
       if (this.custom === null) throw new Error("no scenario is loaded");
       return this.custom;
     }
-    const cachedMap = this.maps.get(map);
+    const file = lossless ? "map.lossless.omap" : "map.omap";
+    const cacheKey = `${map}/${file}`;
+    const cachedMap = this.maps.get(cacheKey);
     if (cachedMap) {
       return cachedMap;
     }
@@ -58,10 +67,13 @@ export class FetchGameMapLoader implements GameMapLoader {
       throw new Error(`Unknown map: ${map}`);
     }
 
+    // A copy each load: a worker is sent the files by transfer.
+    const level = (name: keyof OmapLevels) => async () =>
+      (await this.loadTerrain(fileName, file))[name].slice();
     const mapData = {
-      mapBin: () => this.loadBinaryFromUrl(this.url(fileName, "map.bin")),
-      map4xBin: () => this.loadBinaryFromUrl(this.url(fileName, "map4x.bin")),
-      map16xBin: () => this.loadBinaryFromUrl(this.url(fileName, "map16x.bin")),
+      mapBin: level("map"),
+      map4xBin: level("map4x"),
+      map16xBin: level("map16x"),
       manifest: () => this.loadJsonFromUrl(this.url(fileName, "manifest.json")),
       webpPath: this.url(fileName, "thumbnail.webp"),
       layerImage: (layerId: string, compact: boolean) =>
@@ -70,7 +82,7 @@ export class FetchGameMapLoader implements GameMapLoader {
         ),
     } satisfies MapData;
 
-    this.maps.set(map, mapData);
+    this.maps.set(cacheKey, mapData);
     return mapData;
   }
 
@@ -85,7 +97,26 @@ export class FetchGameMapLoader implements GameMapLoader {
     return this.resolveUrl(`${map}/${path}`);
   }
 
-  private async loadBinaryFromUrl(url: string) {
+  /**
+   * A map's terrain at its three sizes. The last map's is kept: a game loads
+   * it twice, for the page and for the engine, and decoding takes a while.
+   * An old save reads both of the map's files each time.
+   */
+  private loadTerrain(map: string, file: string): Promise<OmapLevels> {
+    if (this.lastTerrain?.map !== map) {
+      this.lastTerrain = { map, files: new Map() };
+    }
+    const { files } = this.lastTerrain;
+    const loaded = files.get(file);
+    if (loaded !== undefined) return loaded;
+    const levels = this.loadOmapFromUrl(this.url(map, file));
+    files.set(file, levels);
+    // Not a failed one, or trying again would fail without fetching.
+    levels.catch(() => files.delete(file));
+    return levels;
+  }
+
+  private async loadOmapFromUrl(url: string): Promise<OmapLevels> {
     const startTime = performance.now();
     const response = await fetch(url);
 
@@ -93,11 +124,13 @@ export class FetchGameMapLoader implements GameMapLoader {
       throw new Error(`Failed to load ${url}: ${response.statusText}`);
     }
 
-    const data = await response.arrayBuffer();
+    const levels = await this.decode(
+      new Uint8Array(await response.arrayBuffer()),
+    );
     console.log(
       `[MapLoader] ${url}: ${(performance.now() - startTime).toFixed(0)}ms`,
     );
-    return new Uint8Array(data);
+    return levels;
   }
 
   private async loadJsonFromUrl(url: string) {

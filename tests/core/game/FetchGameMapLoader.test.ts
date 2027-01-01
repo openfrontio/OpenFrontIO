@@ -4,7 +4,9 @@ import {
   GameMapType,
 } from "@openfront/engine-api/game/GameTypes";
 import { MapFiles } from "@openfront/engine-api/game/MapFiles";
+import { packOmap } from "@openfront/engine-lib/mapgen/MapCodec";
 import { FetchGameMapLoader } from "@openfront/shared/FetchGameMapLoader";
+import { deflateRawSync } from "node:zlib";
 import { describe, expect, test, vi } from "vitest";
 
 describe("FetchGameMapLoader", () => {
@@ -54,6 +56,43 @@ describe("FetchGameMapLoader", () => {
 
     await expect(mapData.layerImage("label", true)).resolves.toBe(bitmap);
     expect(fetchMock).toHaveBeenLastCalledWith("/maps/china/label.4x.webp");
+  });
+
+  test("decodes map.omap once for its three sizes, and again after a failure", async () => {
+    const { header, payload } = packOmap(
+      new Uint8Array(64).fill(0x85),
+      8,
+      8,
+      "smooth",
+    );
+    const file = Buffer.concat([header, deflateRawSync(payload)]);
+    const fetchMock = vi.fn(async (_url: string) => new Response(file));
+    fetchMock.mockResolvedValueOnce(new Response("<!doctype html>"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const loader = new FetchGameMapLoader("/maps");
+    const data = loader.getMapData(GameMapType.China);
+    await expect(data.mapBin()).rejects.toThrow();
+
+    const [map, map4x, map16x] = await Promise.all([
+      data.mapBin(),
+      data.map4xBin(),
+      data.map16xBin(),
+    ]);
+    expect(map).toEqual(new Uint8Array(64).fill(0x85));
+    expect([map4x.length, map16x.length]).toEqual([16, 4]);
+    expect((await data.mapBin()).buffer).not.toBe(map.buffer);
+    expect(fetchMock.mock.calls).toEqual([
+      ["/maps/china/map.omap"],
+      ["/maps/china/map.omap"],
+    ]);
+
+    await loader.getMapData(GameMapType.China, true).mapBin();
+    expect(fetchMock).toHaveBeenLastCalledWith("/maps/china/map.lossless.omap");
+
+    await data.mapBin();
+    await loader.getMapData(GameMapType.China, true).mapBin();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   test("never fetches a Custom map: it has none until a scenario is set", () => {

@@ -70,6 +70,7 @@ function header(overrides: Partial<SnapshotHeader> = {}): SnapshotHeader {
       instantBuild: false,
       randomSpawn: false,
     },
+    terrainHash: 1234,
     humans: [{ clientID: "SAVEDCID", name: "TheSaver" }],
     ...overrides,
   } as SnapshotHeader;
@@ -102,6 +103,7 @@ describe("SinglePlayerModal saved games", () => {
     const detail = events[0];
     expect(detail.source).toBe("singleplayer");
     expect(detail.snapshot).toBe(SNAPSHOT);
+    expect(detail.savedTerrain).toBe(1234);
     expect(detail.gameID).not.toBe("origGame");
     expect(detail.gameStartInfo.gameID).toBe(detail.gameID);
     // The engine matches intents to players by clientID.

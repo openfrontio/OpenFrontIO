@@ -13,8 +13,7 @@ import type {
   ExtractSnapshotMessage,
   WorkerMessage,
 } from "@openfront/engine-api/worker/WorkerMessages";
-import { assetUrl, getCdnBase } from "@openfront/shared/AssetUrls";
-import { FetchGameMapLoader } from "@openfront/shared/FetchGameMapLoader";
+import { getCdnBase } from "@openfront/shared/AssetUrls";
 import {
   GameMapLoader,
   loadMapFiles,
@@ -29,6 +28,7 @@ import type {
   WireGameStartInfo,
 } from "@openfront/shared/WireSchemas";
 import { on } from "../Lifecycle";
+import { terrainMapFileLoader } from "../TerrainMapFileLoader";
 import { createGameWorker } from "../WorkerClient";
 import type { ReplayAppend, ReplayBase } from "./codec/ReplayTypes";
 import { wireGameStartInfo } from "./processor/ReplayProcessor";
@@ -145,7 +145,7 @@ export async function extractSnapshotInWorker(
   difficulty?: Difficulty,
   createWorker: () => Promise<Worker> = createGameWorker,
   signal?: AbortSignal,
-  mapLoader?: GameMapLoader,
+  mapLoader: GameMapLoader = terrainMapFileLoader,
 ): Promise<{
   snapshot: Uint8Array;
   gameStartInfo: WireGameStartInfo;
@@ -164,10 +164,8 @@ export async function extractSnapshotInWorker(
 
   const turns = decompressGameRecord({ ...record }).turns;
   const gameStart = wireGameStartInfo(record);
-  const loader =
-    mapLoader ?? new FetchGameMapLoader((path) => assetUrl(`maps/${path}`));
   const mapFiles = await loadMapFiles(
-    loader,
+    mapLoader,
     gameStart.config.gameMap,
     gameStart.config.gameMapSize,
   );

@@ -80,6 +80,7 @@ jobs:
           sparse-checkout: |
             /*
             !*.bin
+            !*.omap
             !*.png
             !*.mp3
             !*.webp
@@ -106,6 +107,7 @@ jobs:
           sparse-checkout: |
             /*
             !*.bin
+            !*.omap
             !*.png
             !*.mp3
             !*.webp

@@ -7,10 +7,13 @@ import { removeSmallBodies } from "@openfront/engine-lib/mapgen/SmallBodies";
 import {
   downscaleTerrain,
   IMPASSABLE_BYTE,
+  KIND_IMPASSABLE,
   KIND_LAND,
   KIND_WATER,
+  terrainKind,
 } from "@openfront/engine-lib/mapgen/TerrainBytes";
 import { thumbnailPixels } from "@openfront/engine-lib/mapgen/Thumbnail";
+import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { describe, expect, test } from "vitest";
 
 const W = 0; // water
@@ -24,6 +27,54 @@ function grid(rows: number[][]): { terrain: Uint8Array; w: number; h: number } {
     w: rows[0].length,
     h: rows.length,
   };
+}
+
+/** deriveTerrain's rules without a source, one tile at a time. */
+function deriveSlowly(terrain: Uint8Array, w: number, h: number): number[] {
+  const near = (t: number) =>
+    [
+      ...(t >= w ? [t - w] : []),
+      ...(t < (h - 1) * w ? [t + w] : []),
+      ...(t % w > 0 ? [t - 1] : []),
+      ...(t % w < w - 1 ? [t + 1] : []),
+    ].map((n) => ({ n, kind: terrainKind(terrain[n]) }));
+  const beside = (t: number, kind: number) =>
+    near(t).some((tile) => tile.kind === kind);
+  /** The water within reach of `from`, and its distance. */
+  const flood = (from: number[]) => {
+    const reached = new Map(from.map((t) => [t, 1]));
+    for (const [t, d] of reached) {
+      for (const { n, kind } of near(t)) {
+        if (kind === KIND_WATER && !reached.has(n)) reached.set(n, d + 1);
+      }
+    }
+    return reached;
+  };
+  const tiles = [...terrain.keys()];
+  const water = tiles.filter((t) => terrainKind(terrain[t]) === KIND_WATER);
+  const distance = flood(water.filter((t) => beside(t, KIND_LAND)));
+  const column = (t: number) => (t % w) * h + Math.floor(t / w);
+  let ocean = new Map<number, number>();
+  const seen = new Set<number>();
+  // In the generator's order, so the first of the largest bodies is kept.
+  for (const t of water.sort((a, b) => column(a) - column(b))) {
+    if (seen.has(t)) continue;
+    const body = flood([t]);
+    for (const tile of body.keys()) seen.add(tile);
+    if (body.size > ocean.size) ocean = body;
+  }
+  return tiles.map((t) => {
+    if (terrain[t] !== W) {
+      const shore = terrain[t] !== X && beside(t, KIND_WATER);
+      return terrain[t] | (shore ? 0x40 : 0);
+    }
+    const depth = beside(t, KIND_IMPASSABLE)
+      ? 10
+      : Math.min(31, Math.floor((distance.get(t) ?? 0) / 2));
+    return (
+      depth | (ocean.has(t) ? 0x20 : 0) | (beside(t, KIND_LAND) ? 0x40 : 0)
+    );
+  });
 }
 
 describe("imageTerrain", () => {
@@ -150,6 +201,51 @@ describe("deriveTerrain", () => {
     // (0,0) is impassable; (0,1), second in createMiniMap's order, is the
     // first water.
     expect(terrain[0]).toBe(0x20 | 0x04);
+  });
+
+  test("follows its rules, applied tile by tile, on random maps", () => {
+    const random = new PseudoRandom(1);
+    for (let i = 0; i < 300; i++) {
+      const w = random.nextInt(1, 24);
+      const h = random.nextInt(1, 24);
+      const impassable = i % 2 === 0 ? 0 : 3;
+      // Mostly the same as the tile before, so there are bodies of all sizes.
+      const terrain = new Uint8Array(w * h);
+      for (let t = 0; t < terrain.length; t++) {
+        const kind = random.nextInt(0, 20);
+        terrain[t] =
+          t >= w && random.nextInt(0, 10) < 8
+            ? terrain[random.chance(2) ? t - 1 : t - w]
+            : kind < impassable
+              ? X
+              : kind < 14
+                ? W
+                : L | random.nextInt(0, 31);
+      }
+      const expected = deriveSlowly(terrain, w, h);
+      deriveTerrain(terrain, w, h);
+      expect([...terrain]).toEqual(expected);
+    }
+  });
+
+  test.each([199, 200])("follows them on open water, width %i", (w) => {
+    const h = 190;
+    const random = new PseudoRandom(w);
+    const terrain = new Uint8Array(w * h);
+    // Islands and impassable walls on the left, open water to the right.
+    for (let i = 0; i < 12; i++) {
+      const x = random.nextInt(0, 60);
+      const y = random.nextInt(0, h - 20);
+      const wall = i % 3 === 0;
+      for (let dy = 0; dy < 20; dy++) {
+        const start = (y + dy) * w + x;
+        terrain.fill(wall ? X : L | 7, start, start + (wall ? 2 : 13));
+      }
+    }
+    const expected = deriveSlowly(terrain, w, h);
+    deriveTerrain(terrain, w, h);
+    expect(Buffer.from(terrain).equals(Buffer.from(expected))).toBe(true);
+    expect(terrain[w * h - 1]).toBe(0x20 | 31);
   });
 
   test("reports each changed tile through `set` instead of writing", () => {
