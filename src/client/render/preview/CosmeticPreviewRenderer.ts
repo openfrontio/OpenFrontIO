@@ -655,12 +655,16 @@ export class CosmeticPreviewRenderer {
       preview.frameTick = frameTick;
     }
 
-    // One that can't be seen has no say in when the other loops.
     for (const preview of all) preview.wasShown = preview.isShown();
+    this.shareLoop(all);
+  }
+
+  /** The longer loop for both. One that can't be seen has no say in it. */
+  private shareLoop(all: CosmeticPreviewRenderer[]): void {
     const loops = all.map((p) => (p.wasShown ? p.loopSec() : 0));
-    for (const { ticker } of all)
+    for (const { ticker, clockMs } of all)
       if (ticker instanceof PreviewAnimationTicker)
-        ticker.setLoopSec(Math.max(...loops));
+        ticker.setLoopSec(Math.max(...loops), clockMs);
   }
 
   private loopSec(): number {
@@ -719,7 +723,7 @@ export class CosmeticPreviewRenderer {
    */
   private sceneTime(now: number): number {
     const all = this.inStep();
-    if (this.partner && this.hasOneAppeared(all)) this.playScene();
+    if (this.partner) this.lookWhoIsShown(all);
     const passed = Math.max(0, now - this.lastRenderMs);
     // Every one is asked, as that is also what gets it ready.
     const isWaiting = all.map((p) => p.isGettingReady()).includes(true);
@@ -730,15 +734,21 @@ export class CosmeticPreviewRenderer {
     return this.clockMs;
   }
 
-  /** Whether one of two in step can be seen again, and starts afresh with the other. */
-  private hasOneAppeared(all: CosmeticPreviewRenderer[]): boolean {
+  /**
+   * Of two in step, one that can be seen again starts both afresh. One that can't be
+   * any more leaves the other to carry on, in its own loop.
+   */
+  private lookWhoIsShown(all: CosmeticPreviewRenderer[]): void {
     let hasAppeared = false;
+    let hasGone = false;
     for (const preview of all) {
       const isShown = preview.isShown();
       if (isShown && !preview.wasShown) hasAppeared = true;
+      if (!isShown && preview.wasShown) hasGone = true;
       preview.wasShown = isShown;
     }
-    return hasAppeared;
+    if (hasAppeared) this.playScene();
+    else if (hasGone) this.shareLoop(all);
   }
 
   private isGettingReady(): boolean {

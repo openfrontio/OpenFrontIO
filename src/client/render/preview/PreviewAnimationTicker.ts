@@ -202,7 +202,7 @@ export class PreviewAnimationTicker {
 
   constructor(
     private config: PreviewAnimationConfig,
-    private readonly startTime = performance.now(),
+    private startTime = performance.now(),
   ) {}
 
   /**
@@ -215,10 +215,19 @@ export class PreviewAnimationTicker {
 
   /**
    * Loop every so many seconds, for a scene in step with another: a shorter one waits
-   * at its end. 0 is the scene's own loop.
+   * at its end. 0 is the scene's own loop. At `now` the scene carries on from where it
+   * is; one that is already past the end of its new loop starts the next.
    */
-  setLoopSec(loopSec: number): void {
+  setLoopSec(loopSec: number, now: number): void {
+    const before = this.loopSec || this.ownLoopSec;
+    const after = loopSec || this.ownLoopSec;
     this.loopSec = loopSec;
+    if (before === after || before === 0 || after === 0) return;
+    const elapsed = Math.max(0, (now - this.startTime) / 1000);
+    const loop = Math.floor(elapsed / before);
+    const time = elapsed % before;
+    const moved = time < after ? loop * after + time : (loop + 1) * after;
+    this.startTime = now - moved * 1000;
   }
 
   /** How long the scene takes until it starts again. 0 for one that stands still. */

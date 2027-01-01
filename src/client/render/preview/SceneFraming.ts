@@ -60,8 +60,11 @@ const SHIP: Framings = {
 /** Close up, a wake needs more room than its ship: see followPoint. */
 const WAKE: Framings = { ...SHIP, close: round(bay, 17.6, 27) };
 
+// The port is drawn round the middle of its tile. Close up it is this many tiles wide,
+// from its size in render-settings.json: iconSize x scale / iconGrowZoom.
+const PORT_WIDTH = (60 * 1.08) / 7;
 const BUILDINGS: Framings = {
-  close: round(coast, 9.6, 1),
+  close: round(coast, 9.6, PORT_WIDTH + 1),
   // All but the silo, which stands far to the north of the others.
   normal: box(2.4, coast.x - 68, coast.x + 72, coast.y - 65, coast.y + 13),
   // The silo too, and some of the neighbour's land in the east.

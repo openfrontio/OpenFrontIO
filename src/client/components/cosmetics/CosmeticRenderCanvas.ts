@@ -213,7 +213,11 @@ export class CosmeticRenderCanvas extends LitElement {
         : 1.0;
     this.isAutoZooming = false;
     if (config.mode !== "SKIN") return;
-    if (this.zoomLevel === "normal" && this.skinZoom !== 1.0) {
+    if (
+      this.zoomLevel === "normal" &&
+      this.skinZoom !== 1.0 &&
+      !this.hasDistances
+    ) {
       // Eases in from the plain distance.
       this.renderer.setZoomLevel("normal");
       this.targetZoom = this.skinZoom;

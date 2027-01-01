@@ -1331,6 +1331,27 @@ describe("two previews that play together", () => {
     expectTogether(atA, atB, 3);
   });
 
+  it.each([
+    ["while its blast plays", 0.6],
+    ["while it waits for the other", 1.9],
+  ])(
+    "goes back to its own loop when the longer one is hidden %s",
+    async (_, hiddenAfter) => {
+      const [, , , host] = await pair();
+      const [[first]] = await play(hiddenAfter);
+      const hiddenAt = frame;
+      Object.defineProperty(host.querySelector("canvas")!, "clientWidth", {
+        value: 0,
+        configurable: true,
+      });
+      const [alone] = await play(8);
+      // The blast that is playing ends as it would have: nothing starts again.
+      const end = first + loop(71) - frames(0.3);
+      expectAll([alone[0]], Math.max(end, hiddenAt) + frames(0.3));
+      expectAll(gaps(alone), loop(71), 3);
+    },
+  );
+
   describe("have the same moving colours", () => {
     const MOVING = ["structure", "unit", "trail", "spiral", "railroad"];
     /** The clock of each preview's passes, and what each pass counts from. */

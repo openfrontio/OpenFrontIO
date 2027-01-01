@@ -376,6 +376,20 @@ describe.each(each)("a preview of %s, %s", (_size, _mode, at, team) => {
   });
 });
 
+it.each([
+  ["narrow", [80, 173]],
+  ["low", [358, 80]],
+] as [string, Size][])(
+  "fits the whole port in a %s picture close up",
+  async (_, at) => {
+    const { renderer } = await mount("a building", at, "close");
+    const port = place(structures.find((s) => s.unitType === "Port")!);
+    const { zoom } = renderer.camera.getState();
+    const half = 30 * 1.08 * Math.max(1, zoom / 7);
+    expect(inside(renderer, port) * zoom).toBeGreaterThanOrEqual(half);
+  },
+);
+
 it.each(SIZES.map((at) => [at.join("x"), at] as const))(
   "shows both teams' land on far for everything, at %s",
   async (_, at) => {
