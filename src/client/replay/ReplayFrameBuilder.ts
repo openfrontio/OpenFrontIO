@@ -115,6 +115,7 @@ export class ReplayFrameBuilder {
       namesSnap: false,
       tileState: new Uint16Array(w * h),
       trailState: this.trails.getTrailState(),
+      trailSteps: null,
       spiralRibbons: this.spirals.getRibbons(),
       wakePaths: this.wakePaths.getPaths(),
       railroadState: this.railroads.railroadState,
@@ -189,6 +190,7 @@ export class ReplayFrameBuilder {
     this.structures.clear();
     this.populate(f, false);
     this.frame.changedTiles = null;
+    this.frame.changedTrailTiles = undefined;
     this.frame.structuresDirty = true;
     return this.frame;
   }
@@ -198,6 +200,7 @@ export class ReplayFrameBuilder {
     this.advanceRailroads(f.tick);
     this.populate(f, true);
     this.frame.changedTiles = f.changedTiles;
+    this.frame.changedTrailTiles = this.trails.changedTiles;
     return this.frame;
   }
 
@@ -213,6 +216,7 @@ export class ReplayFrameBuilder {
     this.populateNames(f);
 
     this.updateTrails(f.units, f.tick);
+    fd.trailSteps = this.trails.getTrailSteps();
     fd.trailDirtyRowMin = this.trails.dirtyRowMin;
     fd.trailDirtyRowMax = this.trails.dirtyRowMax;
     fd.railroadDirty = this.railroads.railroadDirty;
@@ -277,8 +281,9 @@ export class ReplayFrameBuilder {
       if (view === units) view = new Map(units);
       view.set(id, u);
     }
-    this.trails.update(view, tracked);
+    // The stamped line needs this tick's paths.
     this.wakePaths.update(view, tracked, tick);
+    this.trails.update(view, tracked, undefined, this.wakePaths);
     // The same units grow the spiral nuke ribbons.
     this.spirals.update(view, tracked);
     this.trailUnits = current;
@@ -296,6 +301,7 @@ export class ReplayFrameBuilder {
   /** What a player's boats need their recent path for, or null without a wake. */
   setBoatTrailPath(smallID: number, use: BoatPathUse | null): void {
     this.wakePaths.setLook(smallID, use);
+    if (use !== null) this.trails.makeSteps();
   }
 
   private advanceRailroads(tick: number): void {

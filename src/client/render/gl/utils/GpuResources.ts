@@ -9,7 +9,7 @@ import { createTexture2D } from "./GlUtils";
 
 export interface GPUResources {
   tileTex: WebGLTexture; // R16UI  — tile ownership + flags
-  trailTex: WebGLTexture; // R16UI  — trail owner (bits 0-11) + nuke bit (12)
+  trailTex: WebGLTexture; // R16UI  — trail owner (bits 0-11) + nuke bit (12) + steps bit (13)
   paletteTex: WebGLTexture; // RGBA32F — player colors
   borderTex: WebGLTexture; // RGBA8  — border type + defense + relation (G unused)
   heatTexA: WebGLTexture; // R8     — fallout heat ping-pong A

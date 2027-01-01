@@ -14,6 +14,11 @@
  * trail per death, which goes quadratic during MIRV strikes (hundreds of
  * long-trailed warheads dying in waves).
  *
+ * A nuke with one of the new trails, or a boat with a wake, also leaves, on each tile,
+ * which path it belongs to and how far along it the tile is: see TrailSteps, which is
+ * only made once a player has such a trail or wake (makeSteps). Bands and the fades
+ * follow from that.
+ *
  * Simpler than the original openfront-workspace TrailManager (no MotionPlanStore
  * dependency). Since we run in the main thread reading GameView directly, we
  * don't need plan-based reconstruction.
@@ -21,17 +26,22 @@
 
 import type { UnitState } from "../types";
 import { SMOOTHED_NUKE_TYPES } from "../types";
+import type { TrailPath, TrailPaths } from "./TrailPaths";
+import { TrailSteps } from "./TrailSteps";
 
 // Bit 12 of the trail texel flags a nuke trail (vs a boat trail); bits 0-11 are
 // the owner smallID. Must match the mask/shift in trail.frag.glsl (owner & 0xFFF,
 // (val >> 12) & 1). SMOOTHED_NUKE_TYPES is exactly the nuke trail set today.
 export const NUKE_TRAIL_BIT = 1 << 12;
+// Bit 13: the tile is in TrailSteps. So the many tiles that aren't cost nothing more.
+export const TRAIL_STEP_BIT = 1 << 13;
 
 interface UnitTrail {
   // Stamped texel value: owner smallID | (isNuke ? NUKE_TRAIL_BIT : 0).
   value: number;
   tiles: Set<number>;
   lastPosStamped: number; // tile ref of the last position we stamped
+  slot: number; // of its path, or 0 without one
 }
 
 export class TrailManager {
@@ -39,6 +49,8 @@ export class TrailManager {
   // Number of live trails claiming each tile — a texel is cleared only when
   // its count drops to zero.
   private readonly trailCounts: Uint16Array;
+  // Null until it is needed.
+  private trailSteps: TrailSteps | null = null;
   private readonly unitTrails = new Map<number, UnitTrail>();
   private readonly mapW: number;
 
@@ -54,6 +66,19 @@ export class TrailManager {
 
   getTrailState(): Uint16Array {
     return this.trailState;
+  }
+
+  /**
+   * Which path the line on a tile belongs to, and how far along it the tile is. Null
+   * until makeSteps() or the first unit with a path.
+   */
+  getTrailSteps(): TrailSteps | null {
+    return this.trailSteps;
+  }
+
+  /** Make what getTrailSteps() returns before the first unit needs it. */
+  makeSteps(): TrailSteps {
+    return (this.trailSteps ??= new TrailSteps());
   }
 
   /** Lowest row modified in the current tick. */
@@ -75,6 +100,7 @@ export class TrailManager {
     this._dirtyRowMin = Infinity;
     this._dirtyRowMax = -1;
     this._changedTiles.length = 0;
+    this.trailSteps?.clearChanged();
   }
 
   /** Clear all active unit trails and reset the state buffer. */
@@ -82,6 +108,7 @@ export class TrailManager {
     this.unitTrails.clear();
     this.trailState.fill(0);
     this.trailCounts.fill(0);
+    this.trailSteps?.clear();
     this._dirtyRowMin = Infinity;
     this._dirtyRowMax = -1;
     this._changedTiles.length = 0;
@@ -91,8 +118,15 @@ export class TrailManager {
    * Update trails from the current unit set. Stamps tiles between lastPos and
    * pos (bresenham) for each tracked unit, and clears tiles for units that
    * have disappeared (overlapping tiles get repainted from survivors).
+   *
+   * `paths`, of the nukes, and `boatPaths` must already have been updated for this tick.
    */
-  update(units: Map<number, UnitState>, trackedIds: number[]): void {
+  update(
+    units: Map<number, UnitState>,
+    trackedIds: number[],
+    paths?: TrailPaths,
+    boatPaths?: Pick<TrailPaths<unknown>, "get">,
+  ): void {
     this.clearDeadUnits(units);
     for (const id of trackedIds) {
       const unit = units.get(id);
@@ -101,19 +135,22 @@ export class TrailManager {
       let trail = this.unitTrails.get(id);
       if (!trail) {
         const value = unit.ownerID | (isNuke ? NUKE_TRAIL_BIT : 0);
-        trail = { value, tiles: new Set(), lastPosStamped: -1 };
+        trail = { value, tiles: new Set(), lastPosStamped: -1, slot: 0 };
         this.unitTrails.set(id, trail);
       }
       // Smoothed nukes render lastPos→pos interpolated per frame (UnitPass);
       // stamp their trail only up to lastPos so the tail never leads the
       // rendered missile.
       const head = isNuke ? unit.lastPos : unit.pos;
+      const path = (isNuke ? paths : boatPaths)?.get(id);
+      trail.slot = path?.slot ?? 0;
+      if (path) this.makeSteps();
       if (trail.lastPosStamped === -1) {
         // First sighting — just stamp the current head
-        this.claim(head, trail);
+        this.claim(head, trail, 0);
         trail.lastPosStamped = head;
       } else if (trail.lastPosStamped !== head) {
-        this.bresenham(trail.lastPosStamped, head, trail);
+        this.bresenham(trail.lastPosStamped, head, trail, path);
         trail.lastPosStamped = head;
       }
     }
@@ -126,30 +163,43 @@ export class TrailManager {
       // Release each tile: clear the texel only when the last claimant dies.
       // Tiles still claimed by a surviving trail keep their last-stamped value.
       for (const ref of trail.tiles) {
-        if (--this.trailCounts[ref] === 0) this.stamp(ref, 0);
+        if (--this.trailCounts[ref] === 0) this.stamp(ref, 0, 0, 0);
+        // Another path will get this slot, so nothing may still point to it.
+        else if (trail.slot > 0 && this.trailSteps!.slotAt(ref) === trail.slot)
+          this.stamp(ref, this.trailState[ref], 0, 0);
       }
     }
   }
 
   /** Stamp a tile for a trail, counting it once per trail for death cleanup. */
-  private claim(ref: number, trail: UnitTrail): void {
+  private claim(ref: number, trail: UnitTrail, step: number): void {
     if (!trail.tiles.has(ref)) {
       trail.tiles.add(ref);
       this.trailCounts[ref]++;
     }
-    this.stamp(ref, trail.value);
+    this.stamp(ref, trail.value, trail.slot, step);
   }
 
-  private stamp(ref: number, value: number): void {
-    if (this.trailState[ref] === value) return;
-    this.trailState[ref] = value;
+  private stamp(ref: number, value: number, slot: number, step: number): void {
+    const before = this.trailState[ref];
+    const after = slot > 0 ? value | TRAIL_STEP_BIT : value & ~TRAIL_STEP_BIT;
+    const isMoved =
+      ((before | after) & TRAIL_STEP_BIT) !== 0 &&
+      this.makeSteps().set(ref, slot, step);
+    if (before === after && !isMoved) return;
+    this.trailState[ref] = after;
     this._changedTiles.push(ref);
     const row = (ref / this.mapW) | 0;
     if (row < this._dirtyRowMin) this._dirtyRowMin = row;
     if (row > this._dirtyRowMax) this._dirtyRowMax = row;
   }
 
-  private bresenham(from: number, to: number, trail: UnitTrail): void {
+  private bresenham(
+    from: number,
+    to: number,
+    trail: UnitTrail,
+    path: TrailPath<unknown> | undefined,
+  ): void {
     const w = this.mapW;
     let x0 = from % w;
     let y0 = (from - x0) / w;
@@ -160,9 +210,13 @@ export class TrailManager {
     const sx = x0 < x1 ? 1 : -1;
     const sy = y0 < y1 ? 1 : -1;
     let err = dx + dy;
-    for (;;) {
+    // The path ends at `to`. Each tile here is an equal part of the way to there.
+    const count = Math.max(dx, -dy);
+    const perTile = path ? Math.hypot(dx, dy) / count : 0;
+    for (let i = 0; ; i++) {
       const ref = y0 * w + x0;
-      this.claim(ref, trail);
+      const step = path ? path.travelled - (count - i) * perTile : 0;
+      this.claim(ref, trail, Math.max(0, Math.round(step)));
       if (x0 === x1 && y0 === y1) break;
       const e2 = 2 * err;
       if (e2 >= dy) {
