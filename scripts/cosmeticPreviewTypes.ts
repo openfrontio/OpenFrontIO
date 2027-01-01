@@ -107,4 +107,83 @@ export declare function checkCardBackground(
   animation: unknown,
   options?: LayerSrcOptions,
 ): CardIssue[];
+
+type EffectType =
+  | "transportShipTrail"
+  | "nukeTrail"
+  | "nukeExplosion"
+  | "structures"
+  | "warship"
+  | "train"
+  | "railroad";
+
+type NukeExplosionType = "atom" | "hydro" | "mirvWarhead";
+
+/** One value for every bomb, or one each. */
+export type PerBomb<T> = T | Record<NukeExplosionType, T>;
+
+export interface EffectSetting {
+  key: string;
+  label: string;
+  help: string;
+  min: PerBomb<number>;
+  max: PerBomb<number>;
+  /** Guides sliders only: a value off the step is not refused. */
+  step: number;
+  default: PerBomb<number>;
+  integer?: true;
+  /** May be left out; the default is used. */
+  optional?: true;
+  /** Left out = every bomb. */
+  bombs?: readonly NukeExplosionType[];
+}
+
+export interface EffectStyle {
+  type: string;
+  label: string;
+  about: string;
+  /**
+   * No new effect may have this style; effects that have it keep it. This is
+   * about the style: a shop item's own \`retired\` says that the item left the
+   * shop, whatever its style.
+   */
+  retired?: true;
+  /** The bombs an effect with this style may be for. Left out = every bomb. */
+  bombs?: readonly NukeExplosionType[];
+  /** For a style with its own shader values, those are in shader order. */
+  settings: readonly EffectSetting[];
+}
+
+export interface EffectKind {
+  maxColors: number;
+  needsBomb?: true;
+  styles: readonly EffectStyle[];
+}
+
+/** Every setting of every cosmetic effect. */
+export declare const EFFECT_SETTINGS: Record<EffectType, EffectKind>;
+
+export declare function effectStyle(
+  effectType: EffectType,
+  type: string,
+): EffectStyle | undefined;
+
+export declare function perBomb<T>(
+  value: PerBomb<T>,
+  bomb: NukeExplosionType,
+): T;
+
+/**
+ * Check an effect's attributes against EFFECT_SETTINGS. On success, returns a
+ * copy without the leftovers of other styles and bombs. \`stored\` is what an
+ * existing effect holds now: only one already stored with a retired style may
+ * have it.
+ */
+export declare function checkEffectAttributes(
+  effectType: EffectType,
+  attributes: unknown,
+  stored?: Record<string, unknown> | null,
+):
+  | { ok: true; attributes: Record<string, unknown> }
+  | { ok: false; error: string };
 `;
