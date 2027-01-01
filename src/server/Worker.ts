@@ -56,7 +56,7 @@ import {
   verifyJoin,
 } from "./JoinVerify";
 import { getUserMe, userMeFailureClose, verifyClientToken } from "./jwt";
-import { levelBadgeForPlayer } from "./LevelBadge";
+import { decoyLevelBadge, levelBadgeForPlayer } from "./LevelBadge";
 import { boostScheduledLobby } from "./LobbyBoost";
 import { registerLobbyInfoRoute } from "./LobbyInfoRoute";
 import {
@@ -1030,7 +1030,8 @@ export async function startWorker() {
           trusted = result.response.player.trustTier === "trusted";
           scenarioEditor = result.response.player.scenarioEditor === true;
           // Display-only: the roster badge comes from this lookup alone, never
-          // from the join message. None when the player hides their level.
+          // from the join message. A made-up one when the player hides their
+          // level.
           levelBadge = levelBadgeForPlayer(result.response.player);
           cardRefs = result.response.player.card;
           staffRole = staffRoleForJoin(result.response.player);
@@ -1133,7 +1134,9 @@ export async function startWorker() {
         const { anonymized, hideClanTagInTeams, hideCard } =
           parseClientAnonymize(clientMsg.cosmetics?.anonymize);
         if (anonymized) {
-          levelBadge = undefined;
+          // A made-up badge, no higher than the real one, so the roster has
+          // no gap to spot (LevelBadge.ts).
+          levelBadge = levelBadge && decoyLevelBadge(levelBadge);
           if (cosmeticResult.cosmetics.verified) {
             delete cosmeticResult.cosmetics.verified;
           }

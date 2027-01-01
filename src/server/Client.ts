@@ -65,8 +65,9 @@ export class Client {
     // Likewise client-reported and unverified; metric dimension only.
     public readonly device: ClientDevice | "unknown" = "unknown",
     // From the server's /users/@me lookup at join (levelBadgeForPlayer);
-    // undefined for guests, players who hide their level, or when the API sent
-    // no progress. Display-only.
+    // A made-up one, never above the real rank, for players who hide their
+    // level or join anonymized; undefined for guests and accounts with no
+    // progress. Display-only.
     public readonly levelBadge: LevelBadge | undefined = undefined,
     // The player's card as checked at join (resolveCard); undefined without
     // the card. Display-only. A pre-start reconnect may only take its staff

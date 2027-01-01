@@ -1,29 +1,50 @@
 import { Progress } from "@openfront/shared/ApiSchemas";
-import { LevelBadge, packLevelBadge } from "@openfront/shared/LevelBadgeWire";
+import {
+  LEVEL_BADGE_MAX_LEVEL,
+  LevelBadge,
+  packLevelBadge,
+} from "@openfront/shared/LevelBadgeWire";
+
+// Prestige 1, level 99: the highest a decoy goes, whatever the real rank.
+const DECOY_MAX_RANK = 2 * LEVEL_BADGE_MAX_LEVEL - 1;
 
 // The roster's level badge for a joining player, from the `player` of the game
-// server's own /users/@me lookup — never from anything the client sent. No
-// badge when the player chose to hide their level (`levelHidden`); an API
-// without the setting omits the field, which reads as shown.
+// server's own /users/@me lookup — never from anything the client sent. An API
+// without the `levelHidden` setting omits the field, which reads as shown.
 //
-// Nor for a brand-new player (level 1, no prestige). A missing badge is
-// otherwise a tell: it marks someone who hides their level or plays under an
-// anonymous name, which is whom a stream sniper is looking for. A player has
-// no progress until their first scored game and a single game almost always
-// levels them up, so "no badge" now also covers every new account, and those
-// players are never left out of anything that matters. A prestiged player is
-// back at level 1 too, but keeps their badge: the prestige is the show.
-export function levelBadgeForPlayer(player: {
-  progress?: Progress;
-  levelHidden?: boolean;
-}): LevelBadge | undefined {
-  if (player.levelHidden === true) return undefined;
-  const badge = levelBadgeFromProgress(player.progress);
-  return badge !== undefined && isNewPlayer(badge) ? undefined : badge;
+// A player who hides their level still gets a badge, a made-up one no higher
+// than their real rank (decoyLevelBadge): a missing badge marks someone who
+// hides their level or plays anonymously, which is whom a stream sniper is
+// looking for. No badge only for a player with no progress to hide (a guest,
+// a brand-new account, an API with progression off).
+export function levelBadgeForPlayer(
+  player: { progress?: Progress; levelHidden?: boolean },
+  random: () => number = Math.random,
+): LevelBadge | undefined {
+  const real = levelBadgeFromProgress(player.progress);
+  if (real === undefined) return undefined;
+  return player.levelHidden === true ? decoyLevelBadge(real, random) : real;
 }
 
-function isNewPlayer(badge: LevelBadge): boolean {
-  return badge.level === 1 && badge.prestige === 0 && !badge.legend;
+// A made-up badge in place of a real one, never above it and never above
+// prestige 1. Rank is prestige * 100 + level, so level 34 at prestige 1 is
+// rank 134. The decoy is a whole number drawn evenly from 1..rank (at most
+// 199), shown the same way: 1..100 is that level at prestige 0, 101..199 is
+// prestige 1. It is drawn once at join, so it stays the same for the whole
+// lobby. Never a legend. Display-only, like every roster badge.
+export function decoyLevelBadge(
+  real: LevelBadge,
+  random: () => number = Math.random,
+): LevelBadge {
+  const rank = real.prestige * LEVEL_BADGE_MAX_LEVEL + real.level;
+  const top = Math.min(rank, DECOY_MAX_RANK);
+  const pick = 1 + Math.floor(random() * top);
+  const prestige = Math.floor((pick - 1) / LEVEL_BADGE_MAX_LEVEL);
+  return {
+    level: pick - prestige * LEVEL_BADGE_MAX_LEVEL,
+    prestige,
+    legend: false,
+  };
 }
 
 // The badge from a /users/@me `progress`. Undefined (no badge) when there is

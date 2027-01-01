@@ -13,6 +13,7 @@ import {
 } from "@openfront/shared/ZbinWire";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  decoyLevelBadge,
   levelBadgeForPlayer,
   levelBadgeFromProgress,
 } from "../../src/server/LevelBadge";
@@ -122,14 +123,22 @@ describe("levelBadgeForPlayer: hide my level", () => {
       const me = userMe({ progress, levelHidden: bad });
       expect(me.player.levelHidden).toBe(true);
       expect(me.player.progress).toBeDefined();
-      // Fails closed: no badge for a setting that can't be read.
-      expect(levelBadgeForPlayer(me.player)).toBeUndefined();
+      // Fails closed: the real level is not sent for a setting that can't be read.
+      expect(levelBadgeForPlayer(me.player, () => 0)).toEqual({
+        level: 1,
+        prestige: 0,
+        legend: false,
+      });
     }
   });
 
-  it("stamps nothing when the player hides their level", () => {
+  it("stamps a made-up badge, not the real one, when the player hides their level", () => {
     const me = userMe({ progress, levelHidden: true });
-    expect(levelBadgeForPlayer(me.player)).toBeUndefined();
+    expect(levelBadgeForPlayer(me.player, () => 0)).toEqual({
+      level: 1,
+      prestige: 0,
+      legend: false,
+    });
   });
 
   it("stamps the badge when the level is shown", () => {
@@ -149,51 +158,18 @@ describe("levelBadgeForPlayer: hide my level", () => {
     });
   });
 
-  // A missing badge would otherwise single out players who hide their level
-  // or play anonymously; brand-new accounts share it so it says nothing.
-  describe("a brand-new player (level 1, no prestige)", () => {
-    const fresh = {
-      ...progress,
-      level: 1,
-      prestige: 0,
-      legend: false,
-      xpInLevel: 0,
-    };
-
-    it("is left off the roster, like a hidden level", () => {
-      expect(
-        levelBadgeForPlayer(userMe({ progress: fresh }).player),
-      ).toBeUndefined();
-      expect(
-        levelBadgeForPlayer(
-          userMe({ progress: fresh, levelHidden: false }).player,
-        ),
-      ).toBeUndefined();
-    });
-
-    it("is left off even with XP banked towards level 2", () => {
-      expect(
-        levelBadgeForPlayer(
-          userMe({ progress: { ...fresh, xpInLevel: 99 } }).player,
-        ),
-      ).toBeUndefined();
-    });
-
-    it("keeps level 2", () => {
-      expect(
-        levelBadgeForPlayer(
-          userMe({ progress: { ...fresh, level: 2 } }).player,
-        ),
-      ).toEqual({ level: 2, prestige: 0, legend: false });
-    });
-
-    it("keeps a prestiged player, who is back at level 1", () => {
-      expect(
-        levelBadgeForPlayer(
-          userMe({ progress: { ...fresh, prestige: 1 } }).player,
-        ),
-      ).toEqual({ level: 1, prestige: 1, legend: false });
-    });
+  it("a real level 1 player keeps their badge, hidden or not", () => {
+    const fresh = { ...progress, level: 1, prestige: 0, xpInLevel: 0 };
+    const one = { level: 1, prestige: 0, legend: false };
+    expect(levelBadgeForPlayer(userMe({ progress: fresh }).player)).toEqual(
+      one,
+    );
+    // Rank 1 leaves only 1 to draw.
+    expect(
+      levelBadgeForPlayer(
+        userMe({ progress: fresh, levelHidden: true }).player,
+      ),
+    ).toEqual(one);
   });
 
   it("still stamps nothing without progress, hidden or not", () => {
@@ -203,7 +179,7 @@ describe("levelBadgeForPlayer: hide my level", () => {
     ).toBeUndefined();
   });
 
-  it("a hidden player's entry carries no badge on the wire, for anyone", () => {
+  it("a hidden player's entry carries a made-up badge on the wire, for anyone", () => {
     const game = makeGame({ config: { gameType: GameType.Private } });
     game.joinClient(
       makeClient({
@@ -212,6 +188,7 @@ describe("levelBadgeForPlayer: hide my level", () => {
         publicId: "hide-pub",
         levelBadge: levelBadgeForPlayer(
           userMe({ progress, levelHidden: true }).player,
+          () => 0,
         ),
       }),
     );
@@ -229,8 +206,66 @@ describe("levelBadgeForPlayer: hide my level", () => {
         undefined,
       );
       if (back.type !== "lobby_info") throw new Error("wrong type");
-      expect(byId(back.lobby, "hide0001")).not.toHaveProperty("levelBadge");
+      expect(badgeOf(back.lobby, "hide0001")).toEqual({
+        level: 1,
+        prestige: 0,
+        legend: false,
+      });
     }
+  });
+});
+
+describe("decoy badge for a player who hides their level", () => {
+  const real = (level: number, prestige: number, legend = false) => ({
+    level,
+    prestige,
+    legend,
+  });
+
+  it("draws a rank from 1 up to the real one: above 100 means prestige", () => {
+    // Level 34 at prestige 1 is rank 134.
+    expect(decoyLevelBadge(real(34, 1), () => 0)).toEqual(real(1, 0));
+    expect(decoyLevelBadge(real(34, 1), () => 99.5 / 134)).toEqual(
+      real(100, 0),
+    );
+    expect(decoyLevelBadge(real(34, 1), () => 100.5 / 134)).toEqual(real(1, 1));
+    expect(decoyLevelBadge(real(34, 1), () => 0.999999)).toEqual(real(34, 1));
+  });
+
+  it("never goes above the real rank or prestige 1, and never a legend", () => {
+    for (const r of [real(1, 0), real(34, 1), real(100, 0), real(57, 4)]) {
+      const rank = Math.min(r.prestige * 100 + r.level, 199);
+      const seen = new Set<number>();
+      for (let i = 0; i < 3000; i++) {
+        const d = decoyLevelBadge(r);
+        const dRank = d.prestige * 100 + d.level;
+        expect(dRank).toBeGreaterThanOrEqual(1);
+        expect(dRank).toBeLessThanOrEqual(rank);
+        expect(d.level).toBeGreaterThanOrEqual(1);
+        expect(d.level).toBeLessThanOrEqual(100);
+        expect(d.legend).toBe(false);
+        expect(packLevelBadge(d)).toBeDefined();
+        seen.add(dRank);
+      }
+      expect(seen.size).toBeGreaterThan(Math.min(rank, 100) / 2);
+    }
+  });
+
+  it("a higher prestige player draws from 1..199, prestige 0 or 1", () => {
+    expect(decoyLevelBadge(real(57, 4), () => 0.999999)).toEqual(real(99, 1));
+    expect(decoyLevelBadge(real(100, 10, true), () => 0.999999)).toEqual(
+      real(99, 1),
+    );
+  });
+
+  it("a level 1 player can only show level 1", () => {
+    expect(decoyLevelBadge(real(1, 0), () => 0.7)).toEqual(real(1, 0));
+  });
+
+  it("a player with no progress still gets no badge, hidden or not", () => {
+    expect(levelBadgeForPlayer(userMe({ levelHidden: true }).player)).toBe(
+      undefined,
+    );
   });
 });
 
@@ -347,7 +382,7 @@ describe("lobby roster carries the server-stamped badge", () => {
     for (const c of info.clients!) expect(c.levelBadge).toBeUndefined();
   });
 
-  it("names on: a hidden player's entry has no badge, even in the public HTTP view", () => {
+  it("names on: a hidden player's entry has a made-up badge, even in the public HTTP view", () => {
     const game = lobby();
     game.joinClient(
       makeClient({
@@ -356,13 +391,18 @@ describe("lobby roster carries the server-stamped badge", () => {
         publicId: "hide-pub",
         levelBadge: levelBadgeForPlayer(
           userMe({ progress, levelHidden: true }).player,
+          () => 0,
         ),
       }),
     );
     for (const viewer of [undefined, "hide0001", "vet00001"]) {
       const info = game.gameInfo(viewer);
       expect(byId(info, "hide0001").username).toBe("Hider");
-      expect(byId(info, "hide0001").levelBadge).toBeUndefined();
+      expect(badgeOf(info, "hide0001")).toEqual({
+        level: 1,
+        prestige: 0,
+        legend: false,
+      });
       expect(badgeOf(info, "vet00001")).toEqual(VET);
     }
   });
