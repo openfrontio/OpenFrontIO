@@ -141,8 +141,7 @@
       button.bg-malibu-blue,
       button.bg-aquarius,
       button.bg-bright-blue,
-      button.bg-blue-600,
-      .btn-primary
+      button.bg-blue-600
     ):not(:disabled) {
     background-image: linear-gradient(180deg, #fde68a 0%, #f0b429 100%);
     color: #1c1503;

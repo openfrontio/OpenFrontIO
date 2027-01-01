@@ -258,9 +258,7 @@ import "./components/PlayPage";
 import "./components/baseComponents/Button";
 import "./components/baseComponents/Modal";
 import "./styles.css";
-import "./styles/core/typography.css";
 import "./styles/core/variables.css";
-import "./styles/layout/container.css";
 import "./styles/layout/header.css";
 
 type RampUserProfile = { format: "UUP1"; heid: { sha256: string } };
@@ -1576,23 +1574,6 @@ class Client {
         window.location.pathname + window.location.search,
       );
     }
-
-    function updateSliderProgress(slider: HTMLInputElement) {
-      const percent =
-        ((Number(slider.value) - Number(slider.min)) /
-          (Number(slider.max) - Number(slider.min))) *
-        100;
-      slider.style.setProperty("--progress", `${percent}%`);
-    }
-
-    document
-      .querySelectorAll<HTMLInputElement>(
-        "#bots-count, #private-lobby-bots-count",
-      )
-      .forEach((slider) => {
-        updateSliderProgress(slider);
-        slider.addEventListener("input", () => updateSliderProgress(slider));
-      });
   }
 
   /**

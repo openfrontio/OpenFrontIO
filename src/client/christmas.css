@@ -91,9 +91,7 @@
     --xmas-red: #991b1b;
     --xmas-red-bright: #b91c1c;
     --xmas-red-hover: #dc2626;
-    --xmas-red-dark: #7f1d1d;
     --xmas-gold: #fbbf24;
-    --xmas-gold-deep: #b45309;
     --xmas-snow: #f8fafc;
     --xmas-pine-surface: rgba(10, 26, 22, 0.92);
     --xmas-pine-border: rgba(248, 250, 252, 0.14);
@@ -314,8 +312,7 @@
       button.bg-malibu-blue,
       button.bg-aquarius,
       button.bg-bright-blue,
-      button.bg-blue-600,
-      .btn-primary
+      button.bg-blue-600
     ):not(
       :disabled,
       #game-settings *,
@@ -326,8 +323,7 @@
       chat-modal *,
       multi-tab-modal *,
       alert-frame *
-    ),
-  :where(body.christmas-theme:not(.in-game)) #play-btn:not(:disabled) {
+    ) {
     background-color: var(--xmas-evergreen-dark);
     background-image: linear-gradient(180deg, #166534 0%, #14532d 100%);
     color: #ffffff;
@@ -342,8 +338,7 @@
       button.bg-malibu-blue,
       button.bg-aquarius,
       button.bg-bright-blue,
-      button.bg-blue-600,
-      .btn-primary
+      button.bg-blue-600
     ):hover:not(
       :disabled,
       #game-settings *,
@@ -354,8 +349,7 @@
       chat-modal *,
       multi-tab-modal *,
       alert-frame *
-    ),
-  :where(body.christmas-theme:not(.in-game)) #play-btn:hover:not(:disabled) {
+    ) {
     background-color: var(--xmas-evergreen);
     background-image: linear-gradient(180deg, #15803d 0%, #166534 100%);
     color: #ffffff;
