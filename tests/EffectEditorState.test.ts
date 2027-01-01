@@ -137,7 +137,10 @@ describe("EFFECT_EDITOR_TYPES", () => {
     ]);
     expect(EFFECT_EDITOR_TYPES.nukeExplosion).toHaveLength(25);
     expect(EFFECT_EDITOR_TYPES.nukeExplosion).toEqual(
-      EFFECT_SETTINGS.nukeExplosion.styles.map((style) => style.type),
+      EFFECT_SETTINGS.nukeExplosion.styles
+        .map((style) => style.type)
+        // The catalogue doesn't take Classic yet.
+        .filter((type) => type !== "classic"),
     );
   });
 

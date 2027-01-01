@@ -1,21 +1,42 @@
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { Config } from "@openfront/engine-lib/configuration/Config";
+import { NukeExplosionAttributesSchema } from "@openfront/shared/CosmeticSchemas";
 import {
-  type EffectType,
-  NukeExplosionAttributesSchema,
-} from "@openfront/shared/CosmeticSchemas";
-import {
+  BADGE_LOOKS,
+  BOAT_SPRITES,
+  BOAT_WAKES_LIVE,
+  BUILDING_LOOKS_LIVE,
   checkEffectAttributes,
+  DRAWN_BUILDING_LOOKS,
   EFFECT_SETTINGS,
   effectStyle,
+  type EffectType,
   FINE_STYLES,
+  isBadgeLook,
+  isBuildingLook,
+  isDrawnBuildingLook,
   isKnobStyle,
   isNewExplosionStyle,
+  isNukeTrailStyle,
+  isWakeStyle,
+  maxColorsOf,
   NEW_EXPLOSION_STYLES,
+  NUKE_SPRITES,
+  NUKE_TRAIL_STYLES,
+  NUKE_TRAILS_LIVE,
   offersBomb,
   perBomb,
   readSetting,
+  type SpriteAttributes,
+  SPRITES_LIVE,
+  WAKE_STYLES,
 } from "@openfront/shared/EffectSettings";
+import {
+  BOMB_DRAWINGS,
+  SHIP_LOOKS,
+  TRACK_LOOKS,
+  TRAIN_LOOKS,
+} from "@openfront/shared/UnitLooks";
 import { describe, expect, test } from "vitest";
 
 const BOMBS = ["atom", "hydro", "mirvWarhead"] as const;
@@ -36,7 +57,8 @@ function defaults(
   bomb: Bomb = "atom",
 ): Record<string, unknown> {
   const style = effectStyle(effectType, type)!;
-  const out: Record<string, unknown> = { type, colors: ["#ff0000"] };
+  const colors = Array<string>(style.colors ?? 1).fill("#ff0000");
+  const out: Record<string, unknown> = { type, colors };
   if (EFFECT_SETTINGS[effectType].needsBomb) out.nukeType = bomb;
   for (const s of style.settings) {
     if (s.bombs && !s.bombs.includes(bomb)) continue;
@@ -48,6 +70,10 @@ function defaults(
 const boil = defaults("nukeExplosion", "boil");
 /** The styles that were on sale before the others, and can't be made now. */
 const OLD = ["shockwave", "sparkles", "embers"] as const;
+/** The same for nuke trails. */
+const OLD_TRAILS = ["gradient", "transition", "spiral"] as const;
+/** The same for boat trails. */
+const OLD_WAKES = ["gradient", "transition"] as const;
 const PIXELS = ["pixelsSlam", "pixelsSplit", "pixelsSurge"] as const;
 /** The new styles with a pixel size and three settings of their own. */
 const PICTURES = NEW_EXPLOSION_STYLES.filter((type) =>
@@ -60,29 +86,53 @@ const check = (attributes: unknown, stored?: Record<string, unknown>) =>
 const refused = (error: string) => ({ ok: false, error });
 
 describe("EFFECT_SETTINGS", () => {
-  test("lists the 25 explosion styles", () => {
+  test("lists the 26 explosion styles", () => {
     const types = EFFECT_SETTINGS.nukeExplosion.styles.map((s) => s.type);
-    expect(types).toEqual([...OLD, ...NEW_EXPLOSION_STYLES]);
-    expect(types).toHaveLength(25);
+    expect(types).toEqual([...OLD, "classic", ...NEW_EXPLOSION_STYLES]);
+    expect(types).toHaveLength(26);
     // The three Pixels sit together in every list.
-    expect(types.slice(5, 8)).toEqual(PIXELS);
+    expect(types.slice(6, 9)).toEqual(PIXELS);
+  });
+
+  test("has Classic for every bomb, with two colours and no settings", () => {
+    expect(effectStyle("nukeExplosion", "classic")).toEqual({
+      type: "classic",
+      label: "Classic",
+      about: "The game's normal explosion in your own colours.",
+      maxColors: 2,
+      settings: [],
+    });
+  });
+
+  test("takes a style's own colour limit, or else the kind's", () => {
+    expect(maxColorsOf("nukeExplosion", "classic")).toBe(2);
+    expect(maxColorsOf("nukeExplosion", "boil")).toBe(4);
+    expect(maxColorsOf("nukeExplosion", "shockwave")).toBe(4);
+    expect(maxColorsOf("warship", "gradient")).toBe(8);
+    expect(maxColorsOf("nukeExplosion", "nope")).toBe(4);
   });
 
   test("retires the three old styles, and names the new ones after them", () => {
     const styles = EFFECT_SETTINGS.nukeExplosion.styles;
-    expect(styles.slice(0, 6).map((s) => [s.type, s.label])).toEqual([
+    expect(styles.slice(0, 7).map((s) => [s.type, s.label])).toEqual([
       ["shockwave", "Shockwave (old)"],
       ["sparkles", "Sparkles (old)"],
       ["embers", "Embers (old)"],
+      ["classic", "Classic"],
       ["shockwaveRing", "Shockwave"],
       ["sparklesStars", "Sparkles"],
       ["pixelsSlam", "Pixels slam"],
     ]);
-    const retired = Object.values(EFFECT_SETTINGS)
-      .flatMap((kind) => kind.styles)
-      .filter((s) => s.retired);
-    expect(retired.map((s) => s.type)).toEqual(OLD);
-    expect(new Set(styles.map((s) => s.label)).size).toBe(25);
+    const retired = Object.entries(EFFECT_SETTINGS).flatMap(
+      ([kind, { styles }]) =>
+        styles.filter((s) => s.retired).map((s) => [kind, s.type]),
+    );
+    expect(retired).toEqual([
+      ...OLD_WAKES.map((type) => ["transportShipTrail", type]),
+      ...OLD_TRAILS.map((type) => ["nukeTrail", type]),
+      ...OLD.map((type) => ["nukeExplosion", type]),
+    ]);
+    expect(new Set(styles.map((s) => s.label)).size).toBe(26);
   });
 
   test("limits only Sparkles and Fireworks willow to some bombs", () => {
@@ -205,8 +255,8 @@ describe("EFFECT_SETTINGS", () => {
       "Bands of colour move along the trail.",
       "The whole trail changes colour.",
     ];
-    expect(abouts("transportShipTrail")).toEqual(trail);
-    expect(abouts("nukeTrail")).toEqual([
+    expect(abouts("transportShipTrail").slice(0, 2)).toEqual(trail);
+    expect(abouts("nukeTrail").slice(0, 3)).toEqual([
       ...trail,
       "Strands twist around the flight path.",
     ]);
@@ -216,7 +266,7 @@ describe("EFFECT_SETTINGS", () => {
       ["train", "train"],
       ["railroad", "stretch of track"],
     ] as const)
-      expect(abouts(effectType)).toEqual([
+      expect(abouts(effectType).slice(0, 2)).toEqual([
         `Bands slide across the ${thing}.`,
         `The whole ${thing} changes colour.`,
       ]);
@@ -482,6 +532,7 @@ describe("EFFECT_SETTINGS", () => {
       effectStyle("nukeExplosion", type)!.settings.find((s) => s.key === key)!
         .label;
     for (const { type } of EFFECT_SETTINGS.nukeExplosion.styles) {
+      if (type === "classic") continue; // it has none
       expect(label(type, "size")).toBe("Diameter (tiles)");
       expect(label(type, "speed")).toBe("Playback speed");
     }
@@ -617,11 +668,11 @@ describe("EFFECT_SETTINGS", () => {
     }
   });
 
-  test("tells the new explosion styles from the three old ones", () => {
+  test("tells the new explosion styles from the three old ones and Classic", () => {
     for (const type of NEW_EXPLOSION_STYLES) {
       expect(isNewExplosionStyle({ type })).toBe(true);
     }
-    for (const type of OLD) {
+    for (const type of [...OLD, "classic"]) {
       expect(isNewExplosionStyle({ type })).toBe(false);
     }
   });
@@ -629,16 +680,17 @@ describe("EFFECT_SETTINGS", () => {
   test("offers the styles today's editors offer for the other effects", () => {
     const types = (t: EffectType) =>
       EFFECT_SETTINGS[t].styles.map((s) => s.type);
-    expect(types("nukeTrail")).toEqual(["gradient", "transition", "spiral"]);
-    for (const t of [
-      "transportShipTrail",
-      "structures",
-      "warship",
-      "train",
-      "railroad",
-    ] as const) {
-      expect(types(t)).toEqual(["gradient", "transition"]);
-    }
+    expect(types("nukeTrail")).toEqual([...OLD_TRAILS, ...NUKE_TRAIL_STYLES]);
+    const both = ["gradient", "transition"];
+    expect(types("transportShipTrail")).toEqual([...OLD_WAKES, ...WAKE_STYLES]);
+    expect(types("structures")).toEqual([
+      ...both,
+      ...BADGE_LOOKS,
+      ...DRAWN_BUILDING_LOOKS,
+    ]);
+    expect(types("warship")).toEqual([...both, ...SHIP_LOOKS]);
+    expect(types("train")).toEqual([...both, ...TRAIN_LOOKS]);
+    expect(types("railroad")).toEqual([...both, ...TRACK_LOOKS]);
   });
 
   test.each(everyStyle)(
@@ -767,6 +819,43 @@ describe("checkEffectAttributes", () => {
     expect(check({ ...base, dither: undefined }).ok).toBe(true);
   });
 
+  describe("Classic", () => {
+    const classic = { type: "classic", colors: ["#fff", "#000"] };
+
+    test.each(BOMBS)("takes one or two colours for %s", (nukeType) => {
+      for (const colors of [["#fff"], ["#fff", "#000"]]) {
+        const attributes = { ...classic, nukeType, colors };
+        expect(check(attributes)).toEqual({ ok: true, attributes });
+      }
+    });
+
+    test("refuses a third colour, or none", () => {
+      const item = { ...classic, nukeType: "atom" };
+      expect(check({ ...item, colors: ["#fff", "#000", "#f00"] })).toEqual(
+        refused("At most 2 colours"),
+      );
+      expect(check({ ...item, colors: [] })).toEqual(
+        refused("Add at least one colour"),
+      );
+    });
+
+    test("drops the settings of the style it had before", () => {
+      const before = { ...boil, ...classic };
+      expect(check(before)).toEqual({
+        ok: true,
+        attributes: { ...classic, nukeType: "atom" },
+      });
+    });
+  });
+
+  test("refuses a fifth colour on the other explosions", () => {
+    const colors = ["#fff", "#000", "#f00", "#0f0"];
+    expect(check({ ...boil, colors }).ok).toBe(true);
+    expect(check({ ...boil, colors: [...colors, "#00f"] })).toEqual(
+      refused("At most 4 colours"),
+    );
+  });
+
   test("refuses an unknown setting", () => {
     expect(check({ ...boil, sparkle: 1 })).toEqual(
       refused('Unknown setting "sparkle"'),
@@ -850,7 +939,7 @@ describe("checkEffectAttributes", () => {
   });
 
   test("allows eight colours away from explosions, and any text", () => {
-    const trail = defaults("nukeTrail", "gradient");
+    const trail = defaults("nukeTrail", "trailGradient");
     const colors = Array<string>(8).fill("not a colour");
     expect(checkEffectAttributes("nukeTrail", { ...trail, colors }).ok).toBe(
       true,
@@ -943,7 +1032,13 @@ describe("checkEffectAttributes", () => {
   });
 
   test("has no classic setting any more", () => {
-    expect(JSON.stringify(EFFECT_SETTINGS)).not.toMatch(/classic/i);
+    // The style of that name is something else.
+    for (const [, effectType, type] of everyStyle) {
+      for (const { key } of effectStyle(effectType as EffectType, type)!
+        .settings) {
+        expect(key, type).not.toMatch(/classic/i);
+      }
+    }
     for (const type of ["shockwave", "shockwaveRing"]) {
       const item = defaults("nukeExplosion", type);
       expect(check({ ...item, classic: true }, item)).toEqual(
@@ -955,6 +1050,911 @@ describe("checkEffectAttributes", () => {
       NukeExplosionAttributesSchema.parse({ ...old, classic: true }),
     ).toEqual(old);
   });
+});
+
+describe("the nuke trails", () => {
+  const checkTrail = (attributes: unknown, stored?: Record<string, unknown>) =>
+    checkEffectAttributes("nukeTrail", attributes, stored);
+  const WHOLE = { step: 1, integer: true };
+  const spin = (value: number) => [
+    "rotationSpeed",
+    -6,
+    value,
+    6,
+    { step: 0.1 },
+  ];
+
+  // key, min, default, max, then the rest.
+  const ROWS: Record<string, unknown[][]> = {
+    trailLine: [["bandLength", 2, 5, 60, WHOLE]],
+    trailFade: [["fadeLength", 60, 175, 300, WHOLE]],
+    trailSpiral: [
+      ["radius", 1, 5, 10, { step: 0.5 }],
+      ["strands", 1, 2, 8, WHOLE],
+      spin(2.5),
+    ],
+    trailWrap: [["spacing", 12, 16, 24, WHOLE]],
+    trailGradient: [["length", 80, 101, 125, WHOLE]],
+    // No radius: when small, one of the three strands can't be seen.
+    trailSparkSpiral: [spin(2), ["sparkSpacing", 10, 13, 20, WHOLE]],
+    trailCrystal: [
+      ["spacing", 11, 13, 15, WHOLE],
+      ["blade", 10, 13, 15, WHOLE],
+      ["base", 6, 7, 9, WHOLE],
+    ],
+    trailCinder: [
+      ["spacing", 7, 8, 10, WHOLE],
+      ["puff", 8, 9, 10, WHOLE],
+      ["lift", 4, 7, 11, WHOLE],
+    ],
+    trailThunder: [
+      ["spacing", 16, 19, 23, WHOLE],
+      ["reach", 7, 9, 11, WHOLE],
+      ["width", 4, 5, 6, WHOLE],
+    ],
+    trailPixels: [
+      ["spacing", 8, 9, 10, WHOLE],
+      ["spread", 9, 12, 15, WHOLE],
+      ["block", 4, 5, 6, WHOLE],
+    ],
+    trailStepped: [["length", 100, 145, 145, WHOLE]],
+    trailCrackle: [["spread", 0.6, 1, 1.2, { step: 0.05 }]],
+    trailGhostSmoke: [["puff", 0.7, 1, 1.2, { step: 0.05 }]],
+    trailDataBars: [["slide", 2, 5, 8, WHOLE]],
+    trailPetals: [["spread", 0.6, 1, 1.2, { step: 0.05 }]],
+    trailTransition: [["frequency", 0, 0.6, 2, { step: 0.1 }]],
+  };
+
+  test("are off, and in order with Transition last", () => {
+    expect(NUKE_TRAILS_LIVE).toBe(false);
+    expect(NUKE_TRAIL_STYLES).toEqual(Object.keys(ROWS));
+  });
+
+  test.each(Object.entries(ROWS))("%s has its settings", (type, rows) => {
+    const { settings, retired } = effectStyle("nukeTrail", type)!;
+    expect(retired).toBeUndefined();
+    expect(
+      settings.map(
+        ({ key, label: _, help: __, min, max, default: d, ...rest }) => [
+          key,
+          min,
+          d,
+          max,
+          rest,
+        ],
+      ),
+    ).toEqual(rows);
+    for (const at of ["min", "max"] as const) {
+      const attributes = {
+        ...defaults("nukeTrail", type),
+        ...Object.fromEntries(settings.map((s) => [s.key, s[at]])),
+      };
+      expect(checkTrail(attributes)).toEqual({ ok: true, attributes });
+    }
+  });
+
+  test("are told from the old ones", () => {
+    for (const type of NUKE_TRAIL_STYLES)
+      expect(isNukeTrailStyle(type), type).toBe(true);
+    for (const type of [...OLD_TRAILS, "", "toString", "wakeGradient"])
+      expect(isNukeTrailStyle(type), type).toBe(false);
+  });
+
+  test("have names and words for an artist, each its own", () => {
+    const { styles } = EFFECT_SETTINGS.nukeTrail;
+    expect(new Set(styles.map((s) => s.label)).size).toBe(styles.length);
+    expect(styles.slice(0, 3).map((s) => s.label)).toEqual([
+      "Gradient (old)",
+      "Transition (old)",
+      "Spiral (old)",
+    ]);
+    for (const type of NUKE_TRAIL_STYLES) {
+      const { label, about, settings } = effectStyle("nukeTrail", type)!;
+      expect(about, type).toMatch(/^[A-Z].*\.$/);
+      const words = [
+        label,
+        about,
+        ...settings.flatMap((s) => [s.label, s.help]),
+      ];
+      expect(words.join(" "), type).not.toMatch(/trail[A-Z]|slot|radius|helix/);
+    }
+  });
+
+  test("the old ones keep their ranges", () => {
+    const ranges = OLD_TRAILS.flatMap((type) =>
+      effectStyle("nukeTrail", type)!.settings.map((s) => [
+        ...[type, s.key, s.min, s.default, s.max],
+      ]),
+    );
+    expect(ranges).toEqual([
+      ["gradient", "colorSize", 0, 3, 20],
+      ["gradient", "movementSpeed", -20, 2, 20],
+      ["transition", "frequency", 0, 1, 10],
+      ["spiral", "radius", 0.1, 3, 20],
+      ["spiral", "strands", 1, 3, 8],
+      ["spiral", "rotationSpeed", -10, 2, 10],
+    ]);
+  });
+
+  test.each(OLD_TRAILS)("%s is only for an item that has it", (type) => {
+    const own = defaults("nukeTrail", type);
+    const { label } = effectStyle("nukeTrail", type)!;
+    const no = refused(`${label} can't be used for a new effect`);
+    expect(checkTrail(own)).toEqual(no);
+    expect(checkTrail(own, defaults("nukeTrail", "trailLine"))).toEqual(no);
+    expect(checkTrail(own, own)).toEqual({ ok: true, attributes: own });
+  });
+
+  test.each([
+    ["trailLine", { bandLength: 30 }],
+    ["trailSpiral", { radius: 5, strands: 2, rotationSpeed: 2.5 }],
+    ["trailSpiral", { radius: 10, strands: 1, rotationSpeed: -1 }],
+    ["trailSpiral", { radius: 7, strands: 3, rotationSpeed: 1.5 }],
+  ])("can make %s as drawn with %o", (type, own) => {
+    const attributes = {
+      ...defaults("nukeTrail", type),
+      ...own,
+      colors: ["#ffd166", "#ef476f"],
+    };
+    expect(checkTrail(attributes)).toEqual({ ok: true, attributes });
+  });
+
+  test("no setting stops the bars of Data bars, which make the trail", () => {
+    const bars = defaults("nukeTrail", "trailDataBars");
+    for (const slide of [0, 1])
+      expect(checkTrail({ ...bars, slide })).toEqual(
+        refused("Slide must be between 2 and 8"),
+      );
+  });
+
+  test("take one to eight colours", () => {
+    for (const type of NUKE_TRAIL_STYLES) {
+      const item = defaults("nukeTrail", type);
+      const colors = Array<string>(8).fill("#ffffff");
+      expect(checkTrail({ ...item, colors }).ok, type).toBe(true);
+      expect(checkTrail({ ...item, colors: [...colors, "#000000"] })).toEqual(
+        refused("At most 8 colours"),
+      );
+      expect(checkTrail({ ...item, colors: [] }).ok, type).toBe(false);
+    }
+  });
+});
+
+describe("the boat wakes", () => {
+  const checkWake = (attributes: unknown, stored?: Record<string, unknown>) =>
+    checkEffectAttributes("transportShipTrail", attributes, stored);
+  const WHOLE = { step: 1, integer: true };
+  const HALF = { step: 0.5 };
+  const LOOP = [
+    ["cycleSeconds", 1.5, 2, 6, HALF],
+    ["spread", 0.75, 1, 1.25, { step: 0.05 }],
+  ];
+
+  // The most colours, then for each setting: key, min, default, max and the rest.
+  const ROWS: Record<string, [number, unknown[][]]> = {
+    wakeGradient: [
+      8,
+      [
+        ["colorSize", 2, 5, 50, { step: 1 }],
+        ["movementSpeed", -40, 5, 40, { step: 1 }],
+      ],
+    ],
+    wakeTransition: [8, [["frequency", 0, 2, 3, { step: 0.1 }]]],
+    wakePaddles: [
+      8,
+      [
+        ["pitch", 3, 4, 8, WHOLE],
+        ["spread", 2, 6, 8, HALF],
+        ["stroke", 1, 2.5, 4, HALF],
+      ],
+    ],
+    wakeFoamBeads: [
+      8,
+      [
+        ["pitch", 4, 6, 9, WHOLE],
+        ["drift", 0, 2, 4, HALF],
+        ["spray", 0, 0, 1, { step: 0.1 }],
+      ],
+    ],
+    wakeScales: [
+      8,
+      [
+        ["pitch", 3, 6, 8, WHOLE],
+        ["fan", 3, 7, 9, HALF],
+        ["bow", 1, 4, 7, HALF],
+      ],
+    ],
+    wakeEddies: [
+      8,
+      [
+        ["pitch", 6, 8, 12, WHOLE],
+        ["curl", 1, 2.5, 3, { step: 0.25 }],
+        ["spread", 2, 5, 7, HALF],
+      ],
+    ],
+    wakePlait: [
+      8,
+      [
+        ["pitch", 9, 12, 22, WHOLE],
+        ["width", 1, 3, 5, HALF],
+        ["weave", 0, 3, 4, HALF],
+      ],
+    ],
+    wakeLine: [2, [["bandLength", 2, 5, 20, WHOLE]]],
+    wakeFade: [2, [["fadeLength", 12, 24, 48, WHOLE]]],
+    wakeFlame: [4, LOOP],
+    wakeSplit: [4, LOOP],
+    wakeStepped: [4, LOOP],
+  };
+
+  test("are off, and in the order their palette numbers go by", () => {
+    expect(BOAT_WAKES_LIVE).toBe(false);
+    expect(WAKE_STYLES).toEqual(Object.keys(ROWS));
+  });
+
+  test.each(Object.entries(ROWS))("%s has its settings", (type, [, rows]) => {
+    const { settings, retired } = effectStyle("transportShipTrail", type)!;
+    expect(retired).toBeUndefined();
+    expect(
+      settings.map(
+        ({ key, label: _, help: __, min, max, default: d, ...rest }) => [
+          key,
+          min,
+          d,
+          max,
+          rest,
+        ],
+      ),
+    ).toEqual(rows);
+    for (const at of ["min", "default", "max"] as const) {
+      const attributes = {
+        ...defaults("transportShipTrail", type),
+        ...Object.fromEntries(settings.map((s) => [s.key, s[at]])),
+      };
+      expect(checkWake(attributes)).toEqual({ ok: true, attributes });
+    }
+  });
+
+  test.each(Object.entries(ROWS))("%s takes up to its colours", (type, [n]) => {
+    const item = defaults("transportShipTrail", type);
+    const colors = Array<string>(n).fill("#ffffff");
+    expect(maxColorsOf("transportShipTrail", type)).toBe(n);
+    expect(checkWake({ ...item, colors }).ok).toBe(true);
+    expect(checkWake({ ...item, colors: [...colors, "#000000"] })).toEqual(
+      refused(`At most ${n} colours`),
+    );
+    expect(checkWake({ ...item, colors: [] }).ok).toBe(false);
+  });
+
+  test("four colours go once along the Gradient wake every four seconds", () => {
+    const { colorSize, movementSpeed } = defaults(
+      "transportShipTrail",
+      "wakeGradient",
+    ) as Record<string, number>;
+    expect((4 * colorSize) / movementSpeed).toBe(4);
+  });
+
+  test("are told from the old ones", () => {
+    for (const type of WAKE_STYLES) expect(isWakeStyle(type), type).toBe(true);
+    for (const type of [...OLD_WAKES, "", "toString", "trailGradient"])
+      expect(isWakeStyle(type), type).toBe(false);
+  });
+
+  test("have names and words for an artist, each its own", () => {
+    const { styles } = EFFECT_SETTINGS.transportShipTrail;
+    expect(styles.map((s) => s.label)).toEqual([
+      "Gradient (old)",
+      "Transition (old)",
+      "Gradient",
+      "Transition",
+      "Paddles",
+      "Foam beads",
+      "Scales",
+      "Eddies",
+      "Plait",
+      "Line",
+      "Fading line",
+      "Flame",
+      "Split",
+      "Steps",
+    ]);
+    expect(new Set(styles.map((s) => s.about)).size).toBe(styles.length);
+    for (const type of WAKE_STYLES) {
+      const { label, about, settings } = effectStyle(
+        "transportShipTrail",
+        type,
+      )!;
+      expect(about, type).toMatch(/^[A-Z].*\.$/);
+      const words = [
+        label,
+        about,
+        ...settings.flatMap((s) => [s.label, s.help]),
+      ];
+      expect(words.join(" "), type).not.toMatch(/wake[A-Z]|slot|[Pp]itch/);
+    }
+  });
+
+  test("the old ones keep their ranges", () => {
+    const ranges = OLD_WAKES.flatMap((type) =>
+      effectStyle("transportShipTrail", type)!.settings.map((s) => [
+        ...[type, s.key, s.min, s.default, s.max],
+      ]),
+    );
+    expect(ranges).toEqual([
+      ["gradient", "colorSize", 0, 3, 20],
+      ["gradient", "movementSpeed", -20, 2, 20],
+      ["transition", "frequency", 0, 1, 10],
+    ]);
+  });
+
+  test.each(OLD_WAKES)("%s is only for an item that has it", (type) => {
+    const own = defaults("transportShipTrail", type);
+    const { label } = effectStyle("transportShipTrail", type)!;
+    const no = refused(`${label} can't be used for a new effect`);
+    expect(checkWake(own)).toEqual(no);
+    expect(checkWake(own, defaults("transportShipTrail", "wakeLine"))).toEqual(
+      no,
+    );
+    expect(checkWake(own, own)).toEqual({ ok: true, attributes: own });
+  });
+
+  test.each(["structures", "warship", "train", "railroad"] as const)(
+    "a new %s can still be Gradient or Transition",
+    (effectType) => {
+      for (const type of OLD_WAKES) {
+        const attributes = defaults(effectType, type);
+        expect(checkEffectAttributes(effectType, attributes)).toEqual({
+          ok: true,
+          attributes,
+        });
+      }
+    },
+  );
+
+  test("are for boats only, and nuke trails for nukes only", () => {
+    expect(
+      checkEffectAttributes(
+        "nukeTrail",
+        defaults("transportShipTrail", "wakeLine"),
+      ),
+    ).toEqual(refused('Unknown style "wakeLine"'));
+    expect(checkWake(defaults("nukeTrail", "trailLine"))).toEqual(
+      refused('Unknown style "trailLine"'),
+    );
+  });
+});
+
+describe("maxColorsOf", () => {
+  test("is the kind's, unless the style has its own, which is never higher", () => {
+    expect(maxColorsOf("nukeExplosion", "boil")).toBe(4);
+    expect(maxColorsOf("nukeTrail", "trailLine")).toBe(8);
+    expect(maxColorsOf("railroad", "gradient")).toBe(8);
+    expect(maxColorsOf("transportShipTrail", "gradient")).toBe(8);
+    // A style that isn't there.
+    expect(maxColorsOf("structures", "wakeLine")).toBe(8);
+    for (const [kind, { maxColors, styles }] of Object.entries(EFFECT_SETTINGS))
+      for (const style of styles)
+        if (style.maxColors !== undefined)
+          expect(style.maxColors, `${kind} ${style.type}`).toBeLessThanOrEqual(
+            maxColors,
+          );
+  });
+});
+
+describe("the detailed units", () => {
+  const colors = (count: number) => Array<string>(count).fill("#123456");
+
+  test.each(["warship", "train", "railroad"] as const)(
+    "a %s takes exactly its look's colours",
+    (effectType) => {
+      for (const { type, label, colors: count } of EFFECT_SETTINGS[effectType]
+        .styles) {
+        if (count === undefined) continue;
+        const item = defaults(effectType, type);
+        for (const wrong of [count - 1, count + 1, 9]) {
+          const error =
+            wrong === 0
+              ? "Add at least one colour"
+              : `${label} needs ${count} ${count === 1 ? "colour" : "colours"}`;
+          expect(
+            checkEffectAttributes(effectType, {
+              ...item,
+              colors: colors(wrong),
+            }),
+          ).toEqual(refused(error));
+        }
+      }
+    },
+  );
+
+  test("says how many colours a look needs", () => {
+    const submarine = defaults("warship", "shipSubmarine");
+    expect(
+      checkEffectAttributes("warship", { ...submarine, colors: colors(7) }),
+    ).toEqual(refused("Submarine needs 8 colours"));
+    const plain = defaults("railroad", "trackPlain");
+    // Also for an item that is stored that way.
+    const stored = { ...plain, colors: colors(2) };
+    expect(checkEffectAttributes("railroad", stored, stored)).toEqual(
+      refused("Plain rails needs 1 colour"),
+    );
+  });
+
+  test("keep to their own kind of unit", () => {
+    const hull = defaults("warship", "hullBand");
+    for (const other of ["train", "railroad", "structures"] as const)
+      expect(checkEffectAttributes(other, hull)).toEqual(
+        refused('Unknown style "hullBand"'),
+      );
+  });
+
+  test("check the loop time, and drop it from a look that doesn't move", () => {
+    const moving = defaults("train", "trainDragon");
+    for (const cycleSeconds of [1.5, 2, 6]) {
+      const attributes = { ...moving, cycleSeconds };
+      expect(checkEffectAttributes("train", attributes)).toEqual({
+        ok: true,
+        attributes,
+      });
+    }
+    for (const cycleSeconds of [1.4, 6.1, undefined, "2"])
+      expect(
+        checkEffectAttributes("train", { ...moving, cycleSeconds }),
+      ).toEqual(refused("Loop time must be between 1.5 and 6"));
+    const still = defaults("train", "trainPlain");
+    expect(
+      checkEffectAttributes("train", { ...still, cycleSeconds: 99 }),
+    ).toEqual({ ok: true, attributes: still });
+  });
+
+  test("leave Gradient and Transition as they were, new or stored", () => {
+    for (const effectType of ["warship", "train", "railroad"] as const) {
+      expect(EFFECT_SETTINGS[effectType].maxColors).toBe(8);
+      expect(
+        EFFECT_SETTINGS[effectType].styles
+          .slice(0, 2)
+          .map(({ about: _, ...style }) => style),
+      ).toEqual(
+        EFFECT_SETTINGS.structures.styles
+          .slice(0, 2)
+          .map(({ about: _, ...style }) => style),
+      );
+      for (const type of ["gradient", "transition"]) {
+        for (const count of [1, 8]) {
+          const attributes = {
+            ...defaults(effectType, type),
+            colors: colors(count),
+          };
+          const passes = { ok: true, attributes };
+          expect(checkEffectAttributes(effectType, attributes)).toEqual(passes);
+          expect(
+            checkEffectAttributes(effectType, attributes, attributes),
+          ).toEqual(passes);
+        }
+      }
+    }
+  });
+});
+
+describe("a bomb drawing on an explosion", () => {
+  const skull = {
+    ...boil,
+    bombStyle: "skullBomb",
+    bombColors: ["#1", "#2", "#3", "#4", "#5"],
+  };
+
+  test("only explosions offer the drawings", () => {
+    for (const [effectType, kind] of Object.entries(EFFECT_SETTINGS))
+      expect(kind.drawings, effectType).toBe(
+        effectType === "nukeExplosion" ? BOMB_DRAWINGS : undefined,
+      );
+    const ship = defaults("warship", "gradient");
+    expect(
+      checkEffectAttributes("warship", { ...ship, bombStyle: "skullBomb" }),
+    ).toEqual(refused('Unknown setting "bombStyle"'));
+  });
+
+  test("is kept, with a copy of its own colours", () => {
+    const result = check(skull);
+    expect(result).toEqual({ ok: true, attributes: skull });
+    expect(result.ok && result.attributes.bombColors).not.toBe(
+      skull.bombColors,
+    );
+  });
+
+  test("takes exactly its colours, atom and hydrogen apart", () => {
+    for (const { type, label, colors } of BOMB_DRAWINGS) {
+      for (const bomb of ["atom", "hydro"] as const) {
+        const item = (count: number) => ({
+          ...defaults("nukeExplosion", "boil", bomb),
+          bombStyle: type,
+          bombColors: Array<string>(count).fill("#123456"),
+        });
+        const count = colors[bomb];
+        expect(check(item(count))).toEqual({
+          ok: true,
+          attributes: item(count),
+        });
+        for (const wrong of [0, count - 1, count + 1])
+          expect(check(item(wrong))).toEqual(
+            refused(`${label} needs ${count} colours`),
+          );
+      }
+    }
+  });
+
+  test("goes with every new style, and with no retired one", () => {
+    for (const type of NEW_EXPLOSION_STYLES) {
+      const { bombStyle, bombColors } = skull;
+      const item = {
+        ...defaults("nukeExplosion", type),
+        bombStyle,
+        bombColors,
+      };
+      expect(check(item)).toEqual({ ok: true, attributes: item });
+    }
+    for (const type of OLD) {
+      const stored = defaults("nukeExplosion", type);
+      const { label } = effectStyle("nukeExplosion", type)!;
+      const { bombStyle, bombColors } = skull;
+      // With one key or both: it is never asked for a drawing it can't have.
+      for (const keys of [
+        { bombStyle, bombColors },
+        { bombStyle },
+        { bombColors },
+      ])
+        expect(check({ ...stored, ...keys }, stored)).toEqual(
+          refused(`${label} can't have a bomb drawing`),
+        );
+    }
+  });
+
+  test("is refused on a MIRV warhead", () => {
+    const warhead = defaults("nukeExplosion", "boil", "mirvWarhead");
+    const { bombStyle, bombColors } = skull;
+    for (const keys of [
+      { bombStyle, bombColors },
+      { bombStyle },
+      { bombColors },
+    ])
+      expect(check({ ...warhead, ...keys })).toEqual(
+        refused("A bomb drawing is only for atom and hydro"),
+      );
+  });
+
+  test("needs both keys, a known drawing and a list of colours", () => {
+    for (const [patch, error] of [
+      [{ bombColors: undefined }, "Skull needs 5 colours"],
+      [{ bombStyle: undefined }, "Choose a bomb drawing for its colours"],
+      [{ bombStyle: "cakeBomb" }, 'Unknown bomb drawing "cakeBomb"'],
+      [{ bombStyle: "toString" }, 'Unknown bomb drawing "toString"'],
+      [{ bombStyle: null }, "Unknown bomb drawing"],
+      [{ bombStyle: { toString: 1 } }, "Unknown bomb drawing"],
+      [{ bombColors: "#fff" }, "Bomb colours must be a list of colours"],
+      [
+        { bombColors: ["#1", "#2", "#3", "#4", 5] },
+        "Bomb colours must be a list of colours",
+      ],
+      [
+        { bombColors: ["#1", "#2", "#3", "#4", ""] },
+        "Bomb colours must be a list of colours",
+      ],
+    ] as const)
+      expect(check({ ...skull, ...patch })).toEqual(refused(error));
+  });
+
+  test("leaves nothing behind when neither key is given", () => {
+    for (const item of [
+      boil,
+      { ...boil, bombStyle: undefined, bombColors: undefined },
+    ]) {
+      const result = check(item);
+      expect(result).toEqual({ ok: true, attributes: boil });
+      expect(result.ok && Object.keys(result.attributes).sort()).toEqual(
+        Object.keys(boil).sort(),
+      );
+    }
+  });
+
+  test("leaves the blast its own four colours", () => {
+    expect(EFFECT_SETTINGS.nukeExplosion.maxColors).toBe(4);
+    expect(check({ ...skull, colors: Array(5).fill("#fff") })).toEqual(
+      refused("At most 4 colours"),
+    );
+  });
+});
+
+describe("the building looks", () => {
+  const checkLook = (attributes: unknown) =>
+    checkEffectAttributes("structures", attributes);
+  // How many colours each takes, and whether it moves.
+  const LOOKS: Record<string, [colors: number, moves: boolean]> = {
+    flat: [1, false],
+    diagonalSplit: [2, false],
+    centreStripe: [2, false],
+    innerRing: [2, false],
+    cinder: [4, true],
+    crystal: [4, true],
+    circuit: [4, true],
+    tide: [4, true],
+    eclipse: [4, true],
+    pixels: [4, true],
+    brickTerraces: [8, true],
+    iceSpires: [8, true],
+    pipeworks: [8, true],
+    treeHouses: [8, true],
+    canvasTents: [8, true],
+    stoneArches: [8, true],
+    castle: [8, true],
+    skyscrapers: [8, true],
+    steamEngines: [8, true],
+    glassDomes: [8, true],
+    spaceStation: [8, true],
+    hauntedManor: [8, true],
+  };
+  const colors = (count: number) => Array<string>(count).fill("#ffffff");
+
+  test("are off, and in this order", () => {
+    expect(BUILDING_LOOKS_LIVE).toBe(false);
+    expect([...BADGE_LOOKS, ...DRAWN_BUILDING_LOOKS]).toEqual(
+      Object.keys(LOOKS),
+    );
+  });
+
+  test("are told from today's two styles", () => {
+    for (const type of Object.keys(LOOKS)) {
+      expect(isBuildingLook(type), type).toBe(true);
+      const isDrawn = LOOKS[type][0] === 8;
+      expect(isBadgeLook(type), type).toBe(!isDrawn);
+      expect(isDrawnBuildingLook(type), type).toBe(isDrawn);
+    }
+    for (const type of ["gradient", "transition", "", "toString", "boil"])
+      expect(isBuildingLook(type), type).toBe(false);
+  });
+
+  test.each(Object.entries(LOOKS))(
+    "%s takes its number of colours, and no more",
+    (type, [count]) => {
+      expect(maxColorsOf("structures", type)).toBe(count);
+      for (let n = 1; n <= count; n++)
+        expect(checkLook({ type, colors: colors(n) })).toEqual({
+          ok: true,
+          attributes: { type, colors: colors(n) },
+        });
+      expect(checkLook({ type, colors: colors(count + 1) })).toEqual(
+        refused(count === 1 ? "At most 1 colour" : `At most ${count} colours`),
+      );
+      expect(checkLook({ type, colors: [] })).toEqual(
+        refused("Add at least one colour"),
+      );
+    },
+  );
+
+  test("and five wakes and Classic are the only styles with a limit of their own", () => {
+    expect(maxColorsOf("structures", "gradient")).toBe(8);
+    expect(maxColorsOf("structures", "no such style")).toBe(8);
+    expect(maxColorsOf("warship", "gradient")).toBe(8);
+    expect(maxColorsOf("nukeExplosion", "boil")).toBe(4);
+    // The explosions of the same name have their own limit.
+    expect(maxColorsOf("nukeExplosion", "crystal")).toBe(4);
+    const limited = Object.entries(EFFECT_SETTINGS).flatMap(
+      ([kind, { styles }]) =>
+        styles
+          .filter((s) => s.maxColors !== undefined)
+          .map((s) => `${kind} ${s.type}`),
+    );
+    expect(limited).toEqual([
+      ...["wakeLine", "wakeFade", "wakeFlame", "wakeSplit", "wakeStepped"].map(
+        (type) => `transportShipTrail ${type}`,
+      ),
+      "nukeExplosion classic",
+      ...Object.keys(LOOKS).map((type) => `structures ${type}`),
+    ]);
+  });
+
+  test.each(Object.entries(LOOKS))(
+    "%s has a loop time only if it moves",
+    (type, [count, moves]) => {
+      const { settings } = effectStyle("structures", type)!;
+      if (!moves) {
+        expect(settings).toEqual([]);
+        return;
+      }
+      // Its pictures change too much for three seconds: see BuildingSheet.test.ts.
+      const min = type === "steamEngines" ? 4 : 3;
+      expect(settings).toEqual([
+        {
+          key: "cycleSeconds",
+          label: "Loop time",
+          help: expect.stringMatching(/^[A-Z].*\.$/),
+          min,
+          default: 4,
+          max: 12,
+          step: 1,
+          optional: true,
+        },
+      ]);
+      const item = { type, colors: colors(count) };
+      for (const cycleSeconds of [min, 4, 12]) {
+        const attributes = { ...item, cycleSeconds };
+        expect(checkLook(attributes)).toEqual({ ok: true, attributes });
+      }
+      for (const cycleSeconds of [min - 1, 13, "4"])
+        expect(checkLook({ ...item, cycleSeconds })).toEqual(
+          refused(`Loop time must be between ${min} and 12`),
+        );
+    },
+  );
+
+  test("drop a loop time left over from another look", () => {
+    const attributes = { type: "innerRing", colors: ["#fff", "#000"] };
+    expect(checkLook({ ...attributes, cycleSeconds: 6 })).toEqual({
+      ok: true,
+      attributes,
+    });
+  });
+
+  test("are for buildings only", () => {
+    for (const kind of ["warship", "train", "railroad"] as const)
+      expect(
+        checkEffectAttributes(kind, { type: "cinder", colors: ["#fff"] }),
+      ).toEqual(refused('Unknown style "cinder"'));
+  });
+
+  test("leave today's two styles to be made as before", () => {
+    const eight = colors(8);
+    for (const attributes of [
+      { type: "gradient", colors: eight, colorSize: 3, movementSpeed: 2 },
+      { type: "transition", colors: eight, frequency: 1 },
+    ])
+      expect(checkLook(attributes)).toEqual({ ok: true, attributes });
+  });
+
+  test("have names and words for an artist, each its own", () => {
+    const { styles } = EFFECT_SETTINGS.structures;
+    expect(new Set(styles.map((s) => s.label)).size).toBe(styles.length);
+    expect(new Set(styles.map((s) => s.about)).size).toBe(styles.length);
+    for (const type of BADGE_LOOKS) {
+      const { label, about, retired } = effectStyle("structures", type)!;
+      expect(label, type).toMatch(/^[A-Z][a-z ]+$/);
+      expect(about, type).toMatch(/^[A-Z].*\.$/);
+      expect(about, type).not.toMatch(/slot|badge/);
+      expect(retired, type).toBeUndefined();
+    }
+  });
+});
+
+describe("the sprites", () => {
+  /** Each sprite as it was drawn: name, seconds between two, height or spread, groups. */
+  const DRAWN = {
+    boatSprite: {
+      dolphins: ["Dolphins", 1.3, 4, 1],
+      flyingFish: ["Flying fish", 1.5, 4, 1],
+      seaSerpent: ["Sea serpent", 1.5, 3, 1],
+      ducklings: ["Ducklings", 1.5, 3, 2],
+    },
+    nukeSprite: {
+      stars: ["Stars", 1.25, 5, 2],
+      ghosts: ["Ghosts", 2.5, 6, 2],
+      butterflies: ["Butterflies", 1.25, 5, 2],
+      hearts: ["Hearts", 1.25, 7, 2],
+    },
+  } as const;
+  const each = (["boatSprite", "nukeSprite"] as const).flatMap((kind) =>
+    Object.entries(DRAWN[kind]).map(
+      ([type, drawn]) => [type, kind, drawn] as const,
+    ),
+  );
+
+  test("are off, with four for boats and four for nukes", () => {
+    expect(SPRITES_LIVE).toBe(false);
+    expect(BOAT_SPRITES).toEqual(Object.keys(DRAWN.boatSprite));
+    expect(NUKE_SPRITES).toEqual(Object.keys(DRAWN.nukeSprite));
+    const types = (kind: "boatSprite" | "nukeSprite") =>
+      EFFECT_SETTINGS[kind].styles.map((s) => s.type);
+    expect(types("boatSprite")).toEqual(BOAT_SPRITES);
+    expect(types("nukeSprite")).toEqual(NUKE_SPRITES);
+  });
+
+  test("come last, so that the other effects keep their place", () => {
+    expect(Object.keys(EFFECT_SETTINGS).slice(-2)).toEqual([
+      "boatSprite",
+      "nukeSprite",
+    ]);
+  });
+
+  test.each(each)("%s starts as it was drawn", (type, kind, drawn) => {
+    const [label, interval, lift, groups] = drawn;
+    expect(effectStyle(kind, type)!.label).toBe(label);
+    const attributes: SpriteAttributes = {
+      type,
+      colors: ["#ff0000"],
+      size: 1,
+      interval,
+      lift,
+      groups,
+    } as SpriteAttributes;
+    expect(defaults(kind, type)).toEqual(attributes);
+    expect(checkEffectAttributes(kind, attributes)).toEqual({
+      ok: true,
+      attributes,
+    });
+  });
+
+  test.each(each)("%s has the ranges of every sprite", (type, kind) => {
+    const { settings, retired } = effectStyle(kind, type)!;
+    expect(retired).toBeUndefined();
+    expect(
+      settings.map(({ key, min, max, step, integer }) => [
+        ...[key, min, max, step, integer],
+      ]),
+    ).toEqual([
+      ["size", 0.75, 1.25, 0.25, undefined],
+      ["interval", 1, 3, 0.05, undefined],
+      ["lift", 1, 8, 0.5, undefined],
+      ["groups", 1, 2, 1, true],
+    ]);
+    for (const at of ["min", "max"] as const) {
+      const attributes = {
+        ...defaults(kind, type),
+        ...Object.fromEntries(settings.map((s) => [s.key, s[at]])),
+      };
+      expect(checkEffectAttributes(kind, attributes)).toEqual({
+        ok: true,
+        attributes,
+      });
+    }
+    expect(
+      checkEffectAttributes(kind, { ...defaults(kind, type), groups: 1.5 }),
+    ).toEqual(refused("Groups must be a whole number"));
+  });
+
+  test("have words for an artist", () => {
+    for (const [type, kind] of each) {
+      const { label, about, settings } = effectStyle(kind, type)!;
+      expect(about, type).toMatch(/^[A-Z].*\.$/);
+      const words = [label, about, ...settings.map((s) => s.help)].join(" ");
+      expect(words, type).not.toMatch(/[a-z][A-Z]|slot|sprite/);
+      expect(settings.map((s) => s.label)).toEqual([
+        "Size",
+        "Interval",
+        kind === "boatSprite" ? "Jump height" : "Spread",
+        "Groups",
+      ]);
+    }
+  });
+
+  test("are each for a boat or for a nuke, not both", () => {
+    expect(
+      checkEffectAttributes("boatSprite", defaults("nukeSprite", "hearts")),
+    ).toEqual(refused('Unknown style "hearts"'));
+    expect(
+      checkEffectAttributes("nukeSprite", defaults("boatSprite", "dolphins")),
+    ).toEqual(refused('Unknown style "dolphins"'));
+  });
+
+  test("take one to four colours", () => {
+    for (const [type, kind] of each) {
+      const item = defaults(kind, type);
+      const colors = Array<string>(4).fill("#ffffff");
+      expect(checkEffectAttributes(kind, { ...item, colors }).ok).toBe(true);
+      expect(
+        checkEffectAttributes(kind, { ...item, colors: [...colors, "#000"] }),
+      ).toEqual(refused("At most 4 colours"));
+      expect(checkEffectAttributes(kind, { ...item, colors: [] })).toEqual(
+        refused("Add at least one colour"),
+      );
+    }
+  });
+});
+
+test("a style has an exact number of colours or a most, never both", () => {
+  const both = Object.entries(EFFECT_SETTINGS).flatMap(([kind, { styles }]) =>
+    styles
+      .filter((s) => s.colors !== undefined && s.maxColors !== undefined)
+      .map((s) => `${kind} ${s.type}`),
+  );
+  expect(both).toEqual([]);
 });
 
 test("the JSON copy is current", async () => {

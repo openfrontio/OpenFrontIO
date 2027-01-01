@@ -48,12 +48,14 @@ const settingsOf = (type: string, bomb: NukeExplosionType) =>
   effectStyle("nukeExplosion", type)!.settings.filter((s) =>
     offersBomb(s, bomb),
   );
-/** Every explosion style on every bomb it is for. */
-const CASES = EFFECT_SETTINGS.nukeExplosion.styles.flatMap((style) =>
-  BOMBS.filter((bomb) => offersBomb(style, bomb)).map(
-    (bomb) => [style.type, bomb] as const,
-  ),
-);
+/** Every explosion style on every bomb it is for. Classic has no settings. */
+const CASES = EFFECT_SETTINGS.nukeExplosion.styles
+  .filter((style) => style.type !== "classic")
+  .flatMap((style) =>
+    BOMBS.filter((bomb) => offersBomb(style, bomb)).map(
+      (bomb) => [style.type, bomb] as const,
+    ),
+  );
 /** An item with every setting at its default, but for its own. */
 const item = (type: string, bomb: NukeExplosionType, own: Own = {}): Own => ({
   type,
