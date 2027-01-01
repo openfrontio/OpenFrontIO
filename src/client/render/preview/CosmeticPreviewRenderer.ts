@@ -41,6 +41,7 @@ import type {
   UnitState,
 } from "../types/Renderer";
 import {
+  NUKE_MAGNITUDES,
   UT_ATOM_BOMB,
   UT_CITY,
   UT_DEFENSE_POST,
@@ -268,6 +269,7 @@ export class CosmeticPreviewRenderer {
 
     const mockConfig = {
       msPerTick: () => PREVIEW_TICK_MS,
+      nukeMagnitudes: (unitType) => NUKE_MAGNITUDES[unitType],
     } as Config;
 
     this.unitPass = new UnitPass(

@@ -168,6 +168,25 @@ describe("PlayerView cosmetics", () => {
     expect(other.equippedCosmetics.flag).toBe(EQUIPPED.flag);
   });
 
+  test("knows what to draw of the starting players before the first update", () => {
+    const start = (showFrom?: "self" | "none") => {
+      userSettings.setGraphicsOverrides({ cosmetics: { showFrom } });
+      return makeGameView({
+        myClientID: "client-me",
+        humans: [
+          { clientID: "client-other", cosmetics: EQUIPPED },
+          { clientID: "client-me", cosmetics: EQUIPPED },
+          { clientID: "client-plain" },
+        ] as never,
+      })
+        .startingCosmetics()
+        .map(({ effects }) => effects?.atom?.name);
+    };
+    expect(start()).toEqual(["sparkle", "sparkle", undefined]);
+    expect(start("self")).toEqual([undefined, "sparkle", undefined]);
+    expect(start("none")).toEqual([undefined, undefined, undefined]);
+  });
+
   test("refreshPlayerCosmetics picks up changed settings", () => {
     const { game, me, other } = gameWithPlayers();
     expect(other.cosmetics.crown).toEqual(EQUIPPED.crown);

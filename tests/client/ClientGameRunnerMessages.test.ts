@@ -147,8 +147,13 @@ vi.mock("../../src/client/render/gl", () => ({
   showGLGate: vi.fn(),
   trackGLInit: vi.fn(),
 }));
+const explosions = vi.hoisted(() => ({
+  prepare: vi.fn(),
+  starting: [{ effects: {} }],
+}));
 vi.mock("../../src/client/WebGLFrameBuilder", () => ({
   WebGLFrameBuilder: class {
+    prepareExplosions = explosions.prepare;
     clearCaches() {}
     update() {}
     refreshNames() {}
@@ -178,6 +183,9 @@ vi.mock("../../src/client/view", () => ({
       return null;
     }
     update() {}
+    startingCosmetics() {
+      return explosions.starting;
+    }
     refreshPlayerColors() {}
     invalidateTeamClanTags() {}
     frameData() {
@@ -577,6 +585,27 @@ describe("joinLobby lobby-phase messages", () => {
         ).toBeNull();
       }
     }
+  });
+
+  const startGame = () =>
+    captured.lobbyOnMessage!({
+      type: "start",
+      myClientID: "c0000001",
+      turns: [],
+      gameStartInfo: {
+        gameID: "game1234",
+        config: { gameMap: "world", gameMapSize: "medium" },
+        players: [],
+      },
+    });
+
+  it("gets the players' explosions ready while it loads", async () => {
+    explosions.prepare.mockClear();
+    const result = joinLobby(new EventBus(), makeLobbyConfig(false));
+    startGame(); // and no turn after it
+    await vi.waitFor(() => expect(explosions.prepare).toHaveBeenCalled());
+    expect(explosions.prepare.mock.calls).toEqual([[explosions.starting]]);
+    result.stop(true);
   });
 
   it("skips worker initialization if stopped before terrain load completes", async () => {

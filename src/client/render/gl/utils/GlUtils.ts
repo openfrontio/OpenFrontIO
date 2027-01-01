@@ -18,9 +18,10 @@
  * about which shader is at fault, only where the context gave out.
  */
 export class GLContextLostError extends Error {
-  constructor(readonly phase: "compile" | "link") {
+  constructor(readonly phase: "compile" | "link" | "texture") {
+    const work = phase === "texture" ? "texture creation" : `shader ${phase}`;
     super(
-      `WebGL context lost during shader ${phase}. The GPU process crashed, ` +
+      `WebGL context lost during ${work}. The GPU process crashed, ` +
         `reset, or ran out of memory — this is not a shader error.`,
     );
     this.name = "GLContextLostError";
@@ -64,24 +65,6 @@ function glFailure(
   );
 }
 
-export function compileShader(
-  gl: WebGL2RenderingContext,
-  type: number,
-  source: string,
-  name: string,
-): WebGLShader {
-  const shader = gl.createShader(type)!;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader);
-    const err = glFailure(gl, "compile", log, name);
-    gl.deleteShader(shader);
-    throw err;
-  }
-  return shader;
-}
-
 /**
  * @param name Identifies the program in a compile/link error, e.g. the pass's
  *   class name (`"UnitPass"`), or `"Pass.field"` when a pass builds several.
@@ -92,21 +75,83 @@ export function createProgram(
   fragSrc: string,
   name: string,
 ): WebGLProgram {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, vertSrc, `${name} vertex`);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragSrc, `${name} fragment`);
-  const program = gl.createProgram()!;
-  gl.attachShader(program, vs);
-  gl.attachShader(program, fs);
-  gl.linkProgram(program);
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const log = gl.getProgramInfoLog(program);
-    const err = glFailure(gl, "link", log, name);
-    gl.deleteProgram(program);
-    throw err;
+  return ProgramBuild.start(gl, vertSrc, fragSrc, name).finish();
+}
+
+/**
+ * A program that is built without holding up the page. start() hands it to the
+ * driver. Any question about it, and using it, makes the page wait until the driver
+ * is done: look whether isDone() first.
+ */
+export class ProgramBuild {
+  private constructor(
+    private gl: WebGL2RenderingContext,
+    private program: WebGLProgram,
+    private shaders: readonly [WebGLShader, string][],
+    private name: string,
+  ) {}
+
+  /** The parameters are those of createProgram. */
+  static start(
+    gl: WebGL2RenderingContext,
+    vertSrc: string,
+    fragSrc: string,
+    name: string,
+  ): ProgramBuild {
+    if (gl.isContextLost()) throw new GLContextLostError("compile");
+    const program = gl.createProgram()!;
+    const compile = (
+      type: number,
+      source: string,
+      label: string,
+    ): [WebGLShader, string] => {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      return [shader, label];
+    };
+    const shaders = [
+      compile(gl.VERTEX_SHADER, vertSrc, `${name} vertex`),
+      compile(gl.FRAGMENT_SHADER, fragSrc, `${name} fragment`),
+    ];
+    gl.linkProgram(program);
+    return new ProgramBuild(gl, program, shaders, name);
   }
-  return program;
+
+  /** Whether finish() won't have to wait, or undefined if the browser can't tell. */
+  isDone(): boolean | undefined {
+    const gl = this.gl;
+    const ext = gl.getExtension("KHR_parallel_shader_compile");
+    if (!ext) return undefined;
+    return gl.getProgramParameter(
+      this.program,
+      ext.COMPLETION_STATUS_KHR,
+    ) as boolean;
+  }
+
+  /** The program. Throws what createProgram would when it failed. */
+  finish(): WebGLProgram {
+    const gl = this.gl;
+    if (gl.getProgramParameter(this.program, gl.LINK_STATUS)) {
+      for (const [shader] of this.shaders) gl.deleteShader(shader);
+      return this.program;
+    }
+    const broken = this.shaders.find(
+      ([shader]) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS),
+    );
+    const error = broken
+      ? glFailure(gl, "compile", gl.getShaderInfoLog(broken[0]), broken[1])
+      : glFailure(gl, "link", gl.getProgramInfoLog(this.program), this.name);
+    this.dispose();
+    throw error;
+  }
+
+  /** Gives it up. */
+  dispose(): void {
+    for (const [shader] of this.shaders) this.gl.deleteShader(shader);
+    this.gl.deleteProgram(this.program);
+  }
 }
 
 export interface TextureOpts {

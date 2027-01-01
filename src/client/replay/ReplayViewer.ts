@@ -73,6 +73,7 @@ import {
   USER_SETTINGS_CHANGED_EVENT,
   UserSettings,
 } from "../UserSettings";
+import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { showToast, translateText } from "../Utils";
 import { gunzipInBrowser } from "./BrowserGzip";
 import type {
@@ -680,6 +681,8 @@ export class ReplayViewer extends LitElement {
         () => {
           pending = null;
         },
+        undefined,
+        prefersReducedMotion,
       );
     } catch (err) {
       if (err instanceof GLUnavailableError) showGLGate(err.glStatus);

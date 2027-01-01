@@ -50,7 +50,10 @@ import { STRUCTURE_TYPES, TRAIL_TYPES } from "../render/types";
 import { UserSettings } from "../UserSettings";
 import { resolveTeamClanTag } from "../Utils";
 import { WorkerClient } from "../WorkerClient";
-import type { CosmeticVisibility } from "./CosmeticVisibility";
+import {
+  type CosmeticVisibility,
+  visibleCosmetics,
+} from "./CosmeticVisibility";
 import {
   applyPackedAttackTroops,
   applyPackedPlayerStats,
@@ -831,6 +834,20 @@ export class GameView implements GameLike {
     for (const p of this._players.values()) {
       p.refreshColors();
     }
+  }
+
+  /**
+   * The cosmetics to draw of the players who are there from the start, known before
+   * the first update. Teams aren't yet, so a teammate counts as another player.
+   */
+  startingCosmetics(): PlayerCosmetics[] {
+    return [...this._cosmetics].map(([clientID, cosmetics]) =>
+      visibleCosmetics(
+        cosmetics,
+        this._cosmeticVisibility,
+        clientID === this._myClientID ? "self" : "other",
+      ),
+    );
   }
 
   cosmeticVisibility(): CosmeticVisibility {
