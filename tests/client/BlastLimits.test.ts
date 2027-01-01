@@ -34,6 +34,7 @@ import {
   FxBlastPass,
 } from "../../src/client/render/gl/passes/fx-pass/FxBlastPass";
 import { calculateExplosionDurationMs } from "../../src/client/render/gl/passes/fx-pass/FxShockwavePass";
+import renderSettings from "../../src/client/render/gl/render-settings.json";
 import type { RenderSettings } from "../../src/client/render/gl/RenderSettings";
 import shockwaveFragSrc from "../../src/client/render/gl/shaders/fx/shockwave.frag.glsl?raw";
 import { attributesToExplosionParams } from "../../src/client/WebGLFrameBuilder";
@@ -651,6 +652,17 @@ describe("whatever it is given", () => {
         rotationSpeed: { min: -10, max: 10, hasEffect: true },
       },
     });
+  });
+
+  // BlastLimits.ts has its own copy of the number: the JSON would put every render
+  // setting into the preview package's server entry.
+  it("says Classic plays for as long as the normal explosion's ring", () => {
+    const { nukeShockwaveDurationMs } = renderSettings.fx;
+    for (const bomb of BOMBS) {
+      expect(limitsOf("classic", bomb).seconds).toBe(
+        nukeShockwaveDurationMs / 1000,
+      );
+    }
   });
 
   it("refuses nothing: a value past a limit can still be saved", () => {
