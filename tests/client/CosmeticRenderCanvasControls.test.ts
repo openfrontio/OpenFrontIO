@@ -48,6 +48,7 @@ test("keeps what was asked before the renderer was there, and passes on the rest
     cosmetic: { url: "https://cdn.example/s.png" },
     key: "skin:preview",
   } as unknown as ResolvedCosmetic;
+  canvas.newBoatWakes = true;
   document.body.append(canvas);
   await canvas.updateComplete;
 
@@ -59,7 +60,10 @@ test("keeps what was asked before the renderer was there, and passes on the rest
 
   map.load();
   await vi.waitFor(() => expect(made).toHaveLength(1));
-  expect(made[0][2]).toEqual({ redrawnExplosions: true });
+  expect(made[0][2]).toEqual({
+    redrawnExplosions: true,
+    newBoatWakes: true,
+  });
   expect(controls()).toEqual([
     ["setSpeed", 0.25],
     ["setZoomLevel", "far"],

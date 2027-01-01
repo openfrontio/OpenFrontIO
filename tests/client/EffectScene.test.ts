@@ -1,10 +1,57 @@
 import type { Effect } from "@openfront/shared/CosmeticSchemas";
-import { afterEach, describe, expect, it } from "vitest";
+import { WAKE_STYLES } from "@openfront/shared/EffectSettings";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../src/client/components/EffectPreview";
 import type {
   EffectScene,
   SceneEffect,
 } from "../../src/client/components/EffectPreview";
+
+// Loading what draws the cards can take seconds on a busy computer.
+vi.setConfig({ testTimeout: 60_000 });
+const LOADING = 30_000;
+
+/** Whether players see the boat wakes. */
+const flags = vi.hoisted(() => ({
+  wakesLive: true,
+  /** How often what draws the wakes was loaded. */
+  wakeLoads: 0,
+}));
+vi.mock(
+  "../../src/client/render/preview/BoatWakeStill",
+  async (importOriginal) => {
+    flags.wakeLoads++;
+    return importOriginal<object>();
+  },
+);
+vi.mock("@openfront/shared/EffectSettings", async (original) => ({
+  ...(await original<object>()),
+  get BOAT_WAKES_LIVE() {
+    return flags.wakesLive;
+  },
+}));
+/** The observers of what is on screen: what each one watches, and how to tell it. */
+const observers: { seen: Set<Element>; tell(isOnScreen: boolean): void }[] = [];
+class FakeObserver {
+  private readonly seen = new Set<Element>();
+  constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+    const tell = (isIntersecting: boolean) => callback([{ isIntersecting }]);
+    observers.push({ seen: this.seen, tell });
+  }
+  observe(element: Element) {
+    this.seen.add(element);
+  }
+  disconnect() {
+    this.seen.clear();
+  }
+}
+afterEach(() => {
+  observers.length = 0;
+  vi.unstubAllGlobals();
+});
+beforeEach(() => {
+  flags.wakesLive = true;
+});
 
 const base = { name: "fx", product: null, rarity: "rare" } as const;
 
@@ -34,6 +81,8 @@ describe("EffectScene", () => {
   afterEach(() => {
     scene?.remove();
     scene = undefined;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   async function render(fx: SceneEffect): Promise<EffectScene> {
@@ -43,6 +92,97 @@ describe("EffectScene", () => {
     await scene.updateComplete;
     return scene;
   }
+
+  it("draws a boat wake as a flat line in its first colour while off", async () => {
+    flags.wakesLive = false;
+    const colors = ["#ff0000", "#00ff00", "#0000ff"];
+    for (const type of WAKE_STYLES) {
+      const el = await render(effect("transportShipTrail", { type, colors }));
+      const trail = el.querySelector("[data-trail]")!;
+      expect(trail.getAttribute("fill"), type).toBe("#ff0000");
+      expect(trail.querySelector("animate"), type).toBeNull();
+      el.remove();
+    }
+    // And what would draw it isn't even loaded.
+    expect(flags.wakeLoads).toBe(0);
+  });
+
+  it("draws a boat wake as it is in a match, in a still", async () => {
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+    const colors = ["#401b30", "#a73527", "#f97c34", "#ffe18a"];
+    const pictures = new Set<string>();
+    for (const type of WAKE_STYLES) {
+      const el = await render(effect("transportShipTrail", { type, colors }));
+      await vi.waitFor(
+        () => expect(el.querySelector("[data-wake-still]"), type).toBeTruthy(),
+        LOADING,
+      );
+      expect(el.querySelector("[data-trail]"), type).toBeNull();
+      expect(el.querySelector("animate, animateTransform"), type).toBeNull();
+      // The boat keeps the player's own colours, on top of its wake.
+      const ship = el.querySelector("[data-wake-still] ~ g")!;
+      expect(ship.querySelectorAll("path"), type).toHaveLength(2);
+      pictures.add(el.querySelector("[data-wake-still]")!.innerHTML);
+      el.remove();
+    }
+    expect(pictures.size).toBe(WAKE_STYLES.length);
+    expect(flags.wakeLoads).toBe(1);
+    // Only the one that changes has to know whether it is on screen.
+    expect(observers).toHaveLength(1);
+  });
+
+  it("goes through the colours of a Transition wake, as in a match", async () => {
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+    const query = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", () => query);
+    const colors = ["#401b30", "#a73527", "#f97c34", "#ffe18a"];
+    const el = await render(
+      effect("transportShipTrail", {
+        type: "wakeTransition",
+        colors,
+        frequency: 2,
+      } as never),
+    );
+    await vi.waitFor(
+      () => expect(el.querySelector("[data-wake-still]")).toBeTruthy(),
+      LOADING,
+    );
+    await el.updateComplete;
+    const changes = () => [...el.querySelectorAll("animate")];
+    expect(changes()).toEqual([]);
+    observers[0].tell(true);
+    await el.updateComplete;
+    expect(changes().length).toBeGreaterThan(0);
+    for (const change of changes()) {
+      expect(change.getAttribute("attributeName")).toBe("fill");
+      // There and back, and its colours are never mixed.
+      expect(change.getAttribute("calcMode")).toBe("discrete");
+      const values = change.getAttribute("values")!.split(";");
+      expect(values).toHaveLength(6);
+      expect(new Set(values)).toEqual(new Set(colors));
+      expect(values[0]).toBe(change.parentElement!.getAttribute("fill"));
+      expect(change.getAttribute("dur")).toBe("3s");
+      expect(change.closest("[data-wake-still]")).toBeTruthy();
+    }
+    query.matches = true;
+    query.dispatchEvent(new Event("change"));
+    await el.updateComplete;
+    expect(changes()).toEqual([]);
+    el.remove();
+  });
+
+  it("draws the older boat trails, and a wake without a colour, as before", async () => {
+    for (const attributes of [gradient, { type: "wakeFlame", colors: ["?"] }]) {
+      const el = await render(
+        effect("transportShipTrail", attributes as never),
+      );
+      await new Promise((done) => setTimeout(done));
+      await el.updateComplete;
+      expect(el.querySelector("[data-trail]")).toBeTruthy();
+      expect(el.querySelector("[data-wake-still]")).toBeNull();
+      el.remove();
+    }
+  });
 
   it("draws the transport ship trail as stamped tiles behind the ship", async () => {
     const el = await render(effect("transportShipTrail", gradient));

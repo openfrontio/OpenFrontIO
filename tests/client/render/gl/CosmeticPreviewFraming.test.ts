@@ -70,6 +70,9 @@ vi.mock("../../../../src/client/render/gl/passes/TerrainPass", () => ({
 vi.mock("../../../../src/client/render/gl/passes/TrailPass", () => ({
   TrailPass: passes.pass("trail"),
 }));
+vi.mock("../../../../src/client/render/gl/passes/WakePass", () => ({
+  WakePass: passes.pass("wake"),
+}));
 vi.mock("../../../../src/client/render/gl/passes/UnitPass", () => ({
   UnitPass: passes.pass("unit"),
 }));
@@ -84,6 +87,7 @@ vi.mock(
 const {
   buildPreviewMap,
   getPreviewRailLoop,
+  PREVIEW_CROSSING,
   PREVIEW_MAP_W: W,
   PREVIEW_RAIL_STATIONS,
 } = await import("../../../../src/client/render/preview/PreviewMap");
@@ -121,6 +125,7 @@ const each = SIZES.flatMap((size) =>
 
 const EFFECTS: Record<string, string> = {
   "a wake": "transportShipTrail",
+  "a boat that lands": "transportShipTrail",
   "a warship": "warship",
   "a building": "structures",
   "a train": "train",
@@ -139,6 +144,7 @@ const request = (what: string): CosmeticPreviewRequest => {
     attributes = { type: "boil", nukeType };
     for (const s of settings) attributes[s.key] = perBomb(s.default, nukeType);
   }
+  if (what === "a boat that lands") attributes = { type: "wakeFlame" };
   return {
     type: "effect",
     effect: {
@@ -252,6 +258,8 @@ const least = (sec: number, far: () => number) => {
   return min;
 };
 const PATROL_SEC = 19.2;
+/** A boat's way to land, its wake that goes, and the next one. */
+const CROSSING_SEC = 10;
 const LOOP_SEC = getPreviewRailLoop().path.length / 20;
 /** A ship's hull fills 13 tiles round its own; a train's car 5. */
 const HULL = 6.5;
@@ -311,6 +319,22 @@ describe.each(each)("a preview of %s, %s", (_size, _mode, at, team) => {
       }
     },
   );
+
+  it("has a boat's whole way to land in view, and follows it close up", async () => {
+    for (const level of ["close", "normal", "far", undefined] as const) {
+      const { renderer } = await mount("a boat that lands", at, level, team);
+      const view = renderer.camera.getState();
+      const hull = () => (units[0] ? inside(renderer, place(units[0])) : 99);
+      // Close up, the camera is at the landing already when the hull gets there.
+      expect(least(CROSSING_SEC, hull)).toBeGreaterThanOrEqual(HULL);
+      if (level !== "close") {
+        expect(renderer.camera.getState()).toEqual(view);
+        // It is a wake that one looks at, and not a line.
+        expect(view.zoom).toBeGreaterThan(1.5);
+      }
+      document.body.innerHTML = "";
+    }
+  });
 
   it("follows the whole train close up", async () => {
     const { renderer } = await mount("a train", at, "close", team);
@@ -393,6 +417,17 @@ it.each([
     expect(inside(renderer, port) * zoom).toBeGreaterThanOrEqual(half);
   },
 );
+
+it("sends the boat over open sea to the first tile of land", () => {
+  const { from, turn, to } = PREVIEW_CROSSING;
+  // With room on both sides for the widest wake.
+  for (let x = from.x - 9; x <= turn.x + 9; x++)
+    for (let y = turn.y - 9; y <= from.y + 9; y++)
+      expect(isLand(x, y), `${x},${y}`).toBe(false);
+  for (let y = to.y + 1; y <= turn.y; y++)
+    expect(isLand(to.x, y), `${y}`).toBe(false);
+  expect(isLand(to.x, to.y)).toBe(true);
+});
 
 it.each(SIZES.map((at) => [at.join("x"), at] as const))(
   "shows both teams' land on far for everything, at %s",

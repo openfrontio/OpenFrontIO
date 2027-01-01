@@ -8,6 +8,7 @@ import {
   EFFECT_SETTINGS,
   offersBomb,
   perBomb,
+  WAKE_STYLES,
 } from "@openfront/shared/EffectSettings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -17,7 +18,16 @@ import type {
 } from "../../../../src/client/cosmetic-preview/api";
 import { PREVIEW_TEAMS } from "../../../../src/client/cosmetic-preview/checks";
 import type { ResolvedCosmetic } from "../../../../src/client/Cosmetics";
+import { TRAIL_STEP_BIT } from "../../../../src/client/render/frame/TrailManager";
+import {
+  FIRST_BOAT_SLOT,
+  type TrailPath,
+} from "../../../../src/client/render/frame/TrailPaths";
+import type { TrailSteps } from "../../../../src/client/render/frame/TrailSteps";
+import { isMovingWake } from "../../../../src/client/render/gl/passes/wake/WakePatterns";
 import { createThemeSettings } from "../../../../src/client/render/gl/RenderSettings";
+import { getPaletteSize } from "../../../../src/client/render/gl/utils/ColorUtils";
+import { FIRST_WAKE_STYLE_ID } from "../../../../src/client/render/gl/utils/EffectPalette";
 import type { CosmeticPreviewConfig } from "../../../../src/client/render/preview/CosmeticPreviewRenderer";
 import type { LookConfig as Look } from "../../../../src/client/render/preview/LookScene";
 import { SettingsTheme } from "../../../../src/client/theme/ThemeProvider";
@@ -51,6 +61,32 @@ const passes = vi.hoisted(() => ({
         });
       }
     },
+}));
+
+const wakes = vi.hoisted(() => ({
+  /** Whether players see them. */
+  areLive: false,
+  /** Whether the graphics card refuses what draws them. */
+  haveFailed: false,
+}));
+vi.mock("@openfront/shared/EffectSettings", async (original) => ({
+  ...(await original<object>()),
+  get BOAT_WAKES_LIVE() {
+    return wakes.areLive;
+  },
+}));
+vi.mock("../../../../src/client/render/gl/passes/WakePass", () => ({
+  WakePass: class {
+    constructor(...args: unknown[]) {
+      const pass = new (passes.recorder("wake"))(...args);
+      return new Proxy(this, {
+        get: (_target, name) =>
+          name === "isReady"
+            ? !wakes.haveFailed
+            : pass[name as keyof typeof pass],
+      });
+    }
+  },
 }));
 
 const preview = vi.hoisted(() => ({ map: undefined as unknown }));
@@ -101,8 +137,13 @@ vi.mock(
 
 const { CosmeticPreviewRenderer } =
   await import("../../../../src/client/render/preview/CosmeticPreviewRenderer");
-const { buildPreviewMap, getPreviewRailLoop, PREVIEW_MAP_H, PREVIEW_MAP_W } =
-  await import("../../../../src/client/render/preview/PreviewMap");
+const {
+  buildPreviewMap,
+  getPreviewRailLoop,
+  PREVIEW_CROSSING,
+  PREVIEW_MAP_H,
+  PREVIEW_MAP_W,
+} = await import("../../../../src/client/render/preview/PreviewMap");
 
 const { CosmeticRenderCanvas } =
   await import("../../../../src/client/components/cosmetics/CosmeticRenderCanvas");
@@ -116,7 +157,7 @@ const EXPLOSION = {
 } as const;
 
 const makePreview = (
-  options?: { redrawnExplosions: boolean },
+  options?: ConstructorParameters<typeof CosmeticPreviewRenderer>[2],
   size = { clientWidth: 400, clientHeight: 300 },
 ) =>
   new CosmeticPreviewRenderer(
@@ -272,6 +313,368 @@ it("can draw the new styles, simpler far out as in a match", () => {
   makePreview();
   expect(settings().fx.redrawnExplosions).toBe(false);
   expect(made.fx[6]).toBe(false);
+});
+
+describe("the boat wakes", () => {
+  const START = 50_000;
+  const COLORS = ["#401b30", "#a73527", "#f97c34"];
+  const boat = (type: string, colors = COLORS) =>
+    ({
+      mode: "WARSHIP_BOAT_TRAIL",
+      cosmeticUnitType: "Transport",
+      effectAttributes: { type, colors, colorSize: 2, movementSpeed: 3 },
+    }) as unknown as CosmeticPreviewConfig;
+  type Preview = ReturnType<typeof makePreview>;
+  type Unit = { pos: number; unitType: string };
+  let ms = 0;
+  // What the passes were last told.
+  let paths: readonly TrailPath<unknown>[] = [];
+  let effects = new Float32Array();
+  let trail = new Uint16Array();
+  let steps: TrailSteps | null = null;
+  let boats: { slot: number; headDist: number; end: number }[] = [];
+  let hasWakes: unknown;
+  /** How many rows of the map each upload had. */
+  let rows: number[] = [];
+  let units: Unit[] = [];
+  let updates = 0;
+  /** The time that the wakes go by, and what they count from. */
+  let clock: [() => number, number] | undefined;
+
+  beforeEach(() => {
+    ms = 0;
+    updates = 0;
+    paths = [];
+    clock = undefined;
+    steps = null;
+    boats = [];
+    rows = [];
+    hasWakes = undefined;
+    passes.calls = state.calls;
+    delete passes.made.wake;
+    vi.spyOn(performance, "now").mockImplementation(() => START + ms);
+    passes.answers = {
+      "fx.isGettingReady": () => false,
+      "wake.update": (given) => {
+        updates++;
+        paths = given as TrailPath<unknown>[];
+      },
+      "wake.setEffects": (given) => {
+        effects = (given as Float32Array).slice();
+      },
+      "wake.setTimeFn": (...given) => {
+        clock = given as typeof clock;
+      },
+      "trail.setLiveRef": (given, along) => {
+        trail = given as Uint16Array<ArrayBuffer>;
+        steps = (along ?? null) as typeof steps;
+        rows.push(PREVIEW_MAP_H);
+      },
+      "trail.applyLiveDelta": (given, first, last, _tiles, along) => {
+        trail = given as Uint16Array<ArrayBuffer>;
+        steps = (along ?? null) as typeof steps;
+        rows.push(Math.max(0, (last as number) - (first as number) + 1));
+      },
+      "trail.setBoatPaths": (given) => {
+        boats = given as typeof boats;
+      },
+      "trail.setHasWakes": (given) => {
+        hasWakes = given;
+      },
+      "unit.updateUnits": (given) => {
+        units = [...(given as Map<number, Unit>).values()];
+      },
+    };
+  });
+  afterEach(() => {
+    wakes.areLive = wakes.haveFailed = false;
+    passes.answers = {};
+    vi.restoreAllMocks();
+  });
+  /** Draws frames of 50 ms for some seconds. Returns the calls of the last one. */
+  const play = (preview: Preview, seconds: number) => {
+    for (const end = ms + seconds * 1000; ms < end;) {
+      ms += 50;
+      state.calls.length = 0;
+      preview.render(START + ms);
+    }
+    return [...state.calls];
+  };
+  const on = { newBoatWakes: true };
+  const lineTiles = () => trail.filter((value) => value !== 0).length;
+  /** Each tile from the launch point to the boat, once, with how far along it is. */
+  const expectLine = () => {
+    const tiles = [...trail.keys()].filter((ref) => trail[ref] !== 0);
+    const { from, turn } = PREVIEW_CROSSING;
+    const at = place(units[0]);
+    const gone = Math.abs(at.x - from.x) + Math.abs(at.y - turn.y);
+    expect(boats).toEqual([
+      { slot: FIRST_BOAT_SLOT, headDist: gone, end: units[0].pos },
+    ]);
+    expect(tiles).toHaveLength(gone + 1);
+    for (const ref of tiles) {
+      const x = ref % PREVIEW_MAP_W;
+      const y = Math.floor(ref / PREVIEW_MAP_W);
+      expect([steps!.slotAt(ref), steps!.distanceAt(ref)]).toEqual([
+        FIRST_BOAT_SLOT,
+        Math.abs(x - from.x) + Math.abs(y - from.y),
+      ]);
+    }
+  };
+  const place = ({ pos }: Unit) => ({
+    x: pos % PREVIEW_MAP_W,
+    y: Math.floor(pos / PREVIEW_MAP_W),
+  });
+  /** The number that stands for a style in the palette, and the first colour's red. */
+  const packed = () => {
+    const size = getPaletteSize() * 4;
+    return [effects[size + 4 + 3], effects[4]];
+  };
+
+  it.each(WAKE_STYLES.filter(isMovingWake))(
+    "are drawn by the game's own pass, under the boat: %s",
+    (style) => {
+      const preview = makePreview(on);
+      preview.setCosmetic(boat(style));
+      const calls = play(preview, 3);
+      const order = ["terrain.draw", "wake.draw", "unit.drawGround", "fx.draw"];
+      expect(calls.filter((c) => order.includes(c))).toEqual(order);
+      expect(paths).toHaveLength(1);
+      expect(paths[0].ownerID).toBe(1);
+      expect(paths[0].sampleCount).toBeGreaterThan(20);
+      // And its line, from the launch point to the boat.
+      expectLine();
+      expect(hasWakes).toBe(true);
+      expect(packed()).toEqual([
+        FIRST_WAKE_STYLE_ID + WAKE_STYLES.indexOf(style),
+        Math.fround(0x40 / 255),
+      ]);
+    },
+  );
+
+  it.each(["wakeLine", "wakeFade"])(
+    "have their line alone for %s, and hand over only its rows",
+    (style) => {
+      const preview = makePreview(on);
+      preview.setCosmetic(boat(style));
+      rows = []; // without what it was made with
+      for (let i = 0; i < 8; i++) {
+        play(preview, 1);
+        if (units.length > 0) expectLine();
+        // It goes at once when the boat lands.
+        else expect(lineTiles()).toBe(0);
+      }
+      expect(Math.max(...rows)).toBeLessThan(40);
+      expect(passes.made.wake).toBeUndefined();
+      // And nothing of it is left behind an older trail.
+      preview.updateCosmetic(boat("gradient"));
+      play(preview, 1);
+      expect([...steps!.refs()]).toEqual([]);
+    },
+  );
+
+  it("go on once in a tick, by the clock of the scene", () => {
+    const preview = makePreview(on);
+    preview.setCosmetic(boat("wakeFlame"));
+    play(preview, 2);
+    expect(updates).toBeGreaterThanOrEqual(20);
+    expect(updates).toBeLessThanOrEqual(21);
+    expect(clock![1]).toBe(START);
+    expect(clock![0]()).toBe(START + ms);
+    const { travelled } = paths[0];
+    preview.setSpeed(0);
+    play(preview, 1);
+    expect(paths[0].travelled).toBe(travelled);
+    expect(clock![0]()).toBe(START + 2000);
+  });
+
+  it("follow a boat that turns once and lands, again and again", () => {
+    const preview = makePreview(on);
+    preview.setCosmetic(boat("wakePlait"));
+    let turns = 0;
+    let landings = 0;
+    let way = "";
+    let left = 0;
+    // Every look is halfway through a tick, and this one sees where the boat starts.
+    play(preview, 0.05);
+    let before = units[0] as Unit | undefined;
+    expect(place(before!)).toEqual(PREVIEW_CROSSING.from);
+    for (let i = 0; i < 200; i++) {
+      play(preview, 0.1);
+      const [now] = units as (Unit | undefined)[];
+      if (!now && before) {
+        landings++;
+        expect(place(before)).toEqual(PREVIEW_CROSSING.to);
+        // It has landed, and its wake is left to go.
+        expect(paths[0].gone).toBe(true);
+      }
+      if (!now) left = paths.length;
+      if (now && !before) {
+        expect(place(now)).toEqual(PREVIEW_CROSSING.from);
+        expect(left).toBe(0);
+        way = "";
+      }
+      if (now && before) {
+        const [a, b] = [place(before), place(now)];
+        const step = [b.x - a.x, b.y - a.y];
+        // A tile in each tick, or it would jerk.
+        expect(Math.hypot(...step)).toBe(1);
+        if (way !== "" && way !== String(step)) turns++;
+        way = String(step);
+      }
+      before = now;
+    }
+    expect(landings).toBe(2);
+    expect(turns).toBe(2);
+  });
+
+  it("aren't there while the game doesn't show them, nor for other items", () => {
+    const shown = (
+      options: Parameters<typeof makePreview>[0],
+      config: CosmeticPreviewConfig,
+    ) => {
+      const preview = makePreview(options);
+      preview.setCosmetic(config);
+      state.calls.length = 0;
+      const calls = play(preview, 1);
+      expect(lineTiles() > 0).toBe(config.cosmeticUnitType === "Transport");
+      return calls.some((c) => c.startsWith("wake."));
+    };
+    expect(shown({}, boat("wakeFlame"))).toBe(false);
+    expect(shown({ redrawnExplosions: true }, boat("wakeScales"))).toBe(false);
+    expect(shown(on, boat("gradient"))).toBe(false);
+    expect(
+      shown(on, { ...boat("wakeFlame"), cosmeticUnitType: "Warship" }),
+    ).toBe(false);
+    // Nor the two that are a line.
+    expect(shown(on, boat("wakeLine"))).toBe(false);
+    expect(shown(on, boat("wakeFade"))).toBe(false);
+    // Nor one without a usable colour, which has the player's own.
+    expect(shown(on, boat("wakeFlame", ["nope"]))).toBe(false);
+    expect(passes.made.wake).toBeUndefined();
+  });
+
+  it("leave the older trails on their patrol, in the view they have", () => {
+    const preview = makePreview(on);
+    preview.setCosmetic(boat("gradient"));
+    play(preview, 0.1);
+    expect(place(units[0])).toEqual({ x: 377, y: 576 });
+    expect(preview.camera.getState()).toEqual({ x: 400, y: 600, zoom: 4.4 });
+  });
+
+  it("get a new style or colours at sea, without a new start", () => {
+    const preview = makePreview(on);
+    preview.setCosmetic(boat("wakeScales"));
+    play(preview, 3);
+    const [path] = paths;
+    const { travelled } = path;
+    preview.updateCosmetic(boat("wakeFlame", ["#ff0000"]));
+    expect(packed()).toEqual([
+      FIRST_WAKE_STYLE_ID + WAKE_STYLES.indexOf("wakeFlame"),
+      1,
+    ]);
+    play(preview, 0.2);
+    expect(paths).toEqual([path]);
+    expect(path.travelled).toBeGreaterThan(travelled);
+  });
+
+  it("start the scene again when they come or go", () => {
+    const preview = makePreview(on);
+    preview.setCosmetic(boat("gradient"));
+    play(preview, 3);
+    preview.updateCosmetic(boat("wakeScales"));
+    play(preview, 0.5);
+    expect(paths[0].travelled).toBeLessThan(6);
+    expect(preview.camera.getState().y).not.toBe(600);
+    state.calls.length = 0;
+    preview.updateCosmetic(boat("gradient"));
+    expect(state.calls).toContain("wake.dispose");
+    expect(play(preview, 0.5).join()).not.toContain("wake.");
+    expect(lineTiles()).toBeGreaterThan(0);
+    expect(preview.camera.getState()).toEqual({ x: 400, y: 600, zoom: 4.4 });
+  });
+
+  it("begin again with a replay", () => {
+    const preview = makePreview(on);
+    preview.setCosmetic(boat("wakeScales"));
+    play(preview, 3);
+    preview.replay();
+    play(preview, 0.5);
+    expect(paths).toHaveLength(1);
+    expect(paths[0].travelled).toBeLessThan(6);
+  });
+
+  it("stand still for someone who wants less motion", () => {
+    const preview = makePreview(on);
+    preview.setCosmetic(boat("wakeScales"));
+    const wantsLess = passes.made.wake[7] as () => boolean;
+    expect(wantsLess()).toBe(false);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+    }));
+    expect(wantsLess()).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("are today's line if the graphics card refuses them", () => {
+    wakes.haveFailed = true;
+    const preview = makePreview(on);
+    preview.setCosmetic(boat("wakeScales"));
+    play(preview, 1);
+    expect(lineTiles()).toBe(11);
+  });
+
+  it("are on the inventory's map, beside the nuke's own trail", () => {
+    const look = (type: string, colors = COLORS) =>
+      ({
+        territoryColors: [],
+        effects: new Map([[0, { type, colors }]]),
+        nukeUnitType: "Atom Bomb",
+      }) as unknown as Look;
+    wakes.areLive = true;
+    const preview = makePreview();
+    preview.setLook(look("wakeScales"));
+    play(preview, 1.5);
+    expect(paths).toHaveLength(1);
+    // The boat's line has its path. The nuke has one of the older trails, without.
+    for (const [value, slot] of [
+      [TRAIL_STEP_BIT | 1, FIRST_BOAT_SLOT],
+      [(1 << 12) | 1, 0],
+    ]) {
+      const tiles = [...trail.keys()].filter((ref) => trail[ref] === value);
+      expect(tiles.length).toBeGreaterThan(0);
+      expect(new Set(tiles.map((ref) => steps!.slotAt(ref)))).toEqual(
+        new Set([slot]),
+      );
+    }
+    const { travelled } = paths[0];
+
+    // The warship and the boat go on where they are.
+    preview.setLook(look("wakeScales", ["#00ff00"]));
+    expect(packed()[1]).toBe(0);
+    play(preview, 0.1);
+    expect(paths[0].travelled).toBeGreaterThan(travelled);
+
+    preview.setLook(look("gradient"));
+    expect(play(preview, 0.1).join()).not.toContain("wake.");
+    expect([...trail].some((value) => value === 1)).toBe(true);
+  });
+
+  it("let go of what they used", () => {
+    const before = new Set(state.live);
+    const preview = makePreview(on);
+    const without = new Set(state.live);
+    preview.setCosmetic(boat("wakeScales"));
+    play(preview, 0.2);
+    // The land, which its shader needs.
+    const [land, ...others] = [...state.live].filter((o) => !without.has(o));
+    expect(others).toEqual([]);
+    expect(passes.made.wake[3]).toBe(land);
+    state.calls.length = 0;
+    preview.dispose();
+    expect(state.calls.filter((c) => c === "wake.dispose")).toHaveLength(1);
+    expect(state.live).toEqual(before);
+  });
 });
 
 describe("playback controls", () => {
@@ -1350,6 +1753,46 @@ describe("two previews that play together", () => {
       const end = first + loop(71) - frames(0.3);
       expectAll([alone[0]], Math.max(end, hiddenAt) + frames(0.3));
       expectAll(gaps(alone), loop(71), 3);
+    },
+  );
+
+  it.each([
+    ["at sea", 3, 9.1],
+    ["after it has landed", 12, 12],
+  ])(
+    "lets a boat that lands go back to its own loop when the longer one is hidden, %s",
+    async (_, hiddenAfter, nextStart) => {
+      const wake = { type: "wakeScales", colors: COLORS };
+      const a = await mount(effect("transportShipTrail", wake), "normal");
+      /** The frames in which a new wake begins. */
+      const starts: number[] = [];
+      let most = 0;
+      let serial = -1;
+      passes.answers["wake.update"] = (given) => {
+        const paths = given as TrailPath<unknown>[];
+        most = Math.max(most, paths.length);
+        if (paths.length === 0 || paths[0].serial === serial) return;
+        serial = paths[0].serial;
+        starts.push(frame);
+      };
+      // The older trails' patrol takes 19.2 seconds.
+      const b = await mount(effect("transportShipTrail", BANDS()), "normal");
+      a.handle.playWith(b.handle);
+      const from = frame;
+      await play(hiddenAfter);
+      expect(starts).toHaveLength(1);
+      Object.defineProperty(b.host.querySelector("canvas")!, "clientWidth", {
+        value: 0,
+        configurable: true,
+      });
+      await play(40);
+      // To within a tick, as it goes on once in each.
+      expect(Math.abs(starts[1] - from - frames(nextStart))).toBeLessThan(8);
+      const alone = gaps(starts.slice(1));
+      expect(alone.length).toBeGreaterThanOrEqual(3);
+      for (const gap of alone)
+        expect(Math.abs(gap - frames(9.1))).toBeLessThan(8);
+      expect(most).toBe(1);
     },
   );
 

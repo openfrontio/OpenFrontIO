@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildLookTileState,
   NAME_ATLAS_BASE,
@@ -32,6 +32,49 @@ const isLand = (x: number, y: number) =>
 const look = (nukeUnitType: string = UT_ATOM_BOMB): LookConfig => ({
   effects: new Map(),
   nukeUnitType,
+});
+
+describe("LookScene with the boat wakes on", () => {
+  afterEach(() => {
+    vi.doUnmock("@openfront/shared/EffectSettings");
+    vi.resetModules();
+  });
+
+  it("has the transport land, in the part of the map that is for it", async () => {
+    vi.resetModules();
+    vi.doMock("@openfront/shared/EffectSettings", async (original) => ({
+      ...(await original<object>()),
+      BOAT_WAKES_LIVE: true,
+    }));
+    const live = await import("../src/client/render/preview/LookScene");
+    const anchor = live.LOOK_ANCHORS.transportShipTrail;
+    const focus = live.LOOK_FOCUS.transportShipTrail;
+    const ticker = new live.LookAnimationTicker(look(), 0);
+    let nearest = Infinity;
+    const tiles: { x: number; y: number }[] = [];
+    for (let ms = 0; ms < 8000; ms += 100) {
+      const { units } = ticker.sample(ms);
+      const boats = units.filter((u) => u.unitType === "Transport");
+      expect(boats.length).toBeLessThan(2);
+      for (const { pos } of boats) {
+        const x = pos % PREVIEW_MAP_W;
+        const y = Math.floor(pos / PREVIEW_MAP_W);
+        tiles.push({ x, y });
+        expect(x).toBeGreaterThan(focus.minX + 6);
+        expect(x).toBeLessThan(focus.maxX - 6);
+        expect(y).toBeGreaterThanOrEqual(focus.minY);
+        expect(y).toBeLessThan(focus.maxY - 6);
+        nearest = Math.min(nearest, Math.hypot(x - anchor.x, y - anchor.y));
+      }
+    }
+    expect(nearest).toBe(0);
+    const last = tiles[tiles.length - 1];
+    expect(isLand(last.x, last.y)).toBe(true);
+    for (const { x, y } of tiles.slice(0, -1)) expect(isLand(x, y)).toBe(false);
+    expect(live.lookPartAt(anchor.x, anchor.y, 0)).toBe("transportShipTrail");
+    // The warship stays where it was.
+    expect(live.LOOK_ANCHORS.warship).toEqual(LOOK_ANCHORS.warship);
+  });
 });
 
 describe("LookScene", () => {
