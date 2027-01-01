@@ -1149,7 +1149,10 @@ async function setupBlastFixture(
   return pass;
 }
 
-/** The time stands still, so that no blast is over before the last measurement. */
+/**
+ * The time goes back and forth between two moments of a blast: none is over before the
+ * last measurement, and every frame needs all the pictures on the sheet again.
+ */
 export async function runFxBlastPassSuite(
   opts: BenchmarkOptions,
 ): Promise<BenchmarkResult[]> {
@@ -1158,10 +1161,12 @@ export async function runFxBlastPassSuite(
 
   const oldGl = createInstrumentedWebGL2Context();
   const oldPass = setupShockwaveFixture(oldGl);
-  oldPass.setTimeFn(() => 0);
+  let oldNow = 0;
+  let newNow = 0;
+  oldPass.setTimeFn(() => oldNow);
   const newGl = createInstrumentedWebGL2Context();
   const newPass = await setupBlastFixture(newGl);
-  newPass.setTimeFn(() => 0);
+  newPass.setTimeFn(() => newNow);
   for (let i = 0; i < WARHEADS; i++) {
     const [x, y] = at(i);
     oldPass.pushNukeShockwave(x, y, 35, {
@@ -1191,11 +1196,14 @@ export async function runFxBlastPassSuite(
 
   // All that the game calls in a frame. Only tick() writes and draw() uploads, so
   // draw() by itself would leave work out.
+  const nextMoment = (now: number) => (now === 100 ? 200 : 100);
   const oldFrame = () => {
+    oldNow = nextMoment(oldNow);
     oldPass.tick();
     oldPass.draw(camMatrix);
   };
   const newFrame = () => {
+    newNow = nextMoment(newNow);
     newPass.tick();
     newPass.drawSheet(camMatrix, WARHEAD_ZOOM);
     newPass.draw(camMatrix);

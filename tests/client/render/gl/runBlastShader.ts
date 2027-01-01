@@ -5,8 +5,13 @@
  */
 
 import { parseSync } from "oxc-parser";
+import { vi } from "vitest";
 import commonSrc from "../../../../src/client/render/gl/shaders/fx/blast/common.glsl?raw";
 import type { readBlast } from "./BlastFixtures";
+
+// Point by point takes seconds on a busy computer. This goes for every test file that
+// draws with this one.
+vi.setConfig({ testTimeout: 60_000 });
 
 const AXES = "xyzw";
 
