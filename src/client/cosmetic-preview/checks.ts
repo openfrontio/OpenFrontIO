@@ -36,6 +36,9 @@ export {
 // What each of its sliders should offer: some settings limit others.
 export { effectLimits } from "../render/gl/passes/fx-pass/BlastLimits";
 export type { EffectLimits } from "../render/gl/passes/fx-pass/BlastLimits";
+// What draws an explosion style's picture as the Store's cards do.
+export { EXPLOSION_CARDS } from "../ExplosionCards";
+export { explosionInkColors } from "../ExplosionColors";
 
 export type {
   EffectKind,

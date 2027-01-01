@@ -1,0 +1,27 @@
+{
+  "bombs": ["atom", "hydro", "mirvWarhead"],
+  "styles": [
+    "shockwaveRing",
+    "sparklesStars",
+    "pixelsSlam",
+    "pixelsSplit",
+    "pixelsSurge",
+    "boil",
+    "whorl",
+    "shatter",
+    "spill",
+    "crust",
+    "thunder",
+    "claw",
+    "mushroom",
+    "implode",
+    "skull",
+    "circuit",
+    "crystal",
+    "bloom",
+    "glitch",
+    "fireworksPeony",
+    "fireworksWillow",
+    "fireworksFinale"
+  ]
+}
