@@ -167,7 +167,8 @@ export const FINE_STYLES: Partial<Record<KnobStyle, "fine" | "crowded">> = {
 
 /**
  * Whether players see the new explosion styles and Classic. While off, those show
- * the normal explosion. The three retired styles look the same either way.
+ * the normal explosion, and items with a new style are hidden: see `isWaitingStyle`.
+ * The three retired styles look the same either way.
  */
 export const REDRAWN_EXPLOSIONS_LIVE = false;
 
@@ -232,7 +233,8 @@ export function isWakeStyle(type: string): type is WakeStyle {
 
 /**
  * Whether players see the boat wakes. While off, those are a flat line in their first
- * colour. The two retired boat trails look the same either way.
+ * colour, and items with one are hidden: see `isWaitingStyle`. The two retired boat
+ * trails look the same either way.
  */
 export const BOAT_WAKES_LIVE = false;
 
