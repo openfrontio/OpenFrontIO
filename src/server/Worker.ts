@@ -56,7 +56,12 @@ import {
   verifyJoin,
 } from "./JoinVerify";
 import { getUserMe, userMeFailureClose, verifyClientToken } from "./jwt";
-import { levelBadgeForPlayer } from "./LevelBadge";
+import {
+  decoyLevelBadge,
+  decoyRandomFor,
+  levelBadgeForPlayer,
+  levelBadgeFromProgress,
+} from "./LevelBadge";
 import { boostScheduledLobby } from "./LobbyBoost";
 import { registerLobbyInfoRoute } from "./LobbyInfoRoute";
 import {
@@ -963,6 +968,11 @@ export async function startWorker() {
         let warned = false;
         let scenarioEditor = false;
         let levelBadge: LevelBadge | undefined;
+        // The real badge, kept so an anonymized join can swap it for a decoy.
+        let realLevelBadge: LevelBadge | undefined;
+        // The same draw on every join of this player in this game, so a
+        // reconnect before the start doesn't change the badge the lobby saw.
+        const decoyRandom = decoyRandomFor(clientMsg.gameID, persistentId);
         let cardRefs: PlayerCardRefs | null | undefined;
         // The staff tag, from the account lookup alone (staffRoleForJoin).
         let staffRole: StaffRole | null = null;
@@ -1030,8 +1040,12 @@ export async function startWorker() {
           trusted = result.response.player.trustTier === "trusted";
           scenarioEditor = result.response.player.scenarioEditor === true;
           // Display-only: the roster badge comes from this lookup alone, never
-          // from the join message. None when the player hides their level.
-          levelBadge = levelBadgeForPlayer(result.response.player);
+          // from the join message. A made-up one when the player hides their
+          // level.
+          realLevelBadge = levelBadgeFromProgress(
+            result.response.player.progress,
+          );
+          levelBadge = levelBadgeForPlayer(result.response.player, decoyRandom);
           cardRefs = result.response.player.card;
           staffRole = staffRoleForJoin(result.response.player);
 
@@ -1133,7 +1147,10 @@ export async function startWorker() {
         const { anonymized, hideClanTagInTeams, hideCard } =
           parseClientAnonymize(clientMsg.cosmetics?.anonymize);
         if (anonymized) {
-          levelBadge = undefined;
+          // A made-up badge, no higher than the real one, so the roster has
+          // no gap to spot (LevelBadge.ts).
+          levelBadge =
+            realLevelBadge && decoyLevelBadge(realLevelBadge, decoyRandom);
           if (cosmeticResult.cosmetics.verified) {
             delete cosmeticResult.cosmetics.verified;
           }
