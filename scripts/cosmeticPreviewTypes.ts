@@ -115,7 +115,9 @@ type EffectType =
   | "structures"
   | "warship"
   | "train"
-  | "railroad";
+  | "railroad"
+  | "boatSprite"
+  | "nukeSprite";
 
 type NukeExplosionType = "atom" | "hydro" | "mirvWarhead";
 
@@ -150,6 +152,13 @@ export interface EffectStyle {
   retired?: true;
   /** The bombs an effect with this style may be for. Left out = every bomb. */
   bombs?: readonly NukeExplosionType[];
+  /**
+   * Exactly how many colours it takes. A style has this or \`maxColors\`, never both.
+   * Left out = from 1 to its most.
+   */
+  colors?: number;
+  /** Fewer colours than its kind allows. Left out = as many as the kind. */
+  maxColors?: number;
   /** For a style with its own shader values, those are in shader order. */
   settings: readonly EffectSetting[];
 }
@@ -158,6 +167,22 @@ export interface EffectKind {
   maxColors: number;
   needsBomb?: true;
   styles: readonly EffectStyle[];
+  /**
+   * The bombs an atom or hydrogen explosion can have, in \`bombStyle\` and
+   * \`bombColors\`. Both left out = the game's own bomb.
+   */
+  drawings?: readonly {
+    type:
+      | "rockBomb"
+      | "rocketBomb"
+      | "skullBomb"
+      | "satelliteBomb"
+      | "seedBomb";
+    label: string;
+    about: string;
+    /** Exactly how many colours each bomb takes. */
+    colors: { atom: number; hydro: number };
+  }[];
 }
 
 /** Every setting of every cosmetic effect. */

@@ -4,7 +4,20 @@
 // writes), so names, values and error wording matter.
 //
 // Imports from CosmeticSchemas must stay type-only: it imports this file.
-import type { EffectType, NukeExplosionType } from "./CosmeticSchemas";
+import type {
+  EffectType as CatalogueEffectType,
+  NukeExplosionType,
+} from "./CosmeticSchemas";
+import {
+  BOMB_DRAWINGS,
+  type BombDrawing,
+  SHIP_LOOK_STYLES,
+  TRACK_LOOK_STYLES,
+  TRAIN_LOOK_STYLES,
+} from "./UnitLooks";
+
+/** The kinds in this list: the catalogue's, and the sprites, which it doesn't take yet. */
+export type EffectType = CatalogueEffectType | "boatSprite" | "nukeSprite";
 
 export type PerBomb<T> = T | Record<NukeExplosionType, T>;
 
@@ -40,6 +53,16 @@ export interface EffectStyle {
   retired?: true;
   /** The bombs an effect with this style may be for. Left out = every bomb. */
   bombs?: readonly NukeExplosionType[];
+  /**
+   * Exactly how many colours it takes. A style has this or `maxColors`, never both.
+   * Left out = from 1 to its most.
+   */
+  colors?: number;
+  /**
+   * The most colours it takes, never more than its kind. Left out = as many as the kind.
+   * See maxColorsOf().
+   */
+  maxColors?: number;
   /** For a style with its own shader values, those are in shader order. */
   settings: readonly EffectSetting[];
 }
@@ -48,6 +71,11 @@ export interface EffectKind {
   maxColors: number;
   needsBomb?: true;
   styles: readonly EffectStyle[];
+  /**
+   * The bombs an atom or hydrogen explosion can have, in `bombStyle` and
+   * `bombColors`. Both left out = the game's own bomb.
+   */
+  drawings?: readonly BombDrawing[];
 }
 
 /** The looks of Pixels, which have the same settings. */
@@ -89,7 +117,8 @@ export type NewExplosionStyle = (typeof NEW_EXPLOSION_STYLES)[number];
 
 /**
  * Whether an explosion has one of the new styles, not one of the three retired
- * ones. Those keep the drawing they were sold with.
+ * ones, which keep the drawing they were sold with, or Classic, which the normal
+ * explosion's own passes draw.
  */
 export function isNewExplosionStyle<T extends { type: string }>(
   explosion: T,
@@ -137,10 +166,134 @@ export const FINE_STYLES: Partial<Record<KnobStyle, "fine" | "crowded">> = {
 };
 
 /**
- * Whether players see the new explosion styles. While off, those show the
- * normal explosion. The three retired styles look the same either way.
+ * Whether players see the new explosion styles and Classic. While off, those show
+ * the normal explosion. The three retired styles look the same either way.
  */
 export const REDRAWN_EXPLOSIONS_LIVE = false;
+
+/**
+ * The new nuke trails, in the order an editor should list them. The three older ones
+ * are retired.
+ */
+export const NUKE_TRAIL_STYLES = [
+  "trailLine",
+  "trailFade",
+  "trailSpiral",
+  "trailWrap",
+  "trailGradient",
+  "trailSparkSpiral",
+  "trailCrystal",
+  "trailCinder",
+  "trailThunder",
+  "trailPixels",
+  "trailStepped",
+  "trailCrackle",
+  "trailGhostSmoke",
+  "trailDataBars",
+  "trailPetals",
+  "trailTransition",
+] as const;
+export type NukeTrailStyle = (typeof NUKE_TRAIL_STYLES)[number];
+
+export function isNukeTrailStyle(type: string): type is NukeTrailStyle {
+  return (NUKE_TRAIL_STYLES as readonly string[]).includes(type);
+}
+
+/**
+ * Whether players see the new nuke trails. While off, those are a flat line in their
+ * first colour. The three retired ones look the same either way.
+ */
+export const NUKE_TRAILS_LIVE = false;
+
+/**
+ * The boat wakes, in the order an editor should list them. A style's place here gives
+ * its number in the effect palette (EffectPalette.ts), so new ones go at the end. The
+ * two older boat trails are retired.
+ */
+export const WAKE_STYLES = [
+  "wakeGradient",
+  "wakeTransition",
+  "wakePaddles",
+  "wakeFoamBeads",
+  "wakeScales",
+  "wakeEddies",
+  "wakePlait",
+  "wakeLine",
+  "wakeFade",
+  "wakeFlame",
+  "wakeSplit",
+  "wakeStepped",
+] as const;
+export type WakeStyle = (typeof WAKE_STYLES)[number];
+
+export function isWakeStyle(type: string): type is WakeStyle {
+  return (WAKE_STYLES as readonly string[]).includes(type);
+}
+
+/**
+ * Whether players see the boat wakes. While off, those are a flat line in their first
+ * colour. The two retired boat trails look the same either way.
+ */
+export const BOAT_WAKES_LIVE = false;
+
+/**
+ * The new building looks that keep the game's badges and icons, in the order an editor
+ * should list them.
+ */
+export const BADGE_LOOKS = [
+  "flat",
+  "diagonalSplit",
+  "centreStripe",
+  "innerRing",
+  "cinder",
+  "crystal",
+  "circuit",
+  "tide",
+  "eclipse",
+  "pixels",
+] as const;
+export type BadgeLook = (typeof BADGE_LOOKS)[number];
+
+/**
+ * The new building looks that are drawings of their own instead of a badge with an icon,
+ * after the badge looks in an editor. The picture that holds them has the same order, so
+ * a new one goes at the end.
+ */
+export const DRAWN_BUILDING_LOOKS = [
+  "brickTerraces",
+  "iceSpires",
+  "pipeworks",
+  "treeHouses",
+  "canvasTents",
+  "stoneArches",
+  "castle",
+  "skyscrapers",
+  "steamEngines",
+  "glassDomes",
+  "spaceStation",
+  "hauntedManor",
+] as const;
+export type DrawnBuildingLook = (typeof DRAWN_BUILDING_LOOKS)[number];
+export type BuildingLook = BadgeLook | DrawnBuildingLook;
+
+export function isBadgeLook(type: string): type is BadgeLook {
+  return (BADGE_LOOKS as readonly string[]).includes(type);
+}
+
+export function isDrawnBuildingLook(type: string): type is DrawnBuildingLook {
+  return (DRAWN_BUILDING_LOOKS as readonly string[]).includes(type);
+}
+
+/** Whether a building style is a new look, not Gradient or Transition. */
+export function isBuildingLook(type: string): type is BuildingLook {
+  return isBadgeLook(type) || isDrawnBuildingLook(type);
+}
+
+/**
+ * Whether players see the new building looks. While off, buildings with one look
+ * normal. Gradient and Transition look the same either way.
+ */
+export const BUILDING_LOOKS_LIVE = false;
 
 const BOMBS: readonly NukeExplosionType[] = ["atom", "hydro", "mirvWarhead"];
 // The settings that don't apply to a warhead, which is too small for them.
@@ -249,14 +402,780 @@ function trailStyles(): EffectStyle[] {
   );
 }
 
-function spriteKind(thing: string): EffectKind {
-  return paletteKind(
-    paletteStyles(
-      `Bands slide across the ${thing}.`,
-      `The whole ${thing} changes colour.`,
-    ),
+function spriteStyles(thing: string): EffectStyle[] {
+  return paletteStyles(
+    `Bands slide across the ${thing}.`,
+    `The whole ${thing} changes colour.`,
   );
 }
+
+/** Those styles, then the detailed looks. */
+function unitKind(thing: string, looks: readonly EffectStyle[]): EffectKind {
+  return paletteKind([...spriteStyles(thing), ...looks]);
+}
+
+// ---- Building looks ---------------------------------------------------------
+
+/** How long the moving building looks take to start again. */
+export const LOOP_TIME = setting(
+  "cycleSeconds",
+  "Loop time",
+  "How many seconds the movement takes before it starts again. Higher is slower.",
+  4,
+  3,
+  12,
+  1,
+  { optional: true },
+);
+
+/** Each style's comment says what its colours paint, in order. */
+const BADGE_STYLES: (EffectStyle & { type: BadgeLook })[] = [
+  // Everything behind the icon.
+  {
+    type: "flat",
+    label: "Solid",
+    about: "One colour fills the whole building.",
+    maxColors: 1,
+    settings: [],
+  },
+  // The top left half, the bottom right half.
+  {
+    type: "diagonalSplit",
+    label: "Diagonal split",
+    about: "Two colours meet along a slanted line.",
+    maxColors: 2,
+    settings: [],
+  },
+  // Both sides, the stripe behind the icon.
+  {
+    type: "centreStripe",
+    label: "Centre stripe",
+    about: "A wide upright stripe runs behind the icon.",
+    maxColors: 2,
+    settings: [],
+  },
+  // The middle, the ring.
+  {
+    type: "innerRing",
+    label: "Inner ring",
+    about: "A narrow ring runs along the inside of the edge.",
+    maxColors: 2,
+    settings: [],
+  },
+  // From the top to the bottom. On this one and those below, the first is also what
+  // the icon stands out against.
+  {
+    type: "cinder",
+    label: "Cinder",
+    about: "Four bands of rising heat flicker.",
+    maxColors: 4,
+    settings: [LOOP_TIME],
+  },
+  // The dark facet, the shaded facets, the light facet, the glints.
+  {
+    type: "crystal",
+    label: "Crystal",
+    about: "Slanted facets slide from side to side.",
+    maxColors: 4,
+    settings: [LOOP_TIME],
+  },
+  // The gaps between the lanes, a lane, the front of a signal, the rest of it.
+  {
+    type: "circuit",
+    label: "Circuit",
+    about: "Signals run along level lanes.",
+    maxColors: 4,
+    settings: [LOOP_TIME],
+  },
+  // Above the water, the deep water, the shallow water, the waterline.
+  {
+    type: "tide",
+    label: "Tide",
+    about: "A wave travels along a bright waterline.",
+    maxColors: 4,
+    settings: [LOOP_TIME],
+  },
+  // The disc, the far background, the glow, the bright edge of the disc.
+  {
+    type: "eclipse",
+    label: "Eclipse",
+    about: "A dark disc with a bright edge slides behind the icon.",
+    maxColors: 4,
+    settings: [LOOP_TIME],
+  },
+  // The blocks of a column in turn.
+  {
+    type: "pixels",
+    label: "Pixels",
+    about: "Four columns of big blocks step up one after another.",
+    maxColors: 4,
+    settings: [LOOP_TIME],
+  },
+];
+
+/**
+ * What a drawing's colours paint, in order: the dark lines, the shadows, the middle tone,
+ * the lit sides, the trim, a second colour, the lamps, the highlights.
+ */
+const DRAWN_BUILDING_ABOUT: Readonly<
+  Record<DrawnBuildingLook, [label: string, about: string]>
+> = {
+  brickTerraces: [
+    "Brick terraces",
+    "Stacked brick blocks whose windows light up in turn.",
+  ],
+  iceSpires: ["Ice spires", "Tall ice with a glint that runs down one edge."],
+  pipeworks: [
+    "Pipeworks",
+    "Workshops of thick pipes that let out puffs of smoke.",
+  ],
+  treeHouses: [
+    "Tree houses",
+    "Houses on forked trunks with lanterns that light up in turn.",
+  ],
+  canvasTents: ["Canvas tents", "Peaked tents with a light at the opening."],
+  stoneArches: [
+    "Stone arches",
+    "Round stone arches with openings that light up.",
+  ],
+  castle: [
+    "Castle",
+    "Towers with a waving flag, a gate that opens and rows of lights.",
+  ],
+  skyscrapers: [
+    "Skyscrapers",
+    "Stepped towers with lifts that run up and down.",
+  ],
+  steamEngines: [
+    "Steam engines",
+    "Workshops with a turning gear, a crank and steam.",
+  ],
+  glassDomes: [
+    "Glass domes",
+    "Curved glass with rising bubbles and a light that sweeps past.",
+  ],
+  spaceStation: [
+    "Space station",
+    "Lit towers on a platform that floats on its thrusters.",
+  ],
+  hauntedManor: [
+    "Haunted manor",
+    "Pitched roofs and lit windows with smiling ghosts that drift past.",
+  ],
+};
+/**
+ * The fastest loop, in seconds, of the drawings that would flicker with LOOP_TIME's. No
+ * pixel may flash more than three times in a second, which is six changes of colour:
+ * tests/BuildingSheet.test.ts counts them in the picture.
+ */
+const DRAWN_BUILDING_FASTEST: Partial<Record<DrawnBuildingLook, number>> = {
+  steamEngines: 4,
+};
+const DRAWN_BUILDING_STYLES = DRAWN_BUILDING_LOOKS.map((type): EffectStyle => {
+  const [label, about] = DRAWN_BUILDING_ABOUT[type];
+  const min = DRAWN_BUILDING_FASTEST[type] ?? LOOP_TIME.min;
+  const settings = [{ ...LOOP_TIME, min }];
+  return { type, label, about, maxColors: 8, settings };
+});
+
+// ---- Nuke trails -------------------------------------------------------------
+
+/** Styles sold before the new ones of their kind, as the list names them now. */
+function retire(styles: EffectStyle[]): EffectStyle[] {
+  return styles.map((style) => ({
+    ...style,
+    label: `${style.label} (old)`,
+    retired: true,
+  }));
+}
+
+/** The nuke trails sold before the new ones. */
+const RETIRED_NUKE_TRAILS: EffectStyle[] = retire([
+  ...trailStyles(),
+  {
+    type: "spiral",
+    label: "Spiral",
+    about: "Strands twist around the flight path.",
+    settings: [radius, strands, rotationSpeed],
+  },
+]);
+
+/** A setting that counts whole tiles, or whole things. */
+function whole(
+  key: string,
+  label: string,
+  help: string,
+  [min, value, max]: [min: number, value: number, max: number],
+): EffectSetting {
+  return setting(key, label, help, value, min, max, 1, { integer: true });
+}
+
+/** A setting that multiplies a size: 1 is as designed. */
+function scale(
+  key: string,
+  label: string,
+  help: string,
+  min: number,
+  max: number,
+): EffectSetting {
+  return setting(key, label, help, 1, min, max, 0.05);
+}
+
+function trailSpin(value: number): EffectSetting {
+  return { ...rotationSpeed, default: value, min: -6, max: 6 };
+}
+
+/**
+ * The ranges keep each style recognisable at both ends, except for trailSpiral: a
+ * narrow one, or one with many strands, is a solid braid. Each style's comment says
+ * what its colours paint, in order. From trailSpiral on, the line back to the launch
+ * point uses the clearest of them, up to three. A colour for "the line only" is
+ * painted nowhere when it isn't one of those.
+ */
+const NEW_NUKE_TRAILS: (EffectStyle & { type: NukeTrailStyle })[] = [
+  // Each band in turn. A single colour is a line without bands.
+  {
+    type: "trailLine",
+    label: "Line",
+    about: "A thin line in one colour, or in bands that follow each other.",
+    settings: [
+      whole(
+        "bandLength",
+        "Band length",
+        "How long each band is, in tiles. A line in one colour has no bands.",
+        [2, 5, 60],
+      ),
+    ],
+  },
+  // The tail end, then towards the nuke.
+  {
+    type: "trailFade",
+    label: "Fade",
+    about:
+      "A thin line that goes from one colour to the next towards the nuke.",
+    settings: [
+      whole(
+        "fadeLength",
+        "Fade length",
+        "How far behind the nuke the first colour is reached, in tiles.",
+        [60, 175, 300],
+      ),
+    ],
+  },
+  // Stretches of a strand in turn. Each strand starts one colour further on.
+  {
+    type: "trailSpiral",
+    label: "Spiral",
+    about: "Thick strands wind around the flight path.",
+    settings: [
+      setting(
+        "radius",
+        "Spiral width",
+        "How far the strands reach from the path, in tiles. Wider spirals also have longer turns.",
+        5,
+        1,
+        10,
+        0.5,
+      ),
+      whole("strands", "Strands", "How many strands there are.", [1, 2, 8]),
+      trailSpin(2.5),
+    ],
+  },
+  // The stripe's shaded side, the stripe, its bright edge, the dark band between.
+  {
+    type: "trailWrap",
+    label: "Slanted bands",
+    about: "A slanted stripe wraps around a solid line.",
+    settings: [
+      whole(
+        "spacing",
+        "Stripe spacing",
+        "How far it is from one stripe to the next, in tiles.",
+        [12, 16, 24],
+      ),
+    ],
+  },
+  // The arrow pieces in turn.
+  {
+    type: "trailGradient",
+    label: "Gradient",
+    about: "Arrow-shaped pieces come apart as they fall behind.",
+    settings: [
+      whole(
+        "length",
+        "Length",
+        "How far the pieces reach back, in tiles.",
+        [80, 101, 125],
+      ),
+    ],
+  },
+  // The dark strand, the middle strand, the bright strand, the flecks, the sparks.
+  // It has no width setting: in a narrow spiral the bright strand can't be seen.
+  {
+    type: "trailSparkSpiral",
+    label: "Spark spiral",
+    about: "Three strands wind around each other and scatter sparks.",
+    settings: [
+      trailSpin(2),
+      whole(
+        "sparkSpacing",
+        "Spark spacing",
+        "How far apart the sparks are, in tiles. Higher leaves fewer.",
+        [10, 13, 20],
+      ),
+    ],
+  },
+  // The outline, the dark facets, the shaded facets, the light facets, the bright
+  // facets and big flecks, the glints and small flecks.
+  {
+    type: "trailCrystal",
+    label: "Crystal",
+    about: "Crystal spikes grow in pairs and peel away from the line.",
+    settings: [
+      whole(
+        "spacing",
+        "Spacing",
+        "How far it is from one pair of spikes to the next, in tiles.",
+        [11, 13, 15],
+      ),
+      whole(
+        "blade",
+        "Spike length",
+        "How long the spikes get, in tiles.",
+        [10, 13, 15],
+      ),
+      whole(
+        "base",
+        "Spike width",
+        "How wide the spikes are at the bottom, in tiles.",
+        [6, 7, 9],
+      ),
+    ],
+  },
+  // The smoke edge, the cooling ash, the embers, the flame, the hot fire and big
+  // flecks, the hot core and small flecks.
+  {
+    type: "trailCinder",
+    label: "Cinder",
+    about: "Clouds of embers swell, rise and cool.",
+    settings: [
+      whole(
+        "spacing",
+        "Spacing",
+        "How far it is from one cloud to the next, in tiles.",
+        [7, 8, 10],
+      ),
+      whole("puff", "Cloud size", "How big the clouds get.", [8, 9, 10]),
+      whole("lift", "Rise", "How far old clouds rise, in tiles.", [4, 7, 11]),
+    ],
+  },
+  // The outline, two colours for the fading bolt, on alternate stretches, and two for
+  // the bolt before it fades, on alternate stretches too. The second of those is also
+  // for the big flecks. Last the hot core and small flecks. Its branches follow a rule
+  // that keeps bent arms from meeting: every end of these ranges was checked for it.
+  {
+    type: "trailThunder",
+    label: "Thunder",
+    about: "One crooked bolt with short branches.",
+    settings: [
+      whole(
+        "spacing",
+        "Bend spacing",
+        "How far it is from one bend to the next, in tiles.",
+        [16, 19, 23],
+      ),
+      whole(
+        "reach",
+        "Bend size",
+        "How far the bends reach from the path, in tiles.",
+        [7, 9, 11],
+      ),
+      whole(
+        "width",
+        "Thickness",
+        "How thick the bolt is, in tiles.",
+        [4, 5, 6],
+      ),
+    ],
+  },
+  // The outline, two colours for the fading squares, in turn, and two for the squares
+  // before they fade, in turn. Last the newest squares and the dot in the older ones.
+  // The loose chips use the last three colours in turn.
+  {
+    type: "trailPixels",
+    label: "Pixels",
+    about: "Squares split into two streams and shed small chips.",
+    settings: [
+      whole(
+        "spacing",
+        "Spacing",
+        "How far it is from one square to the next, in tiles.",
+        [8, 9, 10],
+      ),
+      whole(
+        "spread",
+        "Spread",
+        "How far the two streams move apart.",
+        [9, 12, 15],
+      ),
+      whole("block", "Square size", "How big the squares start.", [4, 5, 6]),
+    ],
+  },
+  // The line only, if it is one of the clearest. Then the end of the tail and, towards
+  // the nuke, the rear flames, the flame, the bright flame, the palest flame. Last the
+  // sparks.
+  {
+    type: "trailStepped",
+    label: "Flame tail",
+    about:
+      "A thick tail of flame in clear steps of colour, with sparks around it.",
+    settings: [
+      whole(
+        "length",
+        "Length",
+        "How long the tail is, in tiles.",
+        [100, 145, 145],
+      ),
+    ],
+  },
+  // The line only, if it is one of the clearest. Then the sparks from the far end to
+  // the nuke: the coldest, the cooling, the warm, the bright ones and the streaks, the
+  // hottest.
+  {
+    type: "trailCrackle",
+    label: "Crackle",
+    about: "Three streams of sparks fan out and cool.",
+    settings: [
+      scale(
+        "spread",
+        "Spread",
+        "How far the sparks fan out. 1 is as designed.",
+        0.6,
+        1.2,
+      ),
+    ],
+  },
+  // The outline of the smoke, the dark smoke near the nuke, the smoke, its glowing
+  // middle, the wisps above it, the middle of a wisp.
+  {
+    type: "trailGhostSmoke",
+    label: "Ghost smoke",
+    about: "Two streams of glowing smoke curl apart, with small wisps above.",
+    settings: [
+      scale(
+        "puff",
+        "Smoke size",
+        "How big the puffs of smoke are. 1 is as designed.",
+        0.7,
+        1.2,
+      ),
+    ],
+  },
+  // Four colours for the bars in turn, the loose squares, and one for the line only, if
+  // it is one of the clearest. The bars moving is what makes this trail, so Slide stops
+  // short of 0.
+  {
+    type: "trailDataBars",
+    label: "Data bars",
+    about: "Rows of bars slide back and forth and shed loose squares.",
+    settings: [
+      whole("slide", "Slide", "How far the bars slide, in tiles.", [2, 5, 8]),
+    ],
+  },
+  // The first and last are for the line only, if they are among the clearest. Between
+  // them: the edge of a leaf, a leaf, the edge of a petal, a petal, the pollen.
+  {
+    type: "trailPetals",
+    label: "Petals",
+    about: "Petals, leaves and pollen flutter away on both sides.",
+    settings: [
+      scale(
+        "spread",
+        "Spread",
+        "How far the petals drift from the path. 1 is as designed.",
+        0.6,
+        1.2,
+      ),
+    ],
+  },
+  // The whole plume, each colour in turn.
+  {
+    type: "trailTransition",
+    label: "Transition",
+    about: "One broad plume that changes colour as a whole.",
+    settings: [
+      setting(
+        "frequency",
+        "Colour changes",
+        "How many times a second the colour changes. 0 keeps the first colour.",
+        0.6,
+        0,
+        2,
+        0.1,
+      ),
+    ],
+  },
+];
+
+// ---- Boat trails -------------------------------------------------------------
+
+/** The boat trails sold before the wakes. */
+const RETIRED_BOAT_TRAILS: EffectStyle[] = retire(trailStyles());
+
+const WAKE_LOOP: readonly EffectSetting[] = [
+  setting(
+    "cycleSeconds",
+    "Loop time",
+    "How many seconds one loop takes. Higher is calmer.",
+    2,
+    1.5,
+    6,
+    0.5,
+  ),
+  scale(
+    "spread",
+    "Width",
+    "How wide the wake is. 1 is as designed.",
+    0.75,
+    1.25,
+  ),
+];
+
+/**
+ * The defaults are the wakes as designed. From Paddles to Plait, the settings are in
+ * the steps those wakes were drawn in, not in tiles, so their help doesn't say tiles.
+ * One step is 0.68 of a tile along the wake.
+ *
+ * Colours go from dark to light, unless a style's comment says otherwise.
+ */
+const NEW_WAKES: (EffectStyle & { type: WakeStyle })[] = [
+  // Each colour in turn, there and back, with hard edges. The whole run is colorSize
+  // tiles for each colour, but its bands differ in length: the colours at the ends have
+  // one long band, the others two short ones. Four colours at 5, moving 5 tiles a
+  // second, go past once every 4 seconds.
+  {
+    type: "wakeGradient",
+    label: "Gradient",
+    about: "Two crests open behind the boat, and colours move along them.",
+    settings: [
+      {
+        ...colorSize,
+        help: "How long the bands of colour are. Higher makes them longer.",
+        default: 5,
+        min: 2,
+        max: 50,
+        step: 1,
+      },
+      setting(
+        "movementSpeed",
+        "Movement speed",
+        "How fast the colours move back along the wake, in tiles a second. A negative number turns them round, and 0 keeps them still.",
+        5,
+        -40,
+        40,
+        1,
+      ),
+    ],
+  },
+  // One colour at a time, there and back. The colour changes twice a second as designed
+  // for six colours, and three times for eight. More than three would flash.
+  {
+    type: "wakeTransition",
+    label: "Transition",
+    about: "Two crests open behind the boat and change colour as a whole.",
+    settings: [
+      {
+        ...frequency,
+        help: "How many times a second the colour changes. At 0 the wake stays one colour.",
+        default: 2,
+        max: 3,
+      },
+    ],
+  },
+  {
+    type: "wakePaddles",
+    label: "Paddles",
+    about: "Strokes alternate left and right behind the boat, like oars.",
+    settings: [
+      whole(
+        "pitch",
+        "Spacing",
+        "How far it is from one stroke to the next. Higher leaves fewer.",
+        [3, 4, 8],
+      ),
+      setting(
+        "spread",
+        "Spread",
+        "How far the strokes move out to the sides.",
+        6,
+        2,
+        8,
+        0.5,
+      ),
+      setting(
+        "stroke",
+        "Stroke length",
+        "How long each stroke is.",
+        2.5,
+        1,
+        4,
+        0.5,
+      ),
+    ],
+  },
+  {
+    type: "wakeFoamBeads",
+    label: "Foam beads",
+    about: "A string of bubbles swells and strays from side to side.",
+    settings: [
+      whole(
+        "pitch",
+        "Spacing",
+        "How far it is from one bubble to the next. Higher leaves fewer and bigger ones.",
+        [4, 6, 9],
+      ),
+      setting(
+        "drift",
+        "Drift",
+        "How far the bubbles stray to the sides.",
+        2,
+        0,
+        4,
+        0.5,
+      ),
+      setting(
+        "spray",
+        "Spray",
+        "How many flecks fly off the bubbles. 0 leaves none.",
+        0,
+        0,
+        1,
+        0.1,
+      ),
+    ],
+  },
+  {
+    type: "wakeScales",
+    label: "Scales",
+    about: "Curved waves fan out behind the boat in overlapping rows.",
+    settings: [
+      whole(
+        "pitch",
+        "Spacing",
+        "How far it is from one wave to the next. Higher leaves fewer.",
+        [3, 6, 8],
+      ),
+      setting("fan", "Width", "How wide the waves get.", 7, 3, 9, 0.5),
+      setting("bow", "Bend", "How strongly the waves bend.", 4, 1, 7, 0.5),
+    ],
+  },
+  {
+    type: "wakeEddies",
+    label: "Eddies",
+    about: "Pairs of curls roll outwards and unwind.",
+    settings: [
+      whole(
+        "pitch",
+        "Spacing",
+        "How far it is from one pair of curls to the next. Higher leaves fewer.",
+        [6, 8, 12],
+      ),
+      setting("curl", "Curl size", "How big the curls are.", 2.5, 1, 3, 0.25),
+      setting(
+        "spread",
+        "Spread",
+        "How far apart the two rows of curls move.",
+        5,
+        2,
+        7,
+        0.5,
+      ),
+    ],
+  },
+  {
+    type: "wakePlait",
+    label: "Plait",
+    about: "Two narrow streams cross again and again.",
+    settings: [
+      whole(
+        "pitch",
+        "Twist length",
+        "How long each twist is. Higher leaves fewer crossings.",
+        [9, 12, 22],
+      ),
+      setting(
+        "width",
+        "Width",
+        "How far apart the two streams swing.",
+        3,
+        1,
+        5,
+        0.5,
+      ),
+      setting(
+        "weave",
+        "Weave speed",
+        "How fast the crossings move. 0 keeps them still.",
+        3,
+        0,
+        4,
+        0.5,
+      ),
+    ],
+  },
+  // The bands in turn, from the boat. A single colour is a line without bands.
+  {
+    type: "wakeLine",
+    label: "Line",
+    about: "A thin line in one colour, or in bands of two.",
+    maxColors: 2,
+    settings: [
+      whole(
+        "bandLength",
+        "Band length",
+        "How long each band is, in tiles. A line in one colour has no bands.",
+        [2, 5, 20],
+      ),
+    ],
+  },
+  // At the boat, then far behind it.
+  {
+    type: "wakeFade",
+    label: "Fading line",
+    about:
+      "A thin line that goes from one colour to the other behind the boat.",
+    maxColors: 2,
+    settings: [
+      whole(
+        "fadeLength",
+        "Fade length",
+        "How far behind the boat the second colour is reached, in tiles.",
+        [12, 24, 48],
+      ),
+    ],
+  },
+  {
+    type: "wakeFlame",
+    label: "Flame",
+    about: "Tongues of flame of uneven length trail behind the boat.",
+    maxColors: 4,
+    settings: WAKE_LOOP,
+  },
+  {
+    type: "wakeSplit",
+    label: "Split",
+    about: "Two streaks part behind the boat and run side by side.",
+    maxColors: 4,
+    settings: WAKE_LOOP,
+  },
+  {
+    type: "wakeStepped",
+    label: "Steps",
+    about: "Blocks get wider and darker the further they are behind the boat.",
+    maxColors: 4,
+    settings: WAKE_LOOP,
+  },
+];
 
 // ---- Shockwave, Sparkles, Embers and Pixels --------------------------------
 
@@ -417,6 +1336,18 @@ const RETIRED_STYLES: EffectStyle[] = [
     ],
   },
 ];
+
+/**
+ * The normal explosion in two colours: the first for its light part, the second for
+ * its dark part. It isn't one of NEW_EXPLOSION_STYLES, which are drawn another way.
+ */
+const CLASSIC_STYLE: EffectStyle = {
+  type: "classic",
+  label: "Classic",
+  about: "The game's normal explosion in your own colours.",
+  maxColors: 2,
+  settings: [],
+};
 
 /** A value for the two bigger bombs, and one for a warhead. */
 const bigAndWarhead = (big: number, mirvWarhead: number): ByBomb => ({
@@ -1313,28 +2244,210 @@ const NEW_STYLES: EffectStyle[] = [
   ),
 ];
 
+// ---- Sprites ----------------------------------------------------------------
+
+/** The small animals over a boat's path, in the order an editor should list them. */
+export const BOAT_SPRITES = [
+  "dolphins",
+  "flyingFish",
+  "seaSerpent",
+  "ducklings",
+] as const;
+/** The same for a nuke's. */
+export const NUKE_SPRITES = [
+  "stars",
+  "ghosts",
+  "butterflies",
+  "hearts",
+] as const;
+export type SpriteStyle =
+  | (typeof BOAT_SPRITES)[number]
+  | (typeof NUKE_SPRITES)[number];
+
+/**
+ * A sprite as it is drawn. An item's own attributes can lack a setting or have one out
+ * of range, so read each with readSetting().
+ */
+export interface SpriteAttributes {
+  type: SpriteStyle;
+  /** One to four. */
+  colors: string[];
+  /** 1 is as drawn. */
+  size: number;
+  /** Seconds from one appearance to the next. */
+  interval: number;
+  /** How far it goes from the path, in tiles. */
+  lift: number;
+  /** How many follow each other. */
+  groups: number;
+}
+
+/**
+ * Whether players see the sprites. While off, nothing is drawn for one, and the trail
+ * under it stays as it is.
+ */
+export const SPRITES_LIVE = false;
+
+function spriteStyle<T extends SpriteStyle>(
+  type: T,
+  label: string,
+  about: string,
+  lift: EffectSetting,
+  interval: number,
+  groups: number,
+): EffectStyle & { type: T } {
+  return {
+    type,
+    label,
+    about,
+    settings: [
+      setting(
+        "size",
+        "Size",
+        "How big it is. 1 is as drawn.",
+        1,
+        0.75,
+        1.25,
+        0.25,
+      ),
+      setting(
+        "interval",
+        "Interval",
+        "How long it is from one appearance to the next, in seconds.",
+        interval,
+        1,
+        3,
+        0.05,
+      ),
+      lift,
+      whole("groups", "Groups", "How many groups follow each other.", [
+        1,
+        groups,
+        2,
+      ]),
+    ],
+  };
+}
+
+function jumpHeight(value: number): EffectSetting {
+  return setting(
+    "lift",
+    "Jump height",
+    "How high it rises from the boat's path. A higher number is higher.",
+    value,
+    1,
+    8,
+    0.5,
+  );
+}
+
+function spriteSpread(value: number): EffectSetting {
+  return setting(
+    "lift",
+    "Spread",
+    "How far it drifts from the flight path. A higher number is further.",
+    value,
+    1,
+    8,
+    0.5,
+  );
+}
+
+const BOAT_SPRITE_STYLES: (EffectStyle & {
+  type: (typeof BOAT_SPRITES)[number];
+})[] = [
+  spriteStyle(
+    "dolphins",
+    "Dolphins",
+    "A dolphin leaps over the wake, from one side and then the other.",
+    jumpHeight(4),
+    1.3,
+    1,
+  ),
+  spriteStyle(
+    "flyingFish",
+    "Flying fish",
+    "Three fish skim the water in a row and splash down one by one.",
+    jumpHeight(4),
+    1.5,
+    1,
+  ),
+  spriteStyle(
+    "seaSerpent",
+    "Sea serpent",
+    "A head, two humps and a tail come up one after the other.",
+    jumpHeight(3),
+    1.5,
+    1,
+  ),
+  spriteStyle(
+    "ducklings",
+    "Ducklings",
+    "Ducklings bob on the water and tip forwards to dive.",
+    jumpHeight(3),
+    1.5,
+    2,
+  ),
+];
+
+const NUKE_SPRITE_STYLES: (EffectStyle & {
+  type: (typeof NUKE_SPRITES)[number];
+})[] = [
+  spriteStyle(
+    "stars",
+    "Stars",
+    "Small stars open beside the path and close again.",
+    spriteSpread(5),
+    1.25,
+    2,
+  ),
+  spriteStyle(
+    "ghosts",
+    "Ghosts",
+    "Little ghosts float up with a swaying hem.",
+    spriteSpread(6),
+    2.5,
+    2,
+  ),
+  spriteStyle(
+    "butterflies",
+    "Butterflies",
+    "Butterflies flap along beside the path.",
+    spriteSpread(5),
+    1.25,
+    2,
+  ),
+  spriteStyle(
+    "hearts",
+    "Hearts",
+    "Hearts grow from a bud and lift off the path.",
+    spriteSpread(7),
+    1.25,
+    2,
+  ),
+];
+
 // ---- The list ---------------------------------------------------------------
 
 export const EFFECT_SETTINGS: Record<EffectType, EffectKind> = {
-  transportShipTrail: paletteKind(trailStyles()),
-  nukeTrail: paletteKind([
-    ...trailStyles(),
-    {
-      type: "spiral",
-      label: "Spiral",
-      about: "Strands twist around the flight path.",
-      settings: [radius, strands, rotationSpeed],
-    },
-  ]),
+  transportShipTrail: paletteKind([...RETIRED_BOAT_TRAILS, ...NEW_WAKES]),
+  nukeTrail: paletteKind([...RETIRED_NUKE_TRAILS, ...NEW_NUKE_TRAILS]),
   nukeExplosion: {
     maxColors: 4,
     needsBomb: true,
-    styles: [...RETIRED_STYLES, ...NEW_STYLES.map(withImpact)],
+    styles: [...RETIRED_STYLES, CLASSIC_STYLE, ...NEW_STYLES.map(withImpact)],
+    drawings: BOMB_DRAWINGS,
   },
-  structures: spriteKind("building"),
-  warship: spriteKind("warship"),
-  train: spriteKind("train"),
-  railroad: spriteKind("stretch of track"),
+  structures: paletteKind([
+    ...spriteStyles("building"),
+    ...BADGE_STYLES,
+    ...DRAWN_BUILDING_STYLES,
+  ]),
+  warship: unitKind("warship", SHIP_LOOK_STYLES),
+  train: unitKind("train", TRAIN_LOOK_STYLES),
+  railroad: unitKind("stretch of track", TRACK_LOOK_STYLES),
+  boatSprite: { maxColors: 4, styles: BOAT_SPRITE_STYLES },
+  nukeSprite: { maxColors: 4, styles: NUKE_SPRITE_STYLES },
 };
 
 export function effectStyle(
@@ -1342,6 +2455,17 @@ export function effectStyle(
   type: string,
 ): EffectStyle | undefined {
   return EFFECT_SETTINGS[effectType].styles.find((s) => s.type === type);
+}
+
+/**
+ * The most colours an effect may have: the style's limit, or else its kind's. A style
+ * with an exact number of colours (`colors`) has that instead.
+ */
+export function maxColorsOf(effectType: EffectType, type: string): number {
+  return (
+    effectStyle(effectType, type)?.maxColors ??
+    EFFECT_SETTINGS[effectType].maxColors
+  );
 }
 
 /** Whether a style, or a setting, is for a bomb. */
@@ -1380,6 +2504,51 @@ export function readSetting(
     perBomb(setting.max, bomb),
   );
   return setting.integer ? Math.round(clamped) : clamped;
+}
+
+/** A building look's loop time, with the limits of that look. */
+export function loopTimeOf(look: BuildingLook): EffectSetting {
+  const own = effectStyle("structures", look)?.settings;
+  return own?.find(({ key }) => key === LOOP_TIME.key) ?? LOOP_TIME;
+}
+
+function isColorList(colors: unknown): colors is string[] {
+  return (
+    Array.isArray(colors) &&
+    // Spread, as every() skips the gaps in a list.
+    [...colors].every((c) => typeof c === "string" && c !== "")
+  );
+}
+
+function needsColors(label: string, count: number): string {
+  return `${label} needs ${count} ${count === 1 ? "colour" : "colours"}`;
+}
+
+/** What is wrong with an explosion's bomb drawing, or null. */
+function bombDrawingError(
+  drawings: readonly BombDrawing[],
+  style: EffectStyle,
+  bomb: NukeExplosionType,
+  bombStyle: unknown,
+  bombColors: unknown,
+): string | null {
+  if (bomb !== "atom" && bomb !== "hydro") {
+    return "A bomb drawing is only for atom and hydro";
+  }
+  if (style.retired) return `${style.label} can't have a bomb drawing`;
+  if (bombStyle === undefined) return "Choose a bomb drawing for its colours";
+  const drawing = drawings.find((d) => d.type === bombStyle);
+  if (!drawing) {
+    return typeof bombStyle === "string"
+      ? `Unknown bomb drawing "${bombStyle}"`
+      : "Unknown bomb drawing";
+  }
+  const count = drawing.colors[bomb];
+  if (bombColors === undefined) return needsColors(drawing.label, count);
+  if (!isColorList(bombColors)) {
+    return "Bomb colours must be a list of colours";
+  }
+  return bombColors.length === count ? null : needsColors(drawing.label, count);
 }
 
 /**
@@ -1425,15 +2594,15 @@ export function checkEffectAttributes(
   if (colors === undefined || (Array.isArray(colors) && colors.length === 0)) {
     return refuse("Add at least one colour");
   }
-  if (
-    !Array.isArray(colors) ||
-    // Spread, as every() skips the gaps in a list.
-    ![...colors].every((c) => typeof c === "string" && c !== "")
-  ) {
+  if (!isColorList(colors)) {
     return refuse("Colours must be a list of colours");
   }
-  if (colors.length > kind.maxColors) {
-    return refuse(`At most ${kind.maxColors} colours`);
+  if (style.colors !== undefined && colors.length !== style.colors) {
+    return refuse(needsColors(style.label, style.colors));
+  }
+  const maxColors = maxColorsOf(effectType, style.type);
+  if (colors.length > maxColors) {
+    return refuse(`At most ${maxColors} colour${maxColors === 1 ? "" : "s"}`);
   }
   const out: Record<string, unknown> = { type: style.type };
 
@@ -1455,6 +2624,7 @@ export function checkEffectAttributes(
   );
   known.add("type").add("colors");
   if (kind.needsBomb) known.add("nukeType");
+  if (kind.drawings) known.add("bombStyle").add("bombColors");
   const unknown = Object.keys(input).find((key) => !known.has(key));
   if (unknown !== undefined) return refuse(`Unknown setting "${unknown}"`);
 
@@ -1480,6 +2650,20 @@ export function checkEffectAttributes(
       }
     }
     out[s.key] = value;
+  }
+
+  const { bombStyle, bombColors } = input;
+  if (kind.drawings && (bombStyle !== undefined || bombColors !== undefined)) {
+    const error = bombDrawingError(
+      kind.drawings,
+      style,
+      bomb,
+      bombStyle,
+      bombColors,
+    );
+    if (error !== null) return refuse(error);
+    out.bombStyle = bombStyle;
+    out.bombColors = [...(bombColors as string[])];
   }
   return { ok: true, attributes: out };
 }

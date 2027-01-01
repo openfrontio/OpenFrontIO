@@ -27,3 +27,6 @@
 # text=auto keeps Git's binary detection, so maps, images and audio are still
 # left untouched; only files Git already treats as text are normalised.
 * text=auto eol=lf
+
+# Written by scripts, not by hand. GitHub folds them in a pull request.
+packages/shared/effect-settings.json linguist-generated
