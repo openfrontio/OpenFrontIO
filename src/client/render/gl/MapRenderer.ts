@@ -13,6 +13,8 @@
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import type { NukeExplosionType } from "@openfront/shared/CosmeticSchemas";
+import type { NewExplosionStyle } from "@openfront/shared/EffectSettings";
 import { all, type Cleanup, on } from "../../Lifecycle";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type {
@@ -104,6 +106,8 @@ export class MapRenderer {
     // Limited-time sprites, if any. Held like the settings, so a context
     // restore keeps the look the game started with.
     private seasonal?: SeasonalArt,
+    // Whether the player asked for less motion: their explosions are then still.
+    private reducedMotion?: () => boolean,
   ) {
     this.initRenderer();
 
@@ -135,6 +139,7 @@ export class MapRenderer {
       this.raf,
       this.caf,
       this.seasonal,
+      this.reducedMotion,
     );
 
     this.lastGpu = this.renderer.gpu;
@@ -358,6 +363,10 @@ export class MapRenderer {
   }
   updateStructures(units: Map<number, UnitState>): void {
     this.renderer?.updateStructures(units);
+  }
+  /** Gets a player's explosion ready before its first blast, without waiting. */
+  prepareExplosion(type: NewExplosionStyle, bomb: NukeExplosionType): void {
+    this.renderer?.prepareExplosion(type, bomb);
   }
   applyDeadUnits(deadUnits: DeadUnitFx[]): void {
     this.renderer?.applyDeadUnits(deadUnits);

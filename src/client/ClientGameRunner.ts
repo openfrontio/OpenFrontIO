@@ -136,6 +136,7 @@ import {
   USER_SETTINGS_CHANGED_EVENT,
   UserSettings,
 } from "./UserSettings";
+import { prefersReducedMotion } from "./utilities/ReducedMotion";
 import { createCanvas } from "./Utils";
 import { GameView, PlayerView } from "./view";
 import { WebGLFrameBuilder } from "./WebGLFrameBuilder";
@@ -845,6 +846,7 @@ function createWebGLView(
       captureRaf,
       captureCaf,
       newYearEffects ? newYearArt() : undefined,
+      prefersReducedMotion,
     );
   } catch (e) {
     if (e instanceof GLUnavailableError) {
@@ -1280,6 +1282,8 @@ async function createClientGame(
       newYearEffects,
     );
     cleanups.unshift(stopFrameLoop);
+    // Now rather than at the first tick: it takes some frames, best before play.
+    webglBuilder.prepareExplosions(gameView.startingCosmetics());
 
     console.log(
       `creating private game got difficulty: ${lobbyConfig.gameStartInfo.config.difficulty}`,

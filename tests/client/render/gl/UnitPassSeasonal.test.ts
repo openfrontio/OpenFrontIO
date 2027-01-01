@@ -53,6 +53,7 @@ function makePass(seasonal?: SeasonalArt): (() => number | undefined) & {
           uniforms.set(location, value);
       }
       if (name === "texImage2D") uploads++;
+      if (name === "isContextLost") return () => false;
       return /^[A-Z0-9_]+$/.test(String(name)) ? 1 : () => ({});
     },
   }) as unknown as WebGL2RenderingContext;
@@ -92,6 +93,7 @@ function makeFlight(unitType: string, seasonal?: SeasonalArt) {
         return (_target: number, _offset: number, data: Float32Array) =>
           (bytes = new Uint8Array(new Float32Array(data).buffer));
       }
+      if (name === "isContextLost") return () => false;
       return /^[A-Z0-9_]+$/.test(String(name)) ? 1 : () => ({});
     },
   }) as unknown as WebGL2RenderingContext;
