@@ -253,6 +253,11 @@ export class GameServer {
   // one goes on the roster being empty and nothing else.
   private emptyGameTimeout = 10 * 60 * 1000; // 10 minutes
   private emptySince: number | null = null;
+  private archived = false;
+
+  public hasArchived(): boolean {
+    return this.archived;
+  }
 
   private turns: Turn[] = [];
   private intents: StampedIntent[] = [];
@@ -2993,7 +2998,7 @@ export class GameServer {
         } satisfies PlayerRecord;
       },
     );
-    void this.deps.archive(
+    const archivePromise = this.deps.archive(
       createPartialGameRecord(
         this.id,
         this.gameStartInfo.config,
@@ -3011,6 +3016,12 @@ export class GameServer {
         this.gameStartInfo.scenario,
         this.customMapNations,
       ),
+    );
+    void archivePromise.then(
+      () => {
+        this.archived = true;
+      },
+      () => {},
     );
   }
 

@@ -1579,7 +1579,7 @@ export class JoinLobbyModal extends BaseModal {
       return false;
     }
 
-    let gameInfo: { exists?: boolean };
+    let gameInfo: { exists?: boolean; archived?: boolean };
     try {
       gameInfo = await response.json();
     } catch (error) {
@@ -1587,7 +1587,7 @@ export class JoinLobbyModal extends BaseModal {
       return false;
     }
 
-    if (gameInfo.exists) {
+    if (gameInfo.exists && !gameInfo.archived) {
       // A spectator can enter a game that is already running, so the usual
       // "waiting for host to start" is wrong for them.
       this.showMessage(
