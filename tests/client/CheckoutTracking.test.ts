@@ -50,6 +50,24 @@ describe("trackCheckout", () => {
     ]);
   });
 
+  it("ends with where it stopped, when it is told", () => {
+    const ev = fakeEvents();
+    const end = trackCheckout({ item: "flag:a", currency: "caps" }, ev);
+    endFromPurchaseOutcome(
+      end,
+      { outcome: "cancelled" },
+      { provider: "steam", reason: "steam_declined", seconds: 4, attempt: 1 },
+    );
+    expect(ev.tracked().pop()).toEqual({
+      event: "checkout_end",
+      outcome: "cancelled",
+      provider: "steam",
+      reason: "steam_declined",
+      seconds: 4,
+      attempt: 1,
+    });
+  });
+
   it("leaves a cash press to a caller that sends its own", () => {
     const ev = fakeEvents();
     trackCheckout(
@@ -162,14 +180,15 @@ describe("checkoutItem", () => {
 
 describe("endFromPurchaseOutcome", () => {
   it.each([
-    ["completed", ["paid"]],
-    ["cancelled", ["cancelled"]],
-    ["error", ["failed"]],
-    ["pending", []],
-  ])("%s ends the checkout with %j", (outcome, args) => {
+    ["completed", "paid"],
+    ["cancelled", "cancelled"],
+    ["error", "failed"],
+    ["pending", undefined],
+  ])("%s ends the checkout with %j", (outcome, ends) => {
     const end = vi.fn();
-    endFromPurchaseOutcome(end, { outcome });
-    expect(end).toHaveBeenCalledWith(...args);
+    const detail = { attempt: 1 };
+    endFromPurchaseOutcome(end, { outcome }, detail);
+    expect(end).toHaveBeenCalledWith(ends, detail);
   });
 
   it.each(["redirecting", "browser_approval"])(

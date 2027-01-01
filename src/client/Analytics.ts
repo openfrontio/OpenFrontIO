@@ -13,6 +13,7 @@ import {
   peekAuthHeader,
   sessionSubOf,
 } from "./Auth";
+import type { CheckoutAnswer } from "./CheckoutTracking";
 import type { DeluxePlacement } from "./components/deluxe/DeluxeOffer";
 import { crazyGamesSDK } from "./CrazyGamesSDK";
 import { isDesktopShell, isIosAppShell, isSteamShell } from "./DesktopShell";
@@ -120,7 +121,28 @@ export type AnalyticsEvent =
       currency: "plutonium" | "caps" | "cash";
       provider?: "stripe" | "steam" | "google";
     }
-  | { event: "checkout_end"; outcome?: "paid" | "cancelled" | "failed" }
+  | {
+      event: "checkout_end";
+      outcome?: "paid" | "cancelled" | "failed";
+      provider?: "stripe" | "steam";
+      reason?: string;
+      seconds?: number;
+      attempt?: number;
+      order_id?: string;
+    }
+  | {
+      event: "checkout_question_view";
+      item: string;
+      provider: "steam";
+      order_id: string;
+    }
+  | {
+      event: "checkout_question_answer";
+      item: string;
+      provider: "steam";
+      order_id: string;
+      answer: CheckoutAnswer | "skipped";
+    }
   | {
       event: "buy_click";
       item: string;
