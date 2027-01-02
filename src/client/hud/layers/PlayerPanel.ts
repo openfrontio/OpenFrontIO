@@ -285,6 +285,10 @@ export class PlayerPanel extends LitElement implements Controller {
           this.allianceExpirySeconds = null;
           this.allianceExpiryText = null;
         }
+      } else {
+        // The last countdown read while alive would stay up, frozen.
+        this.allianceExpirySeconds = null;
+        this.allianceExpiryText = null;
       }
       // Keep repainting while the panel is visible so live values (e.g. the
       // alliance countdowns) keep updating even after the local player dies.
