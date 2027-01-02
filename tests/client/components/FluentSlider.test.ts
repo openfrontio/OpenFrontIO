@@ -219,6 +219,35 @@ describe("FluentSlider", () => {
     });
   });
 
+  describe("Typing into the number input", () => {
+    it.each([
+      ["50", 50],
+      ["5", 10],
+      ["900", 500],
+    ])("takes a typed %s as %i when the minimum is 10", async (text, value) => {
+      slider.min = 10;
+      slider.max = 500;
+      slider.value = 500;
+      const eventSpy = vi.fn();
+      slider.addEventListener("value-changed", eventSpy);
+      slider.querySelector<HTMLElement>('span[role="button"]')!.click();
+      await slider.updateComplete;
+
+      const input = slider.querySelector<HTMLInputElement>(
+        'input[type="number"]',
+      )!;
+      input.value = "";
+      for (const digit of text) {
+        input.value += digit;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await slider.updateComplete;
+      }
+      input.dispatchEvent(new Event("blur"));
+
+      expect(eventSpy.mock.lastCall![0].detail.value).toBe(value);
+    });
+  });
+
   describe("Component Structure", () => {
     it("should render a range input", () => {
       const rangeInput = slider.querySelector('input[type="range"]');
