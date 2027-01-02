@@ -417,6 +417,8 @@ const loadWakeStills = loadAgain("the boat wake cards", async () => {
 });
 
 type WakeStill = NonNullable<ReturnType<WakeStills["boatWakeStill"]>>;
+/** By an item's attributes: a picture takes a few milliseconds, and cards draw often. */
+const madeWakeStills = new WeakMap<object, WakeStill | null>();
 
 /**
  * A boat with its wake, as in a match, in a still. Only a wake that changes as a whole
@@ -765,7 +767,11 @@ export class EffectScene extends LitElement {
       );
       return null;
     }
-    const still = wakeStills.boatWakeStill(attributes);
+    let still = madeWakeStills.get(attributes);
+    if (still === undefined) {
+      still = wakeStills.boatWakeStill(attributes);
+      madeWakeStills.set(attributes, still);
+    }
     if (still === null) return null;
     return wakeStillScene(still, this.isFading(still.layers));
   }

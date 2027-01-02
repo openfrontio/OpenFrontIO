@@ -80,6 +80,16 @@ it("is tried again, and then draws the cards that are still there", async () => 
 
   const eddies = await show("wakeEddies");
   expect(hasPicture(eddies)).toBe(true);
+
+  // A picture is made once for an item, however often and wherever it is drawn.
+  eddies.requestUpdate();
+  await eddies.updateComplete;
+  const again = document.createElement("effect-scene") as EffectScene;
+  again.effect = { ...eddies.effect } as SceneEffect;
+  document.body.append(again);
+  await again.updateComplete;
+  expect(hasPicture(again)).toBe(true);
+  expect(file.drawn).toEqual(["wakeFlame", "wakePlait", "wakeEddies"]);
   expect(file.loads).toBe(3);
   expect(warn).toHaveBeenCalledTimes(1);
   vi.useRealTimers();
