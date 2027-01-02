@@ -1,0 +1,70 @@
+{
+  "categories": ["north_america", "new"],
+  "display_name": "Tidewater",
+  "id": "Tidewater",
+  "map": {
+    "height": 2132,
+    "num_land_tiles": 428684,
+    "width": 1436
+  },
+  "map16x": {
+    "height": 533,
+    "num_land_tiles": 18850,
+    "width": 359
+  },
+  "map4x": {
+    "height": 1066,
+    "num_land_tiles": 95328,
+    "width": 718
+  },
+  "name": "Tidewater",
+  "nations": [
+    {
+      "coordinates": [1062, 124],
+      "flag": "Virginia",
+      "name": "Sandbridge"
+    },
+    {
+      "coordinates": [1199, 662],
+      "flag": "North_Carolina",
+      "name": "Kitty Hawk"
+    },
+    {
+      "coordinates": [813, 440],
+      "flag": "North_Carolina",
+      "name": "Elizabeth City"
+    },
+    {
+      "coordinates": [175, 1561],
+      "flag": "North_Carolina",
+      "name": "New Bern"
+    },
+    {
+      "coordinates": [407, 1921],
+      "flag": "North_Carolina",
+      "name": "Morehead City"
+    },
+    {
+      "coordinates": [1218, 1463],
+      "flag": "North_Carolina",
+      "name": "Hatteras"
+    },
+    {
+      "coordinates": [503, 1143],
+      "flag": "North_Carolina",
+      "name": "Belhaven"
+    },
+    {
+      "coordinates": [907, 1008],
+      "flag": "North_Carolina",
+      "name": "Gum Neck"
+    },
+    {
+      "coordinates": [510, 658],
+      "flag": "North_Carolina",
+      "name": "Edenton"
+    }
+  ],
+  "themes": ["north_america"],
+  "translation_key": "map.tidewater"
+}

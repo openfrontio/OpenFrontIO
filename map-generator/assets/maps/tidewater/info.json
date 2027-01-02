@@ -1,0 +1,59 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "Tidewater",
+  "name": "Tidewater",
+  "display_name": "Tidewater",
+  "translation_key": "map.tidewater",
+  "categories": ["north_america", "new"],
+  "location": { "lat": 35.7, "lon": -76 },
+  "description": "A map consisting entirely of waterways. You'll have to hug the narrow strips of land along the coast to expand your empire! This region is home to Kitty Hawk in North Carolina's Outer Banks, famous for the Wright Brothers' first flight, as well as historic lighthouses, wild horses, and world-class seafood.",
+  "themes": ["north_america"],
+  "author": "jaziciz",
+  "nations": [
+    {
+      "coordinates": [1062, 124],
+      "flag": "Virginia",
+      "name": "Sandbridge"
+    },
+    {
+      "coordinates": [1199, 662],
+      "flag": "North_Carolina",
+      "name": "Kitty Hawk"
+    },
+    {
+      "coordinates": [813, 440],
+      "flag": "North_Carolina",
+      "name": "Elizabeth City"
+    },
+    {
+      "coordinates": [175, 1561],
+      "flag": "North_Carolina",
+      "name": "New Bern"
+    },
+    {
+      "coordinates": [407, 1921],
+      "flag": "North_Carolina",
+      "name": "Morehead City"
+    },
+    {
+      "coordinates": [1218, 1463],
+      "flag": "North_Carolina",
+      "name": "Hatteras"
+    },
+    {
+      "coordinates": [503, 1143],
+      "flag": "North_Carolina",
+      "name": "Belhaven"
+    },
+    {
+      "coordinates": [907, 1008],
+      "flag": "North_Carolina",
+      "name": "Gum Neck"
+    },
+    {
+      "coordinates": [510, 658],
+      "flag": "North_Carolina",
+      "name": "Edenton"
+    }
+  ]
+}
