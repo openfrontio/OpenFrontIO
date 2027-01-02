@@ -41,7 +41,7 @@ import {
   translateText,
 } from "../client/Utils";
 import { boostLobby, getApiBase, getUserMe } from "./Api";
-import { userAuth } from "./Auth";
+import { getPlayToken, userAuth } from "./Auth";
 import { BaseModal } from "./components/BaseModal";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
@@ -1561,10 +1561,14 @@ export class JoinLobbyModal extends BaseModal {
 
     let response: Response;
     try {
+      const token = await getPlayToken().catch(() => null);
       const url = `${ClientEnv.gameHttpBase(lobbyId)}/${ClientEnv.gameWorkerPath(lobbyId)}/api/game/${lobbyId}/exists`;
       response = await fetch(url, {
         method: "GET",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
       });
     } catch {
       // Game server is unreachable, dead, or blocked by CORS: lobby is not active.
@@ -1579,7 +1583,7 @@ export class JoinLobbyModal extends BaseModal {
       return false;
     }
 
-    let gameInfo: { exists?: boolean };
+    let gameInfo: { exists?: boolean; archived?: boolean };
     try {
       gameInfo = await response.json();
     } catch (error) {
@@ -1587,7 +1591,7 @@ export class JoinLobbyModal extends BaseModal {
       return false;
     }
 
-    if (gameInfo.exists) {
+    if (gameInfo.exists && !gameInfo.archived) {
       // A spectator can enter a game that is already running, so the usual
       // "waiting for host to start" is wrong for them.
       this.showMessage(

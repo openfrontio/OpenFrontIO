@@ -198,7 +198,7 @@ export interface GameServerDeps {
   // Hand a finished game's record on for upload. The default stamps the
   // deployment (finalizeGameRecord) first; a test receives the record as the
   // game built it.
-  archive: (record: PartialGameRecord) => Promise<void>;
+  archive: (record: PartialGameRecord) => Promise<boolean | void>;
   // Replays the game to settle a disputed winner vote (see settleWinner).
   replayWinner: WinnerReplayer;
   // Replays waiting or running on this worker, against LONE_VOTER_REPLAY_CAP.
@@ -253,6 +253,11 @@ export class GameServer {
   // one goes on the roster being empty and nothing else.
   private emptyGameTimeout = 10 * 60 * 1000; // 10 minutes
   private emptySince: number | null = null;
+  private archived = false;
+
+  public hasArchived(): boolean {
+    return this.archived;
+  }
 
   private turns: Turn[] = [];
   private intents: StampedIntent[] = [];
@@ -2993,7 +2998,7 @@ export class GameServer {
         } satisfies PlayerRecord;
       },
     );
-    void this.deps.archive(
+    const archivePromise = this.deps.archive(
       createPartialGameRecord(
         this.id,
         this.gameStartInfo.config,
@@ -3011,6 +3016,14 @@ export class GameServer {
         this.gameStartInfo.scenario,
         this.customMapNations,
       ),
+    );
+    void archivePromise.then(
+      (ok) => {
+        if (ok !== false) {
+          this.archived = true;
+        }
+      },
+      () => {},
     );
   }
 

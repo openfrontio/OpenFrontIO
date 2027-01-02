@@ -32,7 +32,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Up to 25% jitter, so servers that failed together don't retry together.
 const withJitter = (ms: number) => ms + Math.floor(Math.random() * ms * 0.25);
 
-export async function archive(gameRecord: GameRecord) {
+export async function archive(gameRecord: GameRecord): Promise<boolean> {
   let gameID: GameID | undefined;
   let request: RequestInit;
   let url: string;
@@ -44,7 +44,7 @@ export async function archive(gameRecord: GameRecord) {
       log.error(`invalid game record: ${z.prettifyError(parsed.error)}`, {
         gameID,
       });
-      return;
+      return false;
     }
     url = `${ServerEnv.jwtIssuer()}/game/${gameID}`;
     request = {
@@ -57,7 +57,7 @@ export async function archive(gameRecord: GameRecord) {
     };
   } catch (error) {
     log.error(`error archiving game record: ${error}`, { gameID });
-    return;
+    return false;
   }
   const attempts = ARCHIVE_RETRY_DELAYS_MS.length + 1;
   for (let attempt = 1; ; attempt++) {
@@ -68,7 +68,7 @@ export async function archive(gameRecord: GameRecord) {
         ...request,
         signal: AbortSignal.timeout(ARCHIVE_TIMEOUT_MS),
       });
-      if (response.ok) return;
+      if (response.ok) return true;
       failure = `${response.status} ${response.statusText}`;
       // The API answers 409 for a game it already holds: after a failed
       // attempt, that one most likely saved and only its response was lost.
@@ -77,7 +77,7 @@ export async function archive(gameRecord: GameRecord) {
           `archive attempt ${attempt} got ${failure}, treating as already archived`,
           { gameID },
         );
-        return;
+        return true;
       }
       // Other 4xx are schema or validation rejections: retrying won't help.
       retryable = response.status >= 500 || response.status === 429;
@@ -90,7 +90,7 @@ export async function archive(gameRecord: GameRecord) {
         `error archiving game record after ${attempt} attempt(s): ${failure}`,
         { gameID },
       );
-      return;
+      return false;
     }
     log.warn(`archive attempt ${attempt} failed, retrying: ${failure}`, {
       gameID,

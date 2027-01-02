@@ -52,6 +52,30 @@ export function registerLobbyInfoRoute(opts: {
       res.json(game.previewInfo());
     },
   );
+
+  app.get(
+    "/api/game/:id/exists",
+    async (req: Request<{ id: string }>, res: Response) => {
+      const game = gm.game(req.params.id);
+      let archived = game?.hasArchived() ?? false;
+      if (archived && game !== null) {
+        const persistentId = await persistentIdFromToken(req);
+        if (
+          persistentId !== null &&
+          game.storedIdentity(persistentId) !== null
+        ) {
+          // A player or spectator already on the roster (e.g. reloading during
+          // "Keep Playing") should rejoin their live game instead of being
+          // routed to the replay frozen at the win.
+          archived = false;
+        }
+      }
+      res.json({
+        exists: game !== null,
+        ...(archived ? { archived: true } : {}),
+      });
+    },
+  );
 }
 
 function hasPreviewKey(req: Request, key: string): boolean {

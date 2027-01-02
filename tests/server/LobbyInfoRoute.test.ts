@@ -241,3 +241,88 @@ describe("GET /api/game/:id", () => {
     });
   });
 });
+
+async function getExists(
+  game: GameServer | null,
+  headers: Record<string, string> = {},
+) {
+  let handler!: (req: any, res: any) => Promise<unknown>;
+  registerLobbyInfoRoute({
+    app: {
+      get(path: string, h: typeof handler) {
+        if (path === "/api/game/:id/exists") handler = h;
+      },
+    } as any,
+    gm: { game: () => game } as any,
+    log: mockLogger as any,
+  });
+  const res: any = {
+    statusCode: 200,
+    body: undefined,
+    status(code: number) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body: unknown) {
+      this.body = body;
+      return this;
+    },
+  };
+  await handler({ headers, params: { id: "lobby-info-game" } }, res);
+  return res as { statusCode: number; body: any };
+}
+
+describe("GET /api/game/:id/exists", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reports exists: false for an unknown game", async () => {
+    const res = await getExists(null);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ exists: false });
+  });
+
+  it("reports exists: true without archived for a live unarchived game", async () => {
+    const game = makeGame();
+    seat(game);
+    const res = await getExists(game);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ exists: true });
+  });
+
+  it("reports archived: true for an archived game when caller is not on the roster", async () => {
+    const game = makeGame();
+    seat(game);
+    (game as any).archived = true;
+
+    expect((await getExists(game)).body).toEqual({
+      exists: true,
+      archived: true,
+    });
+
+    vi.spyOn(jwtModule, "verifyClientToken").mockResolvedValue({
+      type: "success",
+      persistentId: "99999999-9999-4999-8999-999999999999",
+      claims: null,
+    });
+    expect(
+      (await getExists(game, { authorization: "Bearer other-player" })).body,
+    ).toEqual({ exists: true, archived: true });
+  });
+
+  it("omits archived for a rostered player reloading during Keep Playing", async () => {
+    const game = makeGame();
+    const { player } = seat(game);
+    (game as any).archived = true;
+
+    vi.spyOn(jwtModule, "verifyClientToken").mockResolvedValue({
+      type: "success",
+      persistentId: player.persistentID,
+      claims: null,
+    });
+    const res = await getExists(game, { authorization: "Bearer play-token" });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ exists: true });
+  });
+});

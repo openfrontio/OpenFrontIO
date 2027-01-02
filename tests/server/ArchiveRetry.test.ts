@@ -152,13 +152,13 @@ describe("archive retries", () => {
 
   test("a missing API config logs instead of rejecting", async () => {
     vi.stubEnv("DOMAIN", "");
-    await expect(archive(record)).resolves.toBeUndefined();
+    await expect(archive(record)).resolves.toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(log.error).toHaveBeenCalledTimes(1);
   });
 
   test("a record without info logs instead of rejecting", async () => {
-    await expect(archive({} as unknown as GameRecord)).resolves.toBeUndefined();
+    await expect(archive({} as unknown as GameRecord)).resolves.toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(log.error).toHaveBeenCalledTimes(1);
   });
