@@ -178,6 +178,15 @@ Public Domain
 
 1683 borders approximated from modern provinces.
 
+### Porto Alegre Map
+
+Hydrology, coastlines, islands, and place data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)  
+Licensed under ODbL
+
+Elevation: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS Open Data ([attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)).  
+SRTM and GMTED2010 terrain data courtesy of the [U.S. Geological Survey](https://www.usgs.gov/)  
+[Public Domain](https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits)
+
 ## FFA Rating
 
 ### OFstats
