@@ -22,7 +22,7 @@ import {
   SVGTemplateResult,
   TemplateResult,
 } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { customElement, property } from "lit/decorators.js";
 import { loadAgain } from "../utilities/LoadAgain";
 import {
   onReducedMotionChange,
@@ -647,6 +647,8 @@ function railroadScene(
 }
 
 let sceneCount = 0;
+/** Whether a card counts as on screen before anything says so: where nothing can. */
+const isSeenAtOnce = () => typeof IntersectionObserver !== "function";
 
 /**
  * Scene preview of a trail-style effect (transport-ship trail, nuke trail,
@@ -663,7 +665,8 @@ export class EffectScene extends LitElement {
   // Gradient/clip ids must be unique per instance — cards render many at once.
   private readonly uid = `effect-scene-${++sceneCount}`;
 
-  @state() private isOnScreen = false;
+  /** No @state(): some changes come right after drawing, and need no new one. */
+  private isOnScreen = isSeenAtOnce();
   /** Whether what was drawn last can fade. */
   private canFade = false;
   /** Whether what was drawn last is a line, for want of a boat wake's picture. */
@@ -684,6 +687,8 @@ export class EffectScene extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.watchIf(false);
+    // It stands still, until it is back and on screen.
+    if (this.canFade) this.requestUpdate();
   }
 
   protected updated(): void {
@@ -696,18 +701,21 @@ export class EffectScene extends LitElement {
     if (!isWanted) {
       this.stopWatching?.();
       this.stopWatching = null;
-      this.isOnScreen = false;
+      this.isOnScreen = isSeenAtOnce();
       return;
     }
     const forgetMotion = onReducedMotionChange(() => this.requestUpdate());
     let observer: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver === "function") {
+    if (!isSeenAtOnce()) {
       observer = new IntersectionObserver((entries) => {
-        this.isOnScreen = entries[entries.length - 1].isIntersecting;
+        const { isIntersecting } = entries[entries.length - 1];
+        if (isIntersecting === this.isOnScreen) return;
+        this.isOnScreen = isIntersecting;
+        this.requestUpdate();
       });
       // The element itself may have no box of its own.
       observer.observe(this.querySelector("[data-effect-scene]")!);
-    } else this.isOnScreen = true;
+    }
     this.stopWatching = () => {
       forgetMotion();
       observer?.disconnect();

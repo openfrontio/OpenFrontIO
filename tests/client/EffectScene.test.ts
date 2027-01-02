@@ -151,7 +151,8 @@ describe("EffectScene", () => {
     const changes = () => [...el.querySelectorAll("animate")];
     expect(changes()).toEqual([]);
     observers[0].tell(true);
-    await el.updateComplete;
+    // False would mean that drawing it asked for another drawing.
+    expect(await el.updateComplete).toBe(true);
     expect(changes().length).toBeGreaterThan(0);
     for (const change of changes()) {
       expect(change.getAttribute("attributeName")).toBe("fill");
@@ -168,6 +169,27 @@ describe("EffectScene", () => {
     query.dispatchEvent(new Event("change"));
     await el.updateComplete;
     expect(changes()).toEqual([]);
+    el.remove();
+  });
+
+  it("draws a Transition wake once where nothing tells what is on screen", async () => {
+    expect(typeof IntersectionObserver).toBe("undefined");
+    const wake = effect("transportShipTrail", {
+      type: "wakeTransition",
+      colors: ["#401b30", "#a73527", "#f97c34"],
+    } as never);
+    const first = await render(wake);
+    await vi.waitFor(
+      () => expect(first.querySelector("[data-wake-still]")).toBeTruthy(),
+      LOADING,
+    );
+    first.remove();
+    // The code is there now.
+    const el = document.createElement("effect-scene") as EffectScene;
+    el.effect = wake;
+    document.body.appendChild(el);
+    expect(await el.updateComplete).toBe(true);
+    expect(el.querySelectorAll("animate").length).toBeGreaterThan(0);
     el.remove();
   });
 
