@@ -492,6 +492,16 @@ describe("store Featured layout test (store_featured_layout)", () => {
       expect(keysIn(section(modal, "packs"))).toEqual(["pack:small"]);
     });
 
+    it("keeps the pack's own items out of Daily picks", async () => {
+      resolvedCatalog = ["a", "b", "c"].map((name) => skin(name));
+      const modal = await openStore();
+      expect(modal.querySelector("starter-pack-card")).not.toBeNull();
+      expect(keysIn(section(modal, "picks")).sort()).toEqual([
+        "pattern:b",
+        "pattern:c",
+      ]);
+    });
+
     it("the only thing to feature: the tiled Featured isn't empty", async () => {
       resolvedCatalog = [skin("a")];
       const modal = await openStore();

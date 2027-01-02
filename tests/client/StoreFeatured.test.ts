@@ -661,6 +661,132 @@ describe("store Featured tab", () => {
     });
   });
 
+  describe("daily picks on a quiet week", () => {
+    const sectionKeys = (modal: StoreModal) =>
+      [...modal.querySelectorAll<HTMLElement>("[data-featured-section]")].map(
+        (el) => el.dataset.featuredSection,
+      );
+    const picksOf = (modal: StoreModal) =>
+      cardKeys(modal.querySelector('[data-featured-section="picks"]')!);
+
+    it("adds a row of picks under New when New is the only row", async () => {
+      fakeWidth(1400);
+      resolvedCatalog = [
+        skin("fresh", { newUntil: days(3) }),
+        skin("owned", {}, "owned"),
+        ...["a", "b", "c", "d", "e", "f"].map((name) => skin(name)),
+      ];
+      const modal = await mountStore();
+      modal.open();
+      await settle(modal);
+
+      expect(sectionKeys(modal)).toEqual(["new", "picks"]);
+      const picks = picksOf(modal);
+      // One row at this width (four), never new, never owned.
+      expect(picks).toHaveLength(4);
+      expect(picks).not.toContain("pattern:fresh");
+      expect(picks).not.toContain("pattern:owned");
+      expect(
+        modal.querySelector(
+          '[data-featured-section="picks"] [data-featured-picks-countdown]',
+        ),
+      ).toBeTruthy();
+    });
+
+    it("holds as many picks as a row fits at the window's width", async () => {
+      fakeWidth(700);
+      resolvedCatalog = [
+        skin("fresh", { newUntil: days(3) }),
+        ...["a", "b", "c", "d", "e", "f"].map((name) => skin(name)),
+      ];
+      const modal = await mountStore();
+      modal.open();
+      await settle(modal);
+      expect(picksOf(modal)).toHaveLength(3);
+    });
+
+    it("shows no picks once Featured has two rows", async () => {
+      const sale = regularPromotion(hour());
+      resolvedCatalog = [
+        skin("fresh", { newUntil: days(3) }),
+        skin("cheap", discounted(sale)),
+        ...["a", "b", "c"].map((name) => skin(name)),
+      ];
+      vi.mocked(fetchCosmetics).mockResolvedValue(catalog([sale]));
+      const modal = await mountStore();
+      modal.open();
+      await settle(modal);
+      expect(sectionKeys(modal)).toEqual(["new", "sale"]);
+    });
+
+    it("never picks an item another row already shows", async () => {
+      fakeWidth(1400);
+      const sale = regularPromotion(hour());
+      resolvedCatalog = [
+        skin("cheap", discounted(sale)),
+        ...["a", "b", "c", "d", "e"].map((name) => skin(name)),
+      ];
+      vi.mocked(fetchCosmetics).mockResolvedValue(catalog([sale]));
+      const modal = await mountStore();
+      modal.open();
+      await settle(modal);
+      expect(sectionKeys(modal)).toEqual(["sale", "picks"]);
+      expect(picksOf(modal)).not.toContain("pattern:cheap");
+    });
+
+    /** A catalog whose Christmas row holds these keys. */
+    const christmasCatalog = (keys: string[]) =>
+      ({
+        ...catalog([]),
+        seasonal: { season: "christmas", until: days(3), keys },
+      }) as unknown as Cosmetics;
+
+    it("counts the season's row, so New plus Christmas needs no picks", async () => {
+      resolvedCatalog = [
+        skin("fresh", { newUntil: days(3) }),
+        ...["holly", "a", "b", "c"].map((name) => skin(name)),
+      ];
+      vi.mocked(fetchCosmetics).mockResolvedValue(
+        christmasCatalog(["pattern:holly"]),
+      );
+      const modal = await mountStore();
+      modal.open();
+      await settle(modal);
+      expect(sectionKeys(modal)).toEqual(["new", "seasonal"]);
+    });
+
+    it("never repeats an item the season's row shows", async () => {
+      fakeWidth(1400);
+      resolvedCatalog = ["holly", "a", "b", "c"].map((name) => skin(name));
+      vi.mocked(fetchCosmetics).mockResolvedValue(
+        christmasCatalog(["pattern:holly"]),
+      );
+      const modal = await mountStore();
+      modal.open();
+      await settle(modal);
+      expect(sectionKeys(modal)).toEqual(["seasonal", "picks"]);
+      expect(picksOf(modal).sort()).toEqual([
+        "pattern:a",
+        "pattern:b",
+        "pattern:c",
+      ]);
+    });
+
+    it("places a purchase from the picks as featured/picks", async () => {
+      resolvedCatalog = [skin("fresh", { newUntil: days(3) }), skin("plain")];
+      const modal = await mountStore();
+      modal.open();
+      await settle(modal);
+      const card = modal.querySelector(
+        '[data-featured-section="picks"] cosmetic-card',
+      )!;
+      expect(internals(modal).placementFor(card)).toEqual({
+        kind: "featured",
+        section: "picks",
+      });
+    });
+  });
+
   describe("an owned deal", () => {
     const flash = flashPromotion(hour());
     const longName = "aurora_borealis_deluxe";
@@ -1050,6 +1176,18 @@ describe("store Featured tab", () => {
         first!.compareDocumentPosition(second!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
+
+    it("the only row: Daily picks fill in without the pack's own items", async () => {
+      fakeWidth(1400);
+      resolvedCatalog = ["plain", "a", "b", "c"].map((name) => skin(name));
+      const modal = await openWith();
+      expect(modal.querySelector(STARTER)).toBeTruthy();
+      expect(
+        cardKeys(
+          modal.querySelector('[data-featured-section="picks"]')!,
+        ).sort(),
+      ).toEqual(["pattern:a", "pattern:b", "pattern:c"]);
+    });
 
     it("buyable: first in Featured and first in Packs", async () => {
       const flash = flashPromotion(hour());
