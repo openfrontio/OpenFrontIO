@@ -104,9 +104,8 @@ export class WakePass {
   private readonly looks = new Map<number, WakeLook>();
   private areLooksStale = false;
 
-  /** The paths that have a moving wake: the first routeCount of these. */
+  /** The paths that have a moving wake. */
   private readonly routes: Route[] = [];
-  private routeCount = 0;
   private areRoutesStale = false;
   /** Those in view when it was last drawn. */
   private readonly shown: Route[] = [];
@@ -366,7 +365,8 @@ export class WakePass {
       route.maxY = maxY + room;
       route.cellSize = 0;
     }
-    this.routeCount = count;
+    // Each keeps some 50 KB, so not those of boats that are gone.
+    this.routes.length = count;
   }
 
   /** Lists the wakes in view. Returns whether they are others than before. */
@@ -374,7 +374,7 @@ export class WakePass {
     const { routes, shown } = this;
     let hasChanged = false;
     let count = 0;
-    for (let i = 0; i < this.routeCount; i++) {
+    for (let i = 0; i < routes.length; i++) {
       if (!isInView(routes[i], camera)) continue;
       if (shown[count] !== routes[i]) {
         shown[count] = routes[i];
