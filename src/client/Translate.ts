@@ -72,6 +72,17 @@ export const getCurrentLanguage = (): string => {
   return lang === "debug" ? "en" : lang;
 };
 
+export function formatLocaleDate(
+  date: Date,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  try {
+    return date.toLocaleDateString([getCurrentLanguage(), "en"], options);
+  } catch {
+    return date.toLocaleDateString("en", options);
+  }
+}
+
 /** Language codes whose script reads right-to-left (resources/lang/metadata.json). */
 const RTL_LANGUAGES = new Set(["ar", "fa", "he"]);
 

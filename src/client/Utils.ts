@@ -24,6 +24,7 @@ import { isRTL, translateText } from "./Translate";
 // them from there. Everything else may keep importing them from here.
 export {
   formatDebugTranslation,
+  formatLocaleDate,
   getCurrentLanguage,
   hasOwnTranslation,
   isRTL,

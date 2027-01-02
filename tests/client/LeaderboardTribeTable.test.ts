@@ -25,7 +25,7 @@ describe("formatWindowDate", () => {
   // west of UTC. Comparing against a locally-constructed date makes this fail
   // under a western TZ if the parse ever goes back to the naive form.
   it("renders the calendar day it was given, not a UTC-shifted one", () => {
-    const expected = new Date(2026, 5, 27).toLocaleDateString(undefined, {
+    const expected = new Date(2026, 5, 27).toLocaleDateString("en", {
       month: "short",
       day: "numeric",
     });
@@ -33,7 +33,7 @@ describe("formatWindowDate", () => {
   });
 
   it("handles a window that spans a year boundary", () => {
-    const expected = new Date(2027, 0, 1).toLocaleDateString(undefined, {
+    const expected = new Date(2027, 0, 1).toLocaleDateString("en", {
       month: "short",
       day: "numeric",
     });
