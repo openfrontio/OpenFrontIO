@@ -69,6 +69,26 @@ describe("winner vote re-tally when the electorate shrinks", () => {
     expect(archivedWinners()).toEqual([["player", WINNER]]);
   });
 
+  it("does not count a spectator against the winner's vote", async () => {
+    const game = makeGame({
+      config: { gameType: GameType.Public },
+      deps: { archive },
+    });
+    const winner = makeClient({ clientID: WINNER, ip: "1.1.1.1" });
+    const loser = makeClient({ clientID: LOSER, ip: "2.2.2.2" });
+    game.joinClient(winner);
+    game.joinClient(loser);
+    game.joinClient(makeClient({ ip: "3.3.3.3", spectator: true }));
+    startGame(game);
+    await vote(winner, ["player", WINNER]);
+
+    await disconnect(loser);
+    // The one remaining voter decides alone, so the record waits on a replay.
+    await vi.waitFor(() =>
+      expect(archivedWinners()).toEqual([["player", WINNER]]),
+    );
+  });
+
   it("does not crown a player who votes for themselves and disconnects", async () => {
     const { loser: cheater } = game1v1();
     await vote(cheater, ["player", LOSER]);
