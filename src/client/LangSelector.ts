@@ -315,6 +315,7 @@ export class LangSelector extends LitElement {
       "deluxe-offer",
       "scenario-browser-modal",
       "streaming-now",
+      "lobby-store-row",
       "tutorial-panel",
       // Re-sends its strings to the clan map frame.
       "clan-map-view",

@@ -1,6 +1,6 @@
 import type { StorePlacement } from "@openfront/shared/ApiSchemas";
 import { html, LitElement, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import { getUserMe } from "../Api";
 import { currentPublicId } from "../Auth";
 import {
@@ -31,14 +31,14 @@ import "./inventory/InventoryBuyDialog";
 import "./PurchaseButton";
 
 // The join lobby's store row: the treatment arm of the lobby_store ui test
-// (infra docs/ui-experiments.md). Everything the player can buy in place, the
+// (infra docs/ui-experiments.md), and of the home_store test in the homepage's
+// Streaming Now slot (HomeStoreSlot, layout "home", placed as home_store). Everything the player can buy in place, the
 // store's Featured picks first (the flash deal, then new, then on sale), as
 // many as fit up to five, with arrows to cycle through the rest. A card opens
 // the item's in-game preview over the lobby with its buy button (a flag or
 // crown, which has none, its buy dialog), bought in place; every event and
-// purchase placed as join_lobby.
+// purchase placed as join_lobby (or the placement it is given).
 
-const PLACEMENT: StorePlacement = { kind: "join_lobby" };
 const ROW_MAX = 5;
 // Pixel widths that size the row: a card, the gap between cards, and the two
 // arrows with their gaps.
@@ -82,6 +82,12 @@ export function lobbyStorePicks(
 
 @customElement("lobby-store-row")
 export class LobbyStoreRow extends LitElement {
+  /** Where its events and purchases are placed. */
+  @property({ attribute: false }) placement: StorePlacement = {
+    kind: "join_lobby",
+  };
+  /** "home": a bubble filling the homepage's Streaming Now slot. */
+  @property() layout: "lobby" | "home" = "lobby";
   @state() private picks: ResolvedCosmetic[] = [];
   /** How many cards fit across, at most ROW_MAX. */
   @state() private perRow = ROW_MAX;
@@ -163,13 +169,13 @@ export class LobbyStoreRow extends LitElement {
     for (const el of this.querySelectorAll<HTMLElement>(
       "[data-lobby-store-item][data-cosmetic-key]",
     )) {
-      tracker.observe(el, el.dataset.cosmeticKey!, PLACEMENT);
+      tracker.observe(el, el.dataset.cosmeticKey!, this.placement);
     }
   }
 
   private trackClick(resolved: ResolvedCosmetic): void {
     try {
-      this.tracker?.click(resolved.key, PLACEMENT);
+      this.tracker?.click(resolved.key, this.placement);
     } catch {
       // Analytics must never break the click.
     }
@@ -245,7 +251,7 @@ export class LobbyStoreRow extends LitElement {
     const outcome = await purchaseCosmeticInPlace(
       resolved,
       method,
-      PLACEMENT,
+      this.placement,
       undefined,
       this.openedAs,
       // What the confirm box showed: the server refuses to charge more.
@@ -324,10 +330,24 @@ export class LobbyStoreRow extends LitElement {
   render() {
     if (this.picks.length === 0) return nothing;
     const shown = this.visible();
+    // At home it is the Streaming Now bubble's twin. .streaming-live lets the
+    // play-page strip switch to its 2-column grid, as Streaming Now does.
+    const home = this.layout === "home";
     return html`
-      <section data-lobby-store class="mt-6 pb-6">
+      <section
+        data-lobby-store
+        class=${
+          home
+            ? "streaming-live flex h-full flex-col justify-center rounded-xl bg-surface px-3 py-2"
+            : "mt-6 pb-6"
+        }
+      >
         <h3
-          class="mb-3 text-center text-[10px] font-bold uppercase tracking-widest text-white/40"
+          class=${
+            home
+              ? "mb-2 text-xs font-bold uppercase tracking-wider text-white/70"
+              : "mb-3 text-center text-[10px] font-bold uppercase tracking-widest text-white/40"
+          }
         >
           ${translateText("public_lobby.store_row_title")}
         </h3>
