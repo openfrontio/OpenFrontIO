@@ -270,7 +270,7 @@ export class WakeCells {
           if (distance >= old) continue;
           // What has faded out doesn't hide a newer part of the wake.
           const madeThere = madeBefore - madeHere * part;
-          if (madeThere >= LENGTH) continue;
+          if (madeThere >= FADED) continue;
           if (old === Infinity) count++;
           distances[spot] = distance;
           foundBehind[spot] = behind[i + 1] - length * part;

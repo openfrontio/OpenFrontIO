@@ -1140,6 +1140,28 @@ describe("on the map", () => {
     }
   });
 
+  // The far end of the route is longer than what shows of it.
+  it("shows the newer leg of a U-turn where the older one has faded out", () => {
+    const path = sail(ROUTES[4][1], 99);
+    const settings = settingsOf("wakeGradient").map((s) => s.default as number);
+    const look: WakeLook = { style: "wakeGradient", colorCount: 8, settings };
+    const cells = new WakeCells();
+    cells.lay(path, wakeReach(look) + 0.36, 0.5, 0, true);
+    const painted = new Uint8Array(cells.count);
+    cells.paint(cellsOf(look, 0), 0, painted, 0, undefined, wakeWave(look), 0);
+    let found = 0;
+    for (let i = 0; i < cells.count; i++) {
+      const [x, y, made] = cells.places.subarray(i * 3);
+      expect(made).toBeLessThan(20.25);
+      // Nearer to the first leg, which is 20.5 tiles old there.
+      if (x !== 79 || y !== 97.5) continue;
+      found++;
+      expect(made).toBeCloseTo(4.5, 0);
+      expect(painted[i]).toBe(7);
+    }
+    expect(found).toBe(1);
+  });
+
   // A boat makes 20 tiles for each 14 that it gets on at 45 degrees.
   it("keeps its shapes on a slant, and is gone with its path", () => {
     const cells = cellsAlong(sail(ROUTES[2][1], 99));
