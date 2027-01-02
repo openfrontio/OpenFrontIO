@@ -10,6 +10,8 @@ import { PlayerLike } from "@openfront/engine-api/game/ReadViews";
 import { GameConfig } from "@openfront/engine-api/Schemas";
 import { pow } from "../DetMath";
 import { DoomsdayClockSpeed } from "../game/DoomsdayClock";
+import { CORE_UNITS } from "../units/CoreUnits";
+import { UnitDef, UnitRegistry } from "../units/UnitRegistry";
 import { assertNever } from "../Util";
 
 export interface NukeMagnitude {
@@ -18,9 +20,6 @@ export interface NukeMagnitude {
 }
 
 const DEFAULT_SPAWN_IMMUNITY_TICKS = 5 * 10;
-
-/** SAM launcher construction duration in ticks (non-instant-build). */
-export const SAM_CONSTRUCTION_TICKS = 30 * 10;
 
 // Doomsday Clock tunables (anti-stall). Off unless enabled in GameConfig.
 // Times in seconds. The required map share rises in waves (levels + times in
@@ -84,6 +83,7 @@ const OVERTIME_DEFAULTS = {
 };
 
 export class Config {
+  private readonly units = new UnitRegistry(CORE_UNITS);
   private unitInfoCache = new Map<UnitType, UnitInfo>();
   constructor(
     protected _gameConfig: GameConfig,
@@ -201,64 +201,22 @@ export class Config {
     return 110;
   }
 
+  unitDef(type: UnitType): UnitDef {
+    return this.units.get(type);
+  }
+
+  /** The unit's stats under this game's settings. */
   unitInfo(type: UnitType): UnitInfo {
     const cached = this.unitInfoCache.get(type);
     if (cached !== undefined) {
       return cached;
     }
 
-    let info: UnitInfo;
-    switch (type) {
-      case UnitType.Warship:
-        info = { maxHealth: 1000 };
-        break;
-      case UnitType.Shell:
-        info = { damage: 250 };
-        break;
-      case UnitType.Port:
-        info = {
-          constructionDuration: this.instantBuild() ? 0 : 5 * 10,
-          upgradable: true,
-        };
-        break;
-      case UnitType.MissileSilo:
-        info = {
-          constructionDuration: this.instantBuild() ? 0 : 10 * 10,
-          upgradable: true,
-        };
-        break;
-      case UnitType.DefensePost:
-        info = { constructionDuration: this.instantBuild() ? 0 : 5 * 10 };
-        break;
-      case UnitType.SAMLauncher:
-        info = {
-          constructionDuration: this.instantBuild()
-            ? 0
-            : SAM_CONSTRUCTION_TICKS,
-          upgradable: true,
-        };
-        break;
-      case UnitType.City:
-      case UnitType.Factory:
-        info = {
-          constructionDuration: this.instantBuild() ? 0 : 2 * 10,
-          upgradable: true,
-        };
-        break;
-      case UnitType.TransportShip:
-      case UnitType.SAMMissile:
-      case UnitType.AtomBomb:
-      case UnitType.HydrogenBomb:
-      case UnitType.MIRV:
-      case UnitType.MIRVWarhead:
-      case UnitType.TradeShip:
-      case UnitType.Train:
-        info = {};
-        break;
-      default:
-        assertNever(type);
+    const info = { ...this.unitDef(type) };
+    delete info.cost;
+    if (info.constructionDuration !== undefined && this.instantBuild()) {
+      info.constructionDuration = 0;
     }
-
     this.unitInfoCache.set(type, info);
     return info;
   }
