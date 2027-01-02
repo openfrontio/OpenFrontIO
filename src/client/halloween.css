@@ -9,7 +9,6 @@
 :root {
   --hw-orange: #ea7008;
   --hw-dark-orange: #b84700;
-  --hw-purple: #2a0845;
   --hw-purple-translucent: rgba(20, 5, 30, 0.9);
   --hw-orange-glow: 0 0 6px rgba(234, 112, 8, 0.25);
   --hw-cobweb-spider-svg: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIiBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+CiAgPHBhdGggZD0iTTAsMCBMMTAwLDAgTTAsMCBMOTIsMzYgTTAsMCBMNjgsNjggTTAsMCBMMzYsOTIgTTAsMCBMMCwxMDAiIG9wYWNpdHk9IjAuOCIvPgogIDxwYXRoIGQ9Ik0zMCwwIFEyNSwzIDI3LDEwIFEyMiwxNCAyMCwyMCBRMTQsMjIgMTAsMjcgUTMsMjUgMCwzMCIgb3BhY2l0eT0iMC45Ii8+CiAgPHBhdGggZD0iTTYwLDAgUTUwLDYgNTQsMjAgUTQ0LDI4IDQwLDQwIFEyOCw0NCAyMCw1NCBRNiw1MCAwLDYwIiBvcGFjaXR5PSIwLjg1Ii8+CiAgPHBhdGggZD0iTTQwLDQwIEw0MCw3NSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIiBvcGFjaXR5PSIwLjYiLz4KICA8ZWxsaXBzZSBjeD0iNDAiIGN5PSI4MCIgcng9IjUiIHJ5PSI2IiBmaWxsPSJ3aGl0ZSIgc3Ryb2tlPSJub25lIi8+CiAgPHBhdGggZD0iTTM1LDc3IFEzMCw3MyAyNyw3OCBNMzUsODEgUTI5LDgxIDI2LDg1IE00NSw3NyBRNTAsNzMgNTMsNzggTTQ1LDgxIFE1MSw4MSA1NCw4NSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIi8+Cjwvc3ZnPg==");
@@ -228,9 +227,7 @@ body.halloween-theme:not(.in-game) [role="dialog"]:not(#clan-tag-menu) > div {
 body.halloween-theme:not(.in-game) button.bg-malibu-blue,
 body.halloween-theme:not(.in-game) button.bg-aquarius,
 body.halloween-theme:not(.in-game) button.bg-bright-blue,
-body.halloween-theme:not(.in-game) button.bg-blue-600,
-body.halloween-theme:not(.in-game) .btn-primary,
-body.halloween-theme:not(.in-game) #play-btn {
+body.halloween-theme:not(.in-game) button.bg-blue-600 {
   background-color: var(--hw-dark-orange) !important;
   color: #ffffff !important;
   box-shadow:
@@ -241,9 +238,7 @@ body.halloween-theme:not(.in-game) #play-btn {
 body.halloween-theme:not(.in-game) button.bg-malibu-blue:hover:not(:disabled),
 body.halloween-theme:not(.in-game) button.bg-aquarius:hover:not(:disabled),
 body.halloween-theme:not(.in-game) button.bg-bright-blue:hover:not(:disabled),
-body.halloween-theme:not(.in-game) button.bg-blue-600:hover:not(:disabled),
-body.halloween-theme:not(.in-game) .btn-primary:hover:not(:disabled),
-body.halloween-theme:not(.in-game) #play-btn:hover:not(:disabled) {
+body.halloween-theme:not(.in-game) button.bg-blue-600:hover:not(:disabled) {
   background-color: #c45100 !important;
   color: #ffffff !important;
   box-shadow:
