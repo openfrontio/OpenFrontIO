@@ -431,7 +431,9 @@ describe("the wakes as designed", () => {
         expect(around.some((other) => other !== there)).toBe(true);
       }
     }
-    expect(others).toBeLessThanOrEqual(1);
+    // In a Gradient's columns of two steps, the film's holes showed the other step's colour,
+    // and flashed: here both have the same.
+    expect(others).toBeLessThanOrEqual(style === "wakeGradient" ? 2 : 1);
   });
 });
 
@@ -451,9 +453,9 @@ function* extremes(
   for (const settings of all)
     for (const colorCount of colorCounts) yield { style, colorCount, settings };
 }
-const cellsOf = (look: WakeLook, frame: number) => {
+const cellsOf = (look: WakeLook, frame: number, isNear = false) => {
   const cells = new Uint8Array(WAKE_COLUMNS * WAKE_ROWS);
-  drawWake(look, frame, cells);
+  drawWake(look, frame, cells, isNear);
   return cells;
 };
 
@@ -510,39 +512,43 @@ describe("at any settings", () => {
       frame,
     );
 
-  /** How many of the 60 steps that a wake is drawn in are in each column. */
-  const STEPS_IN = Array<number>(WAKE_COLUMNS).fill(0);
-  for (let step = 1; step <= 60; step++) STEPS_IN[Math.round(step * 0.68)]++;
+  /** colorSize and movementSpeed of a Gradient: the defaults, and those that change the most. */
+  const FASTEST = [
+    [5, 5],
+    [2, 0],
+    [2, 40],
+    [2, -40],
+    [5, 40],
+    [5, -40],
+  ];
 
-  it("never flashes a Gradient: three changes in any second at most", () => {
-    for (const count of [2, 3, 4, 6, 8]) {
-      for (const [size, speed] of [
-        [2, 40],
-        [5, 40],
-        [5, -40],
-        [50, 40],
-      ]) {
-        const seen = Array.from({ length: 120 }, (_, frame) =>
-          gradientAt(frame, count, size, speed),
-        );
-        let changing = 0;
-        for (let i = 0; i < seen[0].length; i++) {
-          const cells = seen.map((picture) => picture[i]);
-          // Empty, or frayed there: left out on purpose. The fraying changes faster than this,
-          // but in single cells, too few and too far apart to flash (see WakePatterns).
-          // In a column of two steps, fraying shows the other.
-          if (cells.includes(0) || STEPS_IN[i % WAKE_COLUMNS] > 1) continue;
-          const frames = cells.flatMap((cell, frame) =>
-            frame > 0 && cell !== cells[frame - 1] ? [frame] : [],
+  it.each([false, true])(
+    "never flashes a Gradient: three changes in any second at most (near: %s)",
+    (isNear) => {
+      let changing = 0;
+      for (const colorCount of [2, 3, 4, 6, 8]) {
+        for (const settings of [...FASTEST, [50, 40]]) {
+          const look = { style: "wakeGradient", colorCount, settings } as const;
+          const seen = Array.from({ length: 120 }, (_, frame) =>
+            cellsOf(look, frame, isNear),
           );
-          if (frames.length > 0) changing++;
-          for (let n = 3; n < frames.length; n++)
-            expect(frames[n] - frames[n - 3]).toBeGreaterThanOrEqual(12);
+          const fast = seen[0].filter((_, i) => {
+            // From one colour straight to another. Where it frays there are holes as well,
+            // but those are small and far apart.
+            const frames = seen.flatMap((picture, frame) => {
+              const before = frame > 0 ? seen[frame - 1][i] : 0;
+              const changes = before !== 0 && picture[i] !== 0;
+              return changes && picture[i] !== before ? [frame] : [];
+            });
+            changing += frames.length;
+            return frames.some((frame, n) => frames[n + 3] - frame < 12);
+          });
+          expect(fast.length, `${colorCount} colours at ${settings}`).toBe(0);
         }
-        expect(changing).toBeGreaterThan(0);
       }
-    }
-  });
+      expect(changing).toBeGreaterThan(0);
+    },
+  );
 
   /**
    * What each place on the map shows, by the frames of a screen, while a boat goes by at a
@@ -598,27 +604,28 @@ describe("at any settings", () => {
 
   // With colours that take turns, light and dark, six are three flashes. That was still too
   // much with ten of them side by side.
-  it("changes a place on the map five times a second at most, as a Gradient goes by", () => {
-    for (const count of [2, 3, 4, 6, 8]) {
-      for (const [colorSize, movementSpeed] of [
-        [2, 0],
-        [2, 40],
-        [2, -40],
-        [5, 5],
-        [5, 40],
-        [5, -40],
-      ]) {
-        const own = { colorSize, movementSpeed };
-        const seen = seenOnMap("wakeGradient", count, own, NEAR_ZOOM);
-        const most = mostChanges(seen);
-        const what = `${count} colours of ${colorSize} at ${movementSpeed}`;
-        expect(Math.max(...most), what).toBeGreaterThan(0);
-        // At the edge of a colour a cell can go there and back once more, by rounding.
-        const over = most.filter((changes) => changes > 5).length / most.length;
-        expect(over, what).toBeLessThan(0.03);
+  it.each([
+    ["far out", 4],
+    ["close up", NEAR_ZOOM],
+  ])(
+    "changes a place on the map five times a second at most, as a Gradient goes by %s",
+    (_, zoom) => {
+      for (const count of [2, 3, 4, 6, 8]) {
+        for (const [colorSize, movementSpeed] of FASTEST) {
+          const own = { colorSize, movementSpeed };
+          const most = mostChanges(seenOnMap("wakeGradient", count, own, zoom));
+          const what = `${count} colours of ${colorSize} at ${movementSpeed}`;
+          expect(Math.max(...most), what).toBeGreaterThan(0);
+          const over = most.filter((changes) => changes > 5).length;
+          // Colours that move back get a new picture twelve times a second, and the boat goes
+          // on in between. So a place at the edge of a colour can go there and back once more,
+          // by rounding: up to 2.7% of them. Without that movement there are none.
+          const allowed = movementSpeed > 0 ? 0.027 : 0;
+          expect(over / most.length, what).toBeLessThanOrEqual(allowed);
+        }
       }
-    }
-  });
+    },
+  );
 
   /** The share of all places that flash more than three times in some second. */
   function flashing(places: Map<string, number[]>): number {

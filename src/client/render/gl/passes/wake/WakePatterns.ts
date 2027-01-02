@@ -101,6 +101,8 @@ function round(value: number): number {
   const up = Math.floor(value + 0.5);
   return up - value === 0.5 && up % 2 !== 0 ? up - 1 : up;
 }
+/** The column of the picture that a step is in. Some columns get two steps. */
+const columnOf = (step: number) => Math.round(step * CELLS_PER_STEP);
 const colorOf = (q: number, colorCount: number) => round(q * (colorCount - 1));
 /** 0 to 1: how far shapes that open behind the boat have opened. */
 const opened = (step: number) => Math.min(1, step / 18);
@@ -126,7 +128,10 @@ const gradient: Drawing = {
     const run = STEPS_PER_TILE * Math.max(smallest, settings[0]) * colorCount;
     const moved = gradient.drift!(look, isNear) * seconds;
     return (step, age) => {
-      const wave = Math.cos((TAU * (step - moved)) / run);
+      // Two steps in one column have one colour. Or each hole in the later one would show
+      // the other's, and the holes change faster than the colours may.
+      const shown = columnOf(step + 1) === columnOf(step) ? step + 1 : step;
+      const wave = Math.cos((TAU * (shown - moved)) / run);
       const q = 0.5 + GRADIENT_SWING * wave;
       return (row) => {
         // It frays towards the end. The holes are elsewhere in every picture, which is fine
@@ -404,8 +409,8 @@ export function drawWake(
   const last = look.colorCount;
   for (let step = 1; step <= STEPS; step++) {
     const cell = shape(step, step / STEPS);
-    // Some columns get two steps. The later one goes on top.
-    const column = Math.round(step * CELLS_PER_STEP);
+    // In a column of two steps, the later one goes on top.
+    const column = columnOf(step);
     for (let row = -rows; row <= rows; row++) {
       const isMiddle = step <= MIDDLE_STEPS && row >= -1 && row <= 1;
       const q = isMiddle ? 1 : cell(row);
