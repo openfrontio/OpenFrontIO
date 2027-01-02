@@ -5,8 +5,9 @@
  *   DATA SYNC: tile flush → heat update → border compute
  *   BASE PASS (darkened by night): terrain → territory fill + stale-nuke ground
  *   NIGHT COMPOSITE (optional): lightmap → scene × (ambient + lightmap)
- *   FULL BRIGHTNESS (always): borders → railroads → ground units → structures →
- *     structure levels → bars → bloom → trails → missiles → fx → conquest → names
+ *   FULL BRIGHTNESS (always): borders → railroads → boat wakes → ground units →
+ *     structures → structure levels → bars → bloom → trails → missiles → fx →
+ *     conquest → names
  */
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
@@ -15,6 +16,7 @@ import type { NukeExplosionType } from "@openfront/shared/CosmeticSchemas";
 import type { NewExplosionStyle } from "@openfront/shared/EffectSettings";
 import { translateText } from "../../Utils";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
+import type { TrailPath } from "../frame/TrailPaths";
 import type {
   AttackRingInput,
   BonusEvent,
@@ -66,6 +68,7 @@ import { TerrainPass } from "./passes/TerrainPass";
 import { TerritoryPass } from "./passes/TerritoryPass";
 import { TrailPass } from "./passes/TrailPass";
 import { UnitPass } from "./passes/UnitPass";
+import { WakePass } from "./passes/WakePass";
 import { WorldTextPass } from "./passes/WorldTextPass";
 import type { RenderSettings } from "./RenderSettings";
 import type { SeasonalArt } from "./SeasonalArt";
@@ -153,6 +156,7 @@ export class GPURenderer {
   private samRadiusPass: SAMRadiusPass;
   private crosshairPass: CrosshairPass;
   private railroadPass: RailroadPass;
+  private wakePass: WakePass;
   private barPass: BarPass;
   private worldTextPass: WorldTextPass;
   private selectionBoxPass: SelectionBoxPass;
@@ -575,6 +579,18 @@ export class GPURenderer {
       this.settings,
     );
 
+    // --- Boat wakes ---
+    this.wakePass = new WakePass(
+      gl,
+      mapW,
+      mapH,
+      this.terrainBytesTex,
+      this.effectTex,
+      this.settings,
+      config.msPerTick(),
+      reducedMotion,
+    );
+
     // --- Range circle (ghost preview radius) ---
     this.rangeCirclePass = new RangeCirclePass(gl, this.settings);
 
@@ -802,6 +818,7 @@ export class GPURenderer {
       gl.FLOAT,
       effectData,
     );
+    this.wakePass.setEffects(effectData);
   }
 
   /** Register late-arriving players (updates palette + NamePass lookup maps). */
@@ -941,6 +958,11 @@ export class GPURenderer {
       gl.UNSIGNED_BYTE,
       this.skinLayerCpu,
     );
+  }
+
+  /** The recent paths of the boats with a wake, each tick. */
+  updateWakePaths(paths: readonly TrailPath<unknown>[]): void {
+    this.wakePass.update(paths);
   }
 
   uploadRailroadState(data: Uint8Array): void {
@@ -1405,6 +1427,7 @@ export class GPURenderer {
     this.spawnOverlayPass.draw(cam);
     if (pe.borderStamp) this.borderStampPass.draw(cam);
     if (pe.railroad) this.railroadPass.draw(cam, zoom);
+    if (pe.trail && !this.altView) this.wakePass.draw(cam, zoom);
     if (pe.unit) this.unitPass.drawGround(cam);
     if (pe.falloutBloom) this.bloomPass.draw(cam, this.frameTick);
     this.samRadiusPass.draw(cam);
@@ -1547,6 +1570,7 @@ export class GPURenderer {
     this.spawnOverlayPass.dispose();
     this.smallPlayerGlowPass.dispose();
     this.railroadPass.dispose();
+    this.wakePass.dispose();
     this.rangeCirclePass.dispose();
     this.samRadiusPass.dispose();
     this.crosshairPass.dispose();

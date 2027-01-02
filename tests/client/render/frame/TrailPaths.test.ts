@@ -407,6 +407,81 @@ describe("paths of nukes", () => {
       [4, 1],
     ]);
   });
+
+  // In an update with hundreds of new paths, looking through all slots for each of them
+  // takes longer than all the rest. This counts the looks, which no slow computer changes.
+  it("look at a slot or two for each new path, also with hundreds at once", () => {
+    const w = world("boat", WAKE_TILES);
+    let looks = 0;
+    const counted = new Proxy([] as boolean[], {
+      get(slots, key) {
+        if (typeof key === "string" && /^\d+$/.test(key)) looks++;
+        return Reflect.get(slots, key);
+      },
+    });
+    Object.assign(w.paths, { slotsTaken: counted });
+    const BOATS = 600;
+    /** The looks of an update with all boats at `x`, and the slots they have then. */
+    const at = (x: number) => {
+      looks = 0;
+      const boats = Array.from({ length: BOATS }, (_, i) =>
+        unit(i + 1, UT_TRANSPORT, [x, i]),
+      );
+      const slots = w.tick(...boats).map(({ slot }) => slot);
+      expect([...slots].sort((a, b) => a - b)).toEqual(
+        boats.map((_, i) => MAX_NUKE_PATHS + 1 + i),
+      );
+      return looks;
+    };
+    expect(at(10)).toBeGreaterThanOrEqual(BOATS);
+    expect(at(11)).toBe(0);
+    // All jump: each lets go of its slot, and the next path gets that.
+    const again = at(200);
+    expect(again).toBeGreaterThanOrEqual(BOATS);
+    expect(again).toBeLessThanOrEqual(2 * BOATS);
+    w.paths.reset();
+    expect(at(10)).toBeLessThanOrEqual(2 * BOATS);
+  });
+
+  it("always take the lowest slot that is free, whatever comes and goes", () => {
+    const w = world("boat", WAKE_TILES);
+    let seed = 3;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const boats = new Map<number, number>();
+    let before = new Map<number, number>();
+    let most = 0;
+    for (let tick = 0, id = 0; tick < 300; tick++) {
+      for (const boat of [...boats.keys()])
+        if (random() < 0.05) boats.delete(boat);
+      for (let n = 0; n < random() * 6; n++) boats.set(++id, tick);
+      const paths = w.tick(
+        ...[...boats].map(([boat, since]) => {
+          // Now and then one jumps, and starts again.
+          const jump = boat % 9 === 0 && tick - since > 10 ? 50 : 0;
+          const at = (t: number): Tile => [10 + jump + t, boat % 900];
+          return unit(boat, UT_TRANSPORT, at(tick - since));
+        }),
+      );
+      const slots = paths.map(({ slot }) => slot);
+      expect(new Set(slots).size).toBe(slots.length);
+      const now = new Map(paths.map(({ serial, slot }) => [serial, slot]));
+      // A new path has no free slot below its own, but for one that became free since.
+      const held = new Set([...before.values(), ...slots]);
+      for (const [serial, slot] of now) {
+        if (before.has(serial)) expect(before.get(serial)).toBe(slot);
+        else
+          for (let lower = MAX_NUKE_PATHS + 1; lower < slot; lower++)
+            expect(held.has(lower)).toBe(true);
+      }
+      before = now;
+      most = Math.max(most, slots.length);
+    }
+    expect(most).toBeGreaterThan(60);
+    w.paths.reset();
+    expect(w.tick(unit(1, UT_TRANSPORT, [5, 5]))[0].slot).toBe(
+      MAX_NUKE_PATHS + 1,
+    );
+  });
 });
 
 describe("paths of boats", () => {

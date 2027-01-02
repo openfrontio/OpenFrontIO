@@ -30,14 +30,20 @@ for (const [i, name] of [...AXES, ...CHANNELS].map(
       this.v[i] = value;
     },
   });
-for (const name of ["xy", "yx", "yz", "xyz", "rgb"])
+for (const name of [
+  ...["xy", "yx", "yz", "zw", "wz", "xyz", "xyw", "yzx", "xxx"],
+  ...["rg", "bg", "gb", "rgb"],
+]) {
+  const places = [...name].map((axis) => (AXES + CHANNELS).indexOf(axis) % 4);
   Object.defineProperty(Vec.prototype, name, {
     get(this: Vec) {
-      return new Vec(
-        [...name].map((axis) => this.v[(AXES + CHANNELS).indexOf(axis) % 4]),
-      );
+      return new Vec(places.map((place) => this.v[place]));
+    },
+    set(this: Vec, value: Vec) {
+      places.forEach((place, i) => (this.v[place] = value.v[i]));
     },
   });
+}
 
 /**
  * A graphics card may divide by multiplying with 1/n. Unless n is a power of two, a
@@ -97,6 +103,7 @@ const GLSL = {
   ...{ abs: each(Math.abs), floor: each(Math.floor), ceil: each(Math.ceil) },
   ...{ sin: each(Math.sin), cos: each(Math.cos), sqrt: each(Math.sqrt) },
   ...{ min: each(Math.min), max: each(Math.max), pow: each(Math.pow) },
+  step: each((edge, x) => (x < edge ? 0 : 1)),
   ...{ sign: each(Math.sign), fract: each((x) => x - Math.floor(x)) },
   mod: each((x, y) => {
     const times = x / y;
@@ -169,12 +176,15 @@ function inJavaScript(glsl: string): string {
     // The colors: only which one it is matters here.
     .replace(/^void paint\([^]*?^\}/m, "")
     // Nor does JavaScript have arguments that a function can set.
-    .replace(/^bool spriteEffectColor\([^]*?^\}/m, "")
+    .replace(/^bool (sprite|structures)EffectColor\([^]*?^\}/m, "")
     .replace(
-      /spriteEffectColor\((\w+), ([^;]+), (\w+)\)\)/g,
-      "($3 = effectColor($1, $2)) !== null)",
+      /(?:sprite|structures)EffectColor\(([^;]+), (\w+)\)\)/g,
+      "($2 = effectColor($1)) !== null)",
     )
-    .replace(/^(#version|precision|in|flat in|out|uniform) .*$/gm, "");
+    .replace(
+      /^(#version|precision|layout\(.*?\)|in|flat in|flat out|out|uniform) .*$/gm,
+      "",
+    );
   // One at a time, as a later one can use an earlier one.
   for (let define; (define = code.match(/^#define (\w+) (.+)$/m));)
     code = code
@@ -191,7 +201,7 @@ function inJavaScript(glsl: string): string {
       new RegExp(`(?:const )?${TYPE} (\\w+)(?:\\[\\d+\\])?(?= *[=;,])`, "g"),
       "let $1",
     )
-    .replace(/\b(0x[\da-f]+|\d+)u\b/g, "$1")
+    .replace(/\b(0x[\da-f]+|\d+)u\b/gi, "$1")
     .replace(/\bdiscard\b/g, "throw NOTHING");
 }
 
@@ -217,6 +227,7 @@ function compile(
   known: Record<string, unknown>,
   given: readonly string[],
   out = given[0],
+  run = "main();",
 ): (...values: unknown[]) => unknown {
   const code = inJavaScript(glsl);
   const { program, errors } = parseSync("blast.js", code);
@@ -227,7 +238,7 @@ function compile(
   // oxlint-disable-next-line typescript/no-implied-eval
   const make = new Function(
     ...Object.keys(all),
-    `let ${names};\n${body}\nreturn (...given) => { [${names}] = given; main(); return ${out}; };`,
+    `let ${names};\n${body}\nreturn (...given) => { [${names}] = given; ${run} return ${out}; };`,
   );
   return make(...Object.values(all)) as (...values: unknown[]) => unknown;
 }
@@ -247,18 +258,16 @@ function build(source: string): Shader {
 }
 
 /**
- * What another shader gives a pixel: red, green, blue and alpha, 0 to 1. `inputs`
- * holds its uniforms, textures and varyings, with an array for a vector, and
+ * Another shader, ready to run for one pixel after the other. It gives red, green, blue
+ * and alpha, 0 to 1, or null when the shader discards the pixel. `names` are those of
+ * the uniforms, textures and varyings it gets, with an array for a vector, and
  * `functions` stands in for any of its own or GLSL's.
  */
-export function drawPixel(
+export function pixelShader<Name extends string>(
   source: string,
-  inputs: Record<string, unknown>,
+  names: readonly Name[],
   functions: Record<string, (...args: never[]) => unknown>,
-): number[] {
-  const values = Object.values(inputs).map((value) =>
-    Array.isArray(value) ? new Vec(value as number[]) : value,
-  );
+): (inputs: Record<Name, unknown>) => number[] | null {
   const known = Object.fromEntries(
     Object.entries(functions).map(([name, stand]) => [
       name,
@@ -268,13 +277,82 @@ export function drawPixel(
       },
     ]),
   );
-  const draw = compile(
-    source,
-    known,
-    ["fragColor", ...Object.keys(inputs)],
-    "fragColor",
+  const draw = compile(source, known, ["fragColor", ...names], "fragColor");
+  return (inputs) => {
+    const values = names.map((name) => {
+      const value = inputs[name];
+      return Array.isArray(value) ? new Vec(value as number[]) : value;
+    });
+    try {
+      return (draw(undefined, ...values) as Vec).v;
+    } catch (e) {
+      if (e !== NOTHING) throw e;
+      return null;
+    }
+  };
+}
+
+/** The same for one pixel, which the shader has to draw. */
+export function drawPixel(
+  source: string,
+  inputs: Record<string, unknown>,
+  functions: Record<string, (...args: never[]) => unknown>,
+): number[] {
+  const color = pixelShader(source, Object.keys(inputs), functions)(inputs);
+  if (color === null) throw new Error("the shader discards this pixel");
+  return color;
+}
+
+const toShader = (value: unknown) =>
+  Array.isArray(value) ? new Vec([...(value as number[])]) : value;
+const fromShader = (value: unknown) => (value instanceof Vec ? value.v : value);
+
+/**
+ * Any shader, vertex or fragment, to run as often as you like: give it its uniforms and
+ * inputs by name, with an array for a vector and a typed array for a list. It returns
+ * the variables named in `results`. With `call`, such as "badgeSlot(look, p)", it runs
+ * only that, whose words can be `values` of your own, and returns what it gives.
+ */
+export function shaderRunner(
+  source: string,
+  functions: Record<string, (...args: never[]) => unknown>,
+  { results = [], call = "", values = [] }: ShaderResult,
+): (given: Record<string, unknown>) => Record<string, unknown> {
+  const own = source
+    .replace(/\/\/.*/g, "")
+    .matchAll(
+      /^(?:layout\(.*?\) )?(?:flat )?(?:in|out|uniform) .*?(\w+)(?:\[\w+\])?;/gm,
+    );
+  const names = [
+    ...new Set([
+      ...[...own].map((m) => m[1]),
+      "gl_Position",
+      "gl_FragCoord",
+      ...values,
+    ]),
+  ];
+  const known = Object.fromEntries(
+    Object.entries(functions).map(([name, stand]) => [
+      name,
+      (...args: unknown[]) =>
+        toShader((stand as (...args: unknown[]) => unknown)(...args)),
+    ]),
   );
-  return (draw(undefined, ...values) as Vec).v;
+  const out =
+    call === "" ? `({ ${results.join(", ")} })` : `({ call: ${call} })`;
+  const run = compile(source, known, names, out, call === "" ? "main();" : "");
+  return (given) => {
+    const result = run(...names.map((name) => toShader(given[name])));
+    return Object.fromEntries(
+      Object.entries(result as object).map(([k, v]) => [k, fromShader(v)]),
+    );
+  };
+}
+
+interface ShaderResult {
+  results?: readonly string[];
+  call?: string;
+  values?: readonly string[];
 }
 
 /**

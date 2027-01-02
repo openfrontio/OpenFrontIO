@@ -1,6 +1,7 @@
 /**
- * How far an explosion's settings reach: the numbers its drawing stops at, and
- * from them what a slider should offer. The passes draw with the same numbers.
+ * How far the settings of an explosion or a boat wake reach: the numbers its drawing
+ * stops at, and from them what a slider should offer. The passes draw with the same
+ * numbers.
  *
  * The preview package's server entry (cosmetic-preview/checks.ts) includes this
  * file, so it may import nothing of the renderer but BlastStyles.ts.
@@ -16,11 +17,13 @@ import {
   isNewExplosionStyle,
   isPixelsStyle,
   type KnobStyle,
+  maxColorsOf,
   offersBomb,
   perBomb,
   readSetting,
 } from "@openfront/shared/EffectSettings";
 import { explosionInks } from "@openfront/shared/ExplosionInks";
+import { colord } from "colord";
 import { explosionColors } from "../../../../ExplosionColors";
 import { BLAST_STYLES } from "./BlastStyles";
 
@@ -98,6 +101,114 @@ export const biggestPixel = (
   bomb: NukeExplosionType,
   solidRadius: number,
 ) => solidRadius / perBomb(BLAST_STYLES[type].minArtPixels, bomb);
+
+/** In any second, a place in a wake goes to another of its colours this often at most. */
+const MOST_WAKE_CHANGES = 3;
+/**
+ * The same for a place on the map, which the wake passes as the boat goes on. With colours
+ * that take turns, light and dark, six would be three flashes. For one wake that is fine, but
+ * ten side by side would flash in too much of the screen.
+ */
+const MOST_MAP_CHANGES = 5;
+/** How fast a boat goes, in tiles a second: one in each tick. */
+export const BOAT_SPEED = 10;
+/** Its colours go there and back as a wave, which swings this far from the middle one. */
+export const GRADIENT_SWING = 0.49;
+
+/**
+ * How fast the colours of a Gradient wake can pass a place, in tiles a second for each tile
+ * of colorSize, so that it has no more than `most` changes in any second.
+ */
+function fastestGradient(colorCount: number, most: number): number {
+  // Where in the wave the colour changes, 0 to 1: closer together halfway up.
+  const turns: number[] = [];
+  for (let i = 0; i < colorCount - 1; i++) {
+    const height = (i + 0.5) / (colorCount - 1) - 0.5;
+    const turn = Math.acos(height / GRADIENT_SWING) / (2 * Math.PI);
+    turns.push(turn, 1 - turn);
+  }
+  turns.sort((x, y) => x - y);
+  // The least of the wave that has one change too many has to take over a second.
+  const least = Math.min(
+    ...turns.map((from, i) => {
+      const last = i + most;
+      const waves = Math.floor(last / turns.length);
+      return waves + turns[last % turns.length] - from;
+    }),
+  );
+  return 0.99 * least * colorCount;
+}
+
+/**
+ * The next step of a slider, which for a Gradient's settings are whole numbers: a limit
+ * between two would leave the slider there, next to all the others. Adding 0 makes -0 a 0.
+ */
+const upToStep = (value: number) => Math.ceil(value - 1e-9) + 0;
+
+/**
+ * How a Gradient wake can be without flashing, neither beside the boat nor on the map that
+ * it goes over: the smallest its colours can be, in tiles, and how fast they can move back
+ * from the boat at most and at least, in tiles a second. Those that move back stay nearer
+ * to their place on the map. A wake of one colour has nothing that moves.
+ */
+export function gradientWakeLimits(
+  colorSize: number,
+  colorCount: number,
+): { smallest: number; slowest: number; fastest: number } {
+  if (colorCount < 2) return { smallest: 0, slowest: 0, fastest: 0 };
+  const onMap = fastestGradient(colorCount, MOST_MAP_CHANGES);
+  // From here on they can stay as they are behind the boat.
+  const smallest = upToStep(BOAT_SPEED / onMap);
+  const size = Math.max(smallest, colorSize);
+  const most = size * fastestGradient(colorCount, MOST_WAKE_CHANGES);
+  const fastest = -upToStep(-most) + 0;
+  const slowest = upToStep(Math.max(-most, BOAT_SPEED - size * onMap));
+  return { smallest, slowest, fastest };
+}
+
+/**
+ * The widest that a Scales and a Plait wake can be, as their settings `fan` and `width`, for
+ * how far apart their waves or how long their twists are. Where those are close, a wider one
+ * would flash too much with ten side by side.
+ */
+export const widestScales = (pitch: number) => 1.5 * pitch;
+export const widestPlait = (pitch: number) => pitch / 2;
+
+/** The most changes a second that a Transition wake makes. One colour has none. */
+const fastestTransitionWake = (colorCount: number) =>
+  colorCount < 2 ? 0 : MOST_WAKE_CHANGES;
+
+/**
+ * The colours that a Transition wake goes through before it starts again. It goes from
+ * near the first to the last and back, and has each of them equally long: a smooth swing
+ * would be over the limit halfway.
+ */
+export function transitionWakeTurn(colorCount: number): number[] {
+  const colorAt = (part: number) => Math.round(part * (colorCount - 1));
+  const first = colorAt(0.13);
+  const ways = colorAt(0.99) - first;
+  if (ways === 0) return [first];
+  const turn = 2 * ways;
+  return Array.from({ length: turn }, (_, i) => {
+    const at = (colorAt(0.56) - first + i) % turn;
+    return first + (at <= ways ? at : turn - at);
+  });
+}
+
+/** Which of its colours a Transition wake has after some time, from 0. */
+export function transitionWakeColor(
+  seconds: number,
+  frequency: number,
+  colorCount: number,
+): number {
+  const turn = transitionWakeTurn(colorCount);
+  const speed = Math.min(frequency, fastestTransitionWake(colorCount));
+  // A hair more, as a third of a second times three can come out just under one.
+  const changes = Math.floor(seconds * speed + 1e-6);
+  // The clock of a preview can be before its start, where changes is below 0.
+  const at = ((changes % turn.length) + turn.length) % turn.length;
+  return turn[at];
+}
 
 // ---------------------------------------------------------------------------
 // The same numbers as in the shaders, which name this file beside them.
@@ -190,7 +301,9 @@ export function effectLimits(
     );
   const reaches = isExplosion
     ? explosionReaches(style.type, bomb, value, input.colors)
-    : {};
+    : effectType === "transportShipTrail"
+      ? wakeReaches(style.type, value, input.colors)
+      : {};
   const limits: EffectLimits = {
     settings: Object.fromEntries(
       offered.map((s) => [s.key, narrowed(s, bomb, reaches[s.key])]),
@@ -222,6 +335,39 @@ function narrowed(
   const max = Math.max(Math.min(most, to), least);
   const min = Math.min(Math.max(least, from), max);
   return { min, max, hasEffect };
+}
+
+function wakeReaches(
+  type: string,
+  value: (key: string) => number,
+  colors: unknown,
+): Record<string, Reach> {
+  if (type === "wakeScales")
+    return { fan: { to: widestScales(value("pitch")) } };
+  if (type === "wakePlait")
+    return { width: { to: widestPlait(value("pitch")) } };
+  if (type !== "wakeGradient" && type !== "wakeTransition") return {};
+  const valid = (Array.isArray(colors) ? colors : []).filter(
+    (c) => typeof c === "string" && colord(c).isValid(),
+  );
+  const length = Math.min(
+    valid.length,
+    maxColorsOf("transportShipTrail", type),
+  );
+  // Colours that are all the same don't show that they move, as in an explosion.
+  const shown = valid.slice(0, length).map((c) => colord(c).toHex());
+  const isIdle = new Set(shown).size < 2;
+  if (type === "wakeTransition")
+    // Not up to 0 with one colour: an editor that clamps would save that.
+    return {
+      frequency: isIdle ? { isIdle } : { to: fastestTransitionWake(length) },
+    };
+  if (isIdle) return { colorSize: { isIdle }, movementSpeed: { isIdle } };
+  const limits = gradientWakeLimits(value("colorSize"), length);
+  return {
+    colorSize: { from: limits.smallest },
+    movementSpeed: { from: limits.slowest, to: limits.fastest },
+  };
 }
 
 function explosionReaches(
