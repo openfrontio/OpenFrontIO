@@ -408,6 +408,41 @@ describe("paths of nukes", () => {
     ]);
   });
 
+  // In an update with hundreds of new paths, looking through all slots for each of them
+  // takes longer than all the rest. This counts the looks, which no slow computer changes.
+  it("look at a slot or two for each new path, also with hundreds at once", () => {
+    const w = world("boat", WAKE_TILES);
+    let looks = 0;
+    const counted = new Proxy([] as boolean[], {
+      get(slots, key) {
+        if (typeof key === "string" && /^\d+$/.test(key)) looks++;
+        return Reflect.get(slots, key);
+      },
+    });
+    Object.assign(w.paths, { slotsTaken: counted });
+    const BOATS = 600;
+    /** The looks of an update with all boats at `x`, and the slots they have then. */
+    const at = (x: number) => {
+      looks = 0;
+      const boats = Array.from({ length: BOATS }, (_, i) =>
+        unit(i + 1, UT_TRANSPORT, [x, i]),
+      );
+      const slots = w.tick(...boats).map(({ slot }) => slot);
+      expect([...slots].sort((a, b) => a - b)).toEqual(
+        boats.map((_, i) => MAX_NUKE_PATHS + 1 + i),
+      );
+      return looks;
+    };
+    expect(at(10)).toBeGreaterThanOrEqual(BOATS);
+    expect(at(11)).toBe(0);
+    // All jump: each lets go of its slot, and the next path gets that.
+    const again = at(200);
+    expect(again).toBeGreaterThanOrEqual(BOATS);
+    expect(again).toBeLessThanOrEqual(2 * BOATS);
+    w.paths.reset();
+    expect(at(10)).toBeLessThanOrEqual(2 * BOATS);
+  });
+
   it("always take the lowest slot that is free, whatever comes and goes", () => {
     const w = world("boat", WAKE_TILES);
     let seed = 3;
