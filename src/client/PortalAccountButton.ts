@@ -1,4 +1,5 @@
 import { gamePortal } from "./GamePortal";
+import { UserSettings } from "./UserSettings";
 import { translateText } from "./Utils";
 
 // On a game portal (CrazyGames, Poki, VIVERSE) the player's identity comes
@@ -39,13 +40,16 @@ export async function updatePortalNavButton() {
       const bordered = trigger.hasAttribute("data-account-border");
 
       if (profile) {
-        const avatarUrl = profile.profilePictureUrl;
+        const avatarUrl = new UserSettings().streamerMode()
+          ? null
+          : profile.profilePictureUrl;
         if (avatarEl) {
           avatarEl.alt = profile.username;
           if (avatarUrl !== null) {
             avatarEl.src = avatarUrl;
             avatarEl.classList.remove("hidden");
           } else {
+            avatarEl.removeAttribute("src");
             avatarEl.classList.add("hidden");
           }
         }
