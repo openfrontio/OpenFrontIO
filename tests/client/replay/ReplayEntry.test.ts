@@ -93,6 +93,15 @@ describe("openReplayViewer", () => {
     expect(openReplayViewer("abcd1234", record("test"), "c1")).toBe(true);
     expect(window.location.search).toBe("?player=PUB123");
     expect(window.location.hash).toBe("#replay-viewer=abcd1234&follow=c1");
+    expect(
+      openReplayViewer("abcd1234", record("test"), "c1", {
+        turn: 1420,
+        tile: 77,
+      }),
+    ).toBe(true);
+    expect(window.location.hash).toBe(
+      "#replay-viewer=abcd1234&follow=c1&turn=1420&tile=77",
+    );
   });
 
   test("a game the viewer sent back stays on the client-side replay", () => {

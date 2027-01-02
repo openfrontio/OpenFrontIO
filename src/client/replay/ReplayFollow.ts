@@ -11,6 +11,7 @@
  */
 
 import { GAME_ID_REGEX } from "@openfront/engine-api/Schemas";
+import { momentParam, setMoment, type ReplayMoment } from "./ReplayMoment";
 
 /** The public id every deleted account shares (docs/API.md): no one person. */
 const DELETED_PUBLIC_ID = "REDACTED";
@@ -31,15 +32,22 @@ export function followParam(search: string): string | null {
 /**
  * `url` (an absolute URL, e.g. a versioned replay shell's) keeping the page's
  * `?player=<publicId>` when `search` has a valid one, so the link keeps
- * following them. The id is checked against PUBLIC_ID here, where it goes
- * into the URL, and set through URLSearchParams, so nothing else is carried.
+ * following them, and the moment to open at (ReplayMoment.ts): the one
+ * `search` names, unless the caller already has it. The id is
+ * checked against PUBLIC_ID here, where it goes into the URL, and set through
+ * URLSearchParams, so nothing else is carried.
  */
-export function followingUrl(url: string, search: string): string {
+export function followingUrl(
+  url: string,
+  search: string,
+  moment: ReplayMoment | null = momentParam(search),
+): string {
   const target = new URL(url);
   const publicId = followParam(search);
   if (publicId !== null && PUBLIC_ID.test(publicId)) {
     target.searchParams.set("player", publicId);
   }
+  if (moment !== null) setMoment(target.searchParams, moment);
   return target.href;
 }
 

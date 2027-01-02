@@ -9,6 +9,23 @@ player turns off **New Replay Viewer** in the settings
 (`UserSettings.replayViewer`). A `#replay-viewer=<gameID>` link opens the
 viewer either way.
 
+## Links to a moment
+
+A game link can say who to follow and where to open, which is how the
+moderation panel links a replay:
+`/game/<gameID>?player=<publicId>&turn=<turn>&tile=<tile>`. All three are
+optional, and `tile` needs `turn`.
+
+- `player`: the account to follow (`ReplayFollow.ts`).
+- `turn`: the replay opens 3 seconds before it, paused, and zoomed in. If
+  that part of the game is still being processed, the viewer says so and
+  jumps there when it's ready. Playing or seeking first cancels the jump.
+- `tile`: the map tile to look at (`y * width + x`). Without it, the camera
+  goes to the player followed.
+
+They're kept when the game is sent to another build's shell, but a build
+from before a parameter existed ignores it.
+
 ## How a replay is made
 
 1. **Open.** Watching a finished game (from the lobby modal, or

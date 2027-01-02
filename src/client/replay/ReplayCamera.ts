@@ -44,6 +44,17 @@ export class ReplayCamera {
     this.y -= dy / this.zoom;
   }
 
+  /**
+   * Jump to a world point, zoomed in to at least `zoom`: for opening there,
+   * where a glide from the whole map would play over what's to be seen.
+   */
+  lookAt(x: number, y: number, zoom: number): void {
+    this.target = null;
+    this.x = x;
+    this.y = y;
+    this.zoom = this.clamp(Math.max(this.zoom, zoom));
+  }
+
   /** Glide to a world point (see step), like the game's GoToPlayerEvent. */
   goTo(x: number, y: number): void {
     this.target = { x, y };

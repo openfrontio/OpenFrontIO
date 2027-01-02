@@ -71,6 +71,7 @@ import {
   followParam,
   followingUrl,
 } from "./replay/ReplayFollow";
+import { momentParam } from "./replay/ReplayMoment";
 import { loadLobbyMap, type LobbyScenarioRef } from "./scenario/LobbyScenario";
 import { currentCtaVariant } from "./scenario/MakeYourOwnEnv";
 import {
@@ -1458,9 +1459,29 @@ export class JoinLobbyModal extends BaseModal {
     }
   }
 
+  /** The query of the last game link put in the input, and its game. */
+  private enteredLink: { lobbyId: string; search: string } | null = null;
+
+  /**
+   * The query of the link that `lobbyId` is being opened from: the one put in
+   * the input, else the page's own when the page is that game's. Another
+   * game's link says nothing about this one.
+   */
+  private linkSearch(lobbyId: string): string {
+    if (this.enteredLink?.lobbyId === lobbyId) return this.enteredLink.search;
+    // /game/<id>, /w<n>/game/<id>, or /<id> on a replay shell.
+    return window.location.pathname.split("/").includes(lobbyId)
+      ? window.location.search
+      : "";
+  }
+
   private setLobbyId(id: string) {
+    const lobbyId = this.extractLobbyIdFromUrl(id);
+    if (lobbyId !== id) {
+      this.enteredLink = { lobbyId, search: new URL(id).search };
+    }
     if (this.lobbyIdInput) {
-      this.lobbyIdInput.value = this.extractLobbyIdFromUrl(id);
+      this.lobbyIdInput.value = lobbyId;
     }
   }
 
@@ -1664,12 +1685,12 @@ export class JoinLobbyModal extends BaseModal {
     // This build can replay it, so open the replay viewer if the player
     // turned it on (and it hasn't sent this game back to the classic replay).
     // A link may name a player to follow (`?player=<publicId>`): their
-    // client id is read from the record as served, which names accounts.
-    const follow = followClientID(
-      archiveData,
-      followParam(window.location.search),
-    );
-    if (openReplayViewer(lobbyId, parsed.data, follow)) {
+    // client id is read from the record as served, which names accounts. It
+    // may name the moment to open at too (`&turn=`, `&tile=`).
+    const search = this.linkSearch(lobbyId);
+    const follow = followClientID(archiveData, followParam(search));
+    const moment = momentParam(search);
+    if (openReplayViewer(lobbyId, parsed.data, follow, moment)) {
       this.close();
       return "success";
     }
@@ -1702,8 +1723,8 @@ export class JoinLobbyModal extends BaseModal {
     if (url === null) {
       return false;
     }
-    // Keep the player to follow: the shell's build opens the viewer.
-    window.location.href = followingUrl(url, window.location.search);
+    // Keep the player to follow and the moment: the shell's build opens the viewer.
+    window.location.href = followingUrl(url, this.linkSearch(lobbyId));
     return true;
   }
 }

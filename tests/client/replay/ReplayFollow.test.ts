@@ -29,9 +29,21 @@ describe("the game link's player to follow", () => {
       `${shell}?player=SYNTHPUBLIC1`,
     );
     expect(followingUrl(shell, "")).toBe(shell);
+    // With the moment to open at, so another build's shell opens there too.
+    expect(
+      followingUrl(shell, "?player=SYNTHPUBLIC1&turn=1420&tile=77&x=1"),
+    ).toBe(`${shell}?player=SYNTHPUBLIC1&turn=1420&tile=77`);
     // Anything that isn't a public id is dropped, never carried along.
     expect(followingUrl(shell, "?player=javascript:alert(1)")).toBe(shell);
     expect(followingUrl(shell, "?player=%3Cscript%3E")).toBe(shell);
+  });
+
+  it("goes along with a moment the caller has, not the query's", () => {
+    const url = "https://replay.openfront.dev/abcd1234";
+    expect(followingUrl(url, "?player=SYNTH1", { turn: 1420, tile: 77 })).toBe(
+      `${url}?player=SYNTH1&turn=1420&tile=77`,
+    );
+    expect(followingUrl(url, "?turn=5", null)).toBe(url);
   });
 
   it("is matched to their client id in the record as the API served it", () => {
