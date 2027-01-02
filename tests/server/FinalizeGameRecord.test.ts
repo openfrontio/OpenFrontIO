@@ -103,4 +103,42 @@ describe("finalizeGameRecord", () => {
       sevenHours + 5_000,
     );
   });
+
+  const lobby = (visibleAt: number, start: number) =>
+    ({
+      ...partial,
+      info: { lobbyCreatedAt: visibleAt - 500, visibleAt, start },
+    }) as unknown as PartialGameRecord;
+
+  test("idleBeforeStart is false for a lobby live from listing to start", () => {
+    noteDeploymentActive(false, 1_000);
+    noteDeploymentActive(true, 2_000);
+    expect(finalizeGameRecord(lobby(3_000, 9_000)).idleBeforeStart).toBe(false);
+  });
+
+  test("idleBeforeStart is set when the deployment drained during the lobby", () => {
+    noteDeploymentActive(false, 5_000);
+    expect(finalizeGameRecord(lobby(3_000, 9_000)).idleBeforeStart).toBe(true);
+  });
+
+  test("idleBeforeStart is set for a lobby listed while idle that went live before start", () => {
+    noteDeploymentActive(false, 1_000);
+    noteDeploymentActive(true, 5_000);
+    expect(finalizeGameRecord(lobby(3_000, 9_000)).idleBeforeStart).toBe(true);
+  });
+
+  test("idleBeforeStart ignores a drain after the game started", () => {
+    noteDeploymentActive(false, 10_000);
+    expect(finalizeGameRecord(lobby(3_000, 9_000)).idleBeforeStart).toBe(false);
+  });
+
+  test("idleBeforeStart falls back to lobby creation without a visible time", () => {
+    noteDeploymentActive(false, 1_000);
+    noteDeploymentActive(true, 2_000);
+    const record = {
+      ...partial,
+      info: { lobbyCreatedAt: 1_500, start: 9_000 },
+    } as unknown as PartialGameRecord;
+    expect(finalizeGameRecord(record).idleBeforeStart).toBe(true);
+  });
 });
