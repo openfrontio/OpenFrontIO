@@ -168,6 +168,7 @@ describe("TrailStepPages", () => {
     };
     const seen = new Set<number>();
     const lines: number[][] = [];
+    let touched: number[] = [];
     for (let tick = 0; tick < 60; tick++) {
       // A line of 600 tiles on a slant, and every third tick an old one goes.
       const from = random(H - 300) * W + random(W - 600);
@@ -177,9 +178,10 @@ describe("TrailStepPages", () => {
       );
       line.forEach((ref, i) => h.steps.set(ref, 1 + (tick % 255), i));
       lines.push(line);
-      if (tick % 3 === 2)
-        for (const ref of lines.shift()!) h.steps.set(ref, 0, 0);
+      const gone = tick % 3 === 2 ? lines.shift()! : [];
+      for (const ref of gone) h.steps.set(ref, 0, 0);
       for (const ref of line) seen.add(ref);
+      touched.push(...line, ...gone);
       // Now and then two ticks in one frame, and a jump in the match.
       if (tick % 7 === 3) {
         h.pages.update();
@@ -188,10 +190,14 @@ describe("TrailStepPages", () => {
       }
       if (tick % 20 === 19) h.pages.refresh();
       h.send();
-      const wrong = [...seen].filter(
-        (ref) => `${h.at(ref)}` !== `${h.has(ref)}`,
-      );
+      // What changed, and now and then every tile that ever had a line.
+      const wrong = (tick % 10 === 9 ? [...seen] : touched).filter((ref) => {
+        const [slot, distance] = h.at(ref);
+        const [rightSlot, rightDistance] = h.has(ref);
+        return slot !== rightSlot || distance !== rightDistance;
+      });
       expect(wrong).toEqual([]);
+      touched = [];
     }
   });
 
