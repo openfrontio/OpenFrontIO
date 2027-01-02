@@ -169,6 +169,8 @@ export class WebGLFrameBuilder {
    * — keeping it separate lets us retry next tick instead of skipping forever.
    */
   private readonly effectResolved = new Set<number>();
+  /** Whether the effects were resolved with the boat wakes on. */
+  private boatWakes = false;
   /** Explosion styles, with their bomb, that the renderer has been told to get ready. */
   private readonly preparedExplosions = new Set<string>();
   /**
@@ -653,6 +655,13 @@ export class WebGLFrameBuilder {
    * recognized style was actually written.
    */
   private syncPlayerEffects(gameView: GameView): void {
+    // There are no settings while the graphics context is lost: then it stays as it was.
+    const { mapOverlay } = this.view.getSettings();
+    const boatWakes = mapOverlay?.boatWakes ?? this.boatWakes;
+    if (boatWakes !== this.boatWakes) {
+      this.boatWakes = boatWakes;
+      this.effectResolved.clear();
+    }
     const catalog = getCachedCosmetics();
     let dirty = false;
     for (const p of gameView.players()) {
@@ -674,7 +683,14 @@ export class WebGLFrameBuilder {
         (catalog
           ? catalogEffectAttributes(catalog, p.cosmetics.effects, effectType)
           : undefined);
-      if (writePlayerEffects(this.effectPalette, smallID, attrsFor, gameView)) {
+      const changed = writePlayerEffects(
+        this.effectPalette,
+        smallID,
+        attrsFor,
+        gameView,
+        boatWakes,
+      );
+      if (changed) {
         dirty = true;
       }
 

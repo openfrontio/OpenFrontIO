@@ -29,6 +29,11 @@ import { buildRelationMatrix } from "../render/frame/derive/RelationMatrix";
 import { RailroadCache } from "../render/frame/RailroadCache";
 import { SpiralTrails, type SpiralParams } from "../render/frame/SpiralTrails";
 import { TrailManager } from "../render/frame/TrailManager";
+import {
+  boatPaths,
+  type BoatPathUse,
+  TrailPaths,
+} from "../render/frame/TrailPaths";
 import type {
   BonusEvent,
   DeadUnitFx,
@@ -61,6 +66,8 @@ export class ReplayFrameBuilder {
   private readonly trails: TrailManager;
   /** Helix ribbons for players whose nukeTrail cosmetic is a spiral. */
   private readonly spirals: SpiralTrails;
+  /** Recent paths of boats with a wake. */
+  private readonly wakePaths: TrailPaths<BoatPathUse>;
   private readonly railroads: RailroadCache;
   /** Last tick whose railroad events were applied (-1: none). */
   private railroadTick = -1;
@@ -97,6 +104,7 @@ export class ReplayFrameBuilder {
     const h = header.mapHeight;
     this.trails = new TrailManager(w, h);
     this.spirals = new SpiralTrails(w);
+    this.wakePaths = boatPaths(w);
     this.railroads = new RailroadCache(w, h);
 
     this.index(header, header.players);
@@ -108,6 +116,7 @@ export class ReplayFrameBuilder {
       tileState: new Uint16Array(w * h),
       trailState: this.trails.getTrailState(),
       spiralRibbons: this.spirals.getRibbons(),
+      wakePaths: this.wakePaths.getPaths(),
       railroadState: this.railroads.railroadState,
       units: new Map(),
       players: new Map(),
@@ -166,6 +175,7 @@ export class ReplayFrameBuilder {
   seek(f: ReplayFrame): FrameData {
     this.trails.reset();
     this.spirals.reset();
+    this.wakePaths.reset();
     this.trailUnits.clear();
     if (f.tick < this.railroadTick) {
       this.railroads.reset();
@@ -202,7 +212,7 @@ export class ReplayFrameBuilder {
     fd.players = this.showEmojis() ? f.players : withoutEmojis(f.players);
     this.populateNames(f);
 
-    this.updateTrails(f.units);
+    this.updateTrails(f.units, f.tick);
     fd.trailDirtyRowMin = this.trails.dirtyRowMin;
     fd.trailDirtyRowMax = this.trails.dirtyRowMax;
     fd.railroadDirty = this.railroads.railroadDirty;
@@ -246,7 +256,10 @@ export class ReplayFrameBuilder {
     fd.structuresDirty = this.structuresChanged(f.units);
   }
 
-  private updateTrails(units: ReadonlyMap<number, UnitState>): void {
+  private updateTrails(
+    units: ReadonlyMap<number, UnitState>,
+    tick: number,
+  ): void {
     this.trails.clearDirtyRows();
     const tracked: number[] = [];
     const current = new Map<number, UnitState>();
@@ -265,6 +278,7 @@ export class ReplayFrameBuilder {
       view.set(id, u);
     }
     this.trails.update(view, tracked);
+    this.wakePaths.update(view, tracked, tick);
     // The same units grow the spiral nuke ribbons.
     this.spirals.update(view, tracked);
     this.trailUnits = current;
@@ -277,6 +291,11 @@ export class ReplayFrameBuilder {
 
   clearNukeTrailSpiral(smallID: number): void {
     this.spirals.clearParams(smallID);
+  }
+
+  /** What a player's boats need their recent path for, or null without a wake. */
+  setBoatTrailPath(smallID: number, use: BoatPathUse | null): void {
+    this.wakePaths.setLook(smallID, use);
   }
 
   private advanceRailroads(tick: number): void {

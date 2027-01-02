@@ -110,6 +110,7 @@ function createGlStub() {
   const noop = (name: string) => () => bump(name);
 
   const view = {
+    getSettings: () => ({}),
     addPlayers: (players: unknown[]) => bump("addPlayers", players.length),
     updatePalette: noop("updatePalette"),
     setPlayerSkin: noop("setPlayerSkin"),
@@ -148,6 +149,7 @@ function createGlStub() {
     setSAMAllianceClusters: noop("setSAMAllianceClusters"),
     updateSmallPlayerGlow: noop("updateSmallPlayerGlow"),
     updateSpiralRibbons: noop("updateSpiralRibbons"),
+    updateWakePaths: noop("updateWakePaths"),
   };
   return {
     view,

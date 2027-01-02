@@ -21,7 +21,7 @@ import {
   catalogEffectAttributes,
   PALETTE_SIZE,
   writePlayerEffects,
-  type SpiralSink,
+  type TrailSink,
 } from "../render/gl/utils/PlayerPalette";
 import type { PlayerStatic } from "../render/types";
 
@@ -31,7 +31,7 @@ import type { PlayerStatic } from "../render/types";
  */
 export function applyReplayEffects(
   view: MapRenderer,
-  spirals: SpiralSink,
+  sink: TrailSink,
   players: readonly PlayerStatic[],
   cosmeticsByClientID: ReadonlyMap<string, PlayerCosmetics>,
   catalog: Cosmetics,
@@ -39,6 +39,9 @@ export function applyReplayEffects(
   const palette = new Float32Array(
     PALETTE_SIZE * MAX_TRAIL_COLORS * EFFECT_PALETTE_BLOCKS * 4,
   );
+  // No overlay settings without a renderer.
+  const { mapOverlay } = view.getSettings();
+  const boatWakes = mapOverlay?.boatWakes ?? false;
   for (const p of players) {
     const effects =
       p.clientID === null
@@ -48,7 +51,8 @@ export function applyReplayEffects(
       palette,
       p.smallID,
       (effectType) => catalogEffectAttributes(catalog, effects, effectType),
-      spirals,
+      sink,
+      boatWakes,
     );
   }
   view.updateEffectPalette(palette);

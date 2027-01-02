@@ -27,6 +27,11 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { RailroadCache } from "../../../src/client/render/frame/RailroadCache";
+import { SAMPLE_FLOATS } from "../../../src/client/render/frame/SpiralTrails";
+import {
+  MAX_NUKE_PATHS,
+  type TrailPath,
+} from "../../../src/client/render/frame/TrailPaths";
 import type { FrameData, UnitState } from "../../../src/client/render/types";
 import type {
   ReplayFrame,
@@ -91,6 +96,19 @@ function conquerDisc(playerID: string, cx: number, cy: number, r: number) {
 
 const round = (n: number) => Math.round(n);
 
+const comparablePaths = (paths: readonly TrailPath<unknown>[]) =>
+  paths.map((path) => ({
+    id: path.id,
+    ownerID: path.ownerID,
+    slot: path.slot,
+    headDist: path.headDist,
+    travelled: path.travelled,
+    gone: path.gone,
+    speed: path.speed,
+    heading: [path.headingX, path.headingY],
+    samples: [...path.samples.subarray(0, path.sampleCount * SAMPLE_FLOATS)],
+  }));
+
 function comparable(fd: FrameData) {
   return {
     tick: fd.tick,
@@ -118,6 +136,7 @@ function comparable(fd: FrameData) {
     trailDirtyRowMax: fd.trailDirtyRowMax,
     railroadDirty: fd.railroadDirty,
     revealedRailTiles: [...fd.revealedRailTiles],
+    wakePaths: comparablePaths(fd.wakePaths),
     structuresDirty: fd.structuresDirty,
   };
 }
@@ -152,6 +171,11 @@ async function expectParity(rec: RecordedGame, mapName: string) {
   );
   const reader = openReader(rec.replay);
   const builder = new ReplayFrameBuilder(reader.header, RULES);
+  // Every player has a wake.
+  for (let id = 1; id < 40; id++) {
+    live.setBoatTrailPath(id, "wake");
+    builder.setBoatTrailPath(id, "wake");
+  }
   const mapSize = reader.header.mapWidth * reader.header.mapHeight;
   const liveTerrain = () => {
     const out = new Uint8Array(mapSize);
@@ -162,6 +186,8 @@ async function expectParity(rec: RecordedGame, mapName: string) {
   const terrain = new ReplayTerrain(baseTerrain);
   const seen = {
     trailTiles: 0,
+    wakesAtSea: 0,
+    wakesAfterwards: 0,
     railTiles: 0,
     deadUnits: 0,
     telegraphs: 0,
@@ -216,6 +242,13 @@ async function expectParity(rec: RecordedGame, mapName: string) {
     seen.nukedTiles += nuked.length;
 
     seen.trailTiles += a.trailState.some((v) => v !== 0) ? 1 : 0;
+    for (const path of a.wakePaths) {
+      if (path.gone) seen.wakesAfterwards++;
+      else seen.wakesAtSea++;
+      expect(path.slot, at).toBeGreaterThan(MAX_NUKE_PATHS);
+      const unit = f.units.get(path.id);
+      if (unit) expect(unit.unitType, at).toBe(UnitType.TransportShip);
+    }
     seen.railTiles += a.railroadState.some((v) => v !== 0) ? 1 : 0;
     seen.deadUnits += a.events.deadUnits.length;
     seen.telegraphs += a.nukeTelegraphs.length;
@@ -413,6 +446,32 @@ describe("ReplayFrameBuilder parity with GameView", () => {
     });
     const { seen } = await expectParity(rec, "ocean_and_land");
     expect(seen.trailTiles).toBeGreaterThan(0);
+    expect(seen.wakesAtSea).toBeGreaterThan(0);
+    expect(seen.wakesAfterwards).toBeGreaterThan(0);
+
+    // A jump in the replay starts the wake again where the boat is then.
+    const reader = openReader(rec.replay);
+    const builder = new ReplayFrameBuilder(reader.header, RULES);
+    builder.setBoatTrailPath(game.player("alice").smallID(), "wake");
+    let fd = builder.seek(reader.next()!);
+    let atSea = 0;
+    while (!((fd.wakePaths[0]?.travelled ?? 0) >= 4)) {
+      fd = builder.advance(reader.next()!);
+      atSea++;
+    }
+    const [before] = fd.wakePaths;
+    const again = builder.seek(reader.seek(atSea - 1));
+    expect(again.wakePaths).toHaveLength(1);
+    expect(again.wakePaths[0]).not.toBe(before);
+    expect(again.wakePaths[0]).toMatchObject({ travelled: 0, sampleCount: 0 });
+    // And without the boat there is none.
+    expect(builder.seek(reader.seek(0)).wakePaths).toHaveLength(0);
+
+    // A wake that is only a line needs the distance, and no points.
+    builder.setBoatTrailPath(game.player("alice").smallID(), "line");
+    while (!((fd.wakePaths[0]?.travelled ?? 0) >= 4))
+      fd = builder.advance(reader.next()!);
+    expect(fd.wakePaths[0]).toMatchObject({ sampleCount: 0 });
   }, 60_000);
 
   test("water nukes reshape the terrain", async () => {

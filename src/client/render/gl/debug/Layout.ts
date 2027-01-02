@@ -121,6 +121,7 @@ export function buildTree(s: RenderSettings, d: RenderSettings): DebugNode[] {
 
     folder("Map Overlay", [
       slider(s.mapOverlay, "trailAlpha", d.mapOverlay, 0, 1, 0.01),
+      toggle(s.mapOverlay, "boatWakes", d.mapOverlay, "Boat Wakes"),
       slider(s.mapOverlay, "defenseCheckerDarken", d.mapOverlay, 0, 1, 0.01),
       slider(s.mapOverlay, "territoryDefenseDarken", d.mapOverlay, 0, 1, 0.01),
       slider(

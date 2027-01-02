@@ -28,7 +28,6 @@ import {
   NUKE_TRAIL_STYLES,
   offersBomb,
   perBomb,
-  WAKE_STYLES,
 } from "@openfront/shared/EffectSettings";
 import * as EffectSettings from "@openfront/shared/EffectSettings";
 import {
@@ -49,7 +48,6 @@ import { PrivilegeCheckerImpl } from "../src/server/Privilege";
 
 /** What the catalogue drops for now. */
 const WAITING: Partial<Record<EffectType, readonly string[]>> = {
-  transportShipTrail: WAKE_STYLES,
   nukeTrail: NUKE_TRAIL_STYLES,
   nukeExplosion: ["classic"],
   structures: [...BADGE_LOOKS, ...DRAWN_BUILDING_LOOKS],
@@ -164,10 +162,14 @@ describe.each(casesOf(WAITING))("%s %s", (kind, type) => {
 
   it("gives its owner the normal look in a replay", () => {
     const palettes = [undefined, "new_item"].map((name) => {
-      const view = { updateEffectPalette: vi.fn() };
+      const view = {
+        updateEffectPalette: vi.fn(),
+        getSettings: () => ({}),
+      };
       const sink = {
         setNukeTrailSpiral: vi.fn(),
         clearNukeTrailSpiral: vi.fn(),
+        setBoatTrailPath: vi.fn(),
       };
       const effects = name && { [slotOf(kind)]: { name, effectType: kind } };
       applyReplayEffects(

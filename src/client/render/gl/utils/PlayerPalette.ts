@@ -11,11 +11,13 @@ import {
   TRAIL_EFFECT_TYPES,
   type Cosmetics,
 } from "@openfront/shared/CosmeticSchemas";
+import { BOAT_WAKES_LIVE, isWakeStyle } from "@openfront/shared/EffectSettings";
 import { decodePatternData } from "@openfront/shared/PatternDecoder";
 import type { PlayerCosmetics } from "@openfront/shared/WireSchemas";
 import type { Colord } from "colord";
 import { base64url } from "jose";
 import type { SpiralParams } from "../../frame/SpiralTrails";
+import type { BoatPathUse } from "../../frame/TrailPaths";
 import {
   getPaletteSize,
   MAX_TRAIL_COLORS,
@@ -167,18 +169,21 @@ function writeEffectEntry(
   return changed;
 }
 
-/** Where a player's spiral nuke trail goes (the view's SpiralTrails). */
-export interface SpiralSink {
+/** Where what a player's trails need besides the palette goes: the view. */
+export interface TrailSink {
   setNukeTrailSpiral(smallID: number, params: SpiralParams): void;
   clearNukeTrailSpiral(smallID: number): void;
+  setBoatTrailPath(smallID: number, use: BoatPathUse | null): void;
 }
 
 const effectEntryScratch = new Float32Array(EFFECT_ENTRY_FLOATS);
 
 /**
  * Write every effect block of a player's slot in the effect palette, and
- * set or clear their spiral nuke trail. `attrsFor` gives the effect of each
- * type, or undefined for none (the shaders then use the player colour).
+ * set or clear their spiral nuke trail and the paths of their boats' wakes.
+ * `attrsFor` gives the effect of each type, or undefined for none (the shaders
+ * then use the player colour). Without `wakes` a boat's wake is a flat line, and no
+ * boat is followed.
  * Returns whether the palette changed.
  */
 export function writePlayerEffects(
@@ -187,7 +192,8 @@ export function writePlayerEffects(
   attrsFor: (
     effectType: PaletteEffectType,
   ) => PaletteEffectAttributes | undefined,
-  spirals: SpiralSink,
+  trails: TrailSink,
+  wakes: boolean = BOAT_WAKES_LIVE,
 ): boolean {
   let changed = false;
   PALETTE_EFFECT_TYPES.forEach((effectType, block) => {
@@ -199,20 +205,29 @@ export function writePlayerEffects(
       const colors =
         attrs?.type === "spiral" ? parseEffectColors(attrs.colors) : [];
       if (attrs?.type === "spiral" && colors.length > 0) {
-        spirals.setNukeTrailSpiral(smallID, {
+        trails.setNukeTrailSpiral(smallID, {
           radius: attrs.radius,
           strands: attrs.strands,
           rotationSpeed: attrs.rotationSpeed,
           colors,
         });
       } else {
-        spirals.clearNukeTrailSpiral(smallID);
+        trails.clearNukeTrailSpiral(smallID);
       }
     }
     let entry: Float32Array | null = null;
     if (attrs !== undefined) {
-      packEffectEntry(attrs, effectEntryScratch);
+      packEffectEntry(attrs, effectEntryScratch, wakes);
       entry = effectEntryScratch;
+    }
+    if (effectType === "transportShipTrail") {
+      const style = wakes ? attrs?.type : undefined;
+      const isWake = style !== undefined && isWakeStyle(style);
+      // Without a colour that can be read there is no effect.
+      const hasPath = isWake && (entry?.[3] ?? 0) > 0;
+      const isLine = style === "wakeLine" || style === "wakeFade";
+      const use = isLine ? "line" : "wake";
+      trails.setBoatTrailPath(smallID, hasPath ? use : null);
     }
     if (writeEffectEntry(effectPalette, smallID, block, entry)) changed = true;
   });

@@ -1,4 +1,5 @@
 import type { SpiralRibbon } from "../frame/SpiralTrails";
+import type { TrailPath } from "../frame/TrailPaths";
 import type { FrameEvents } from "./FrameEvents";
 import type {
   AttackRingInput,
@@ -62,6 +63,13 @@ export interface FrameData {
    * place each tick like the state buffers above.
    */
   readonly spiralRibbons: readonly SpiralRibbon[];
+
+  /**
+   * Where boats with a wake have just been, from TrailPaths. A path stays for a while
+   * after its boat is gone. Live ref, like spiralRibbons. It says nothing of what the
+   * wake looks like: the effect palette has that.
+   */
+  readonly wakePaths: readonly TrailPath<unknown>[];
 
   // ── Derived (computed once by producer) ────────────────────────────────
 

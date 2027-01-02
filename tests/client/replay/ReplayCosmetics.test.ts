@@ -6,6 +6,7 @@
  */
 
 import type { Cosmetics } from "@openfront/shared/CosmeticSchemas";
+import { WAKE_STYLES } from "@openfront/shared/EffectSettings";
 import type { PlayerCosmetics } from "@openfront/shared/WireSchemas";
 import { colord } from "colord";
 import { createThemeSettings } from "../../../src/client/render/gl/RenderSettings";
@@ -13,6 +14,7 @@ import {
   EFFECT_PALETTE_BLOCKS,
   MAX_TRAIL_COLORS,
 } from "../../../src/client/render/gl/utils/ColorUtils";
+import { FIRST_WAKE_STYLE_ID } from "../../../src/client/render/gl/utils/EffectPalette";
 import { PALETTE_SIZE } from "../../../src/client/render/gl/utils/PlayerPalette";
 import {
   PlayerTypeEnum,
@@ -261,12 +263,14 @@ describe("trail effects", () => {
     const cleared: number[] = [];
     return {
       view: {
+        getSettings: () => ({}), // as without a renderer
         updateEffectPalette: (p: Float32Array) => uploaded.push(p),
       } as never,
       spirals: {
         setNukeTrailSpiral: (smallID: number, params: { strands: number }) =>
           spirals.push({ smallID, strands: params.strands }),
         clearNukeTrailSpiral: (smallID: number) => cleared.push(smallID),
+        setBoatTrailPath: () => {},
       },
       uploaded,
       spiralCalls: spirals,
@@ -295,6 +299,34 @@ describe("trail effects", () => {
       palette[(block * MAX_TRAIL_COLORS * PALETTE_SIZE + 7) * 4 + 3];
     expect(countAt(0)).toBe(1);
     expect(countAt(1)).toBe(2);
+  });
+
+  test("a boat's wake is one only while those are on", () => {
+    const attributes = { type: "wakeScales", colors: ["#ff0000", "#0000ff"] };
+    const effect = { effectType: "transportShipTrail", attributes };
+    const wakes = { effects: { transportShipTrail: { comet: effect } } };
+    for (const [boatWakes, style, use] of [
+      [false, 2, null],
+      [true, FIRST_WAKE_STYLE_ID + WAKE_STYLES.indexOf("wakeScales"), "wake"],
+    ] as const) {
+      const uploaded: Float32Array[] = [];
+      const uses: unknown[] = [];
+      applyReplayEffects(
+        {
+          getSettings: () => ({ mapOverlay: { boatWakes } }),
+          updateEffectPalette: (p: Float32Array) => uploaded.push(p),
+        } as never,
+        {
+          ...renderer().spirals,
+          setBoatTrailPath: (_: number, given: unknown) => uses.push(given),
+        },
+        [player(7, "client1")],
+        new Map([["client1", equipped()]]),
+        wakes as unknown as Cosmetics,
+      );
+      expect(uploaded[0][(PALETTE_SIZE + 7) * 4 + 3]).toBe(style);
+      expect(uses).toEqual([use]);
+    }
   });
 
   test("an effect the catalog no longer has is simply not drawn", () => {

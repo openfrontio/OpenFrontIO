@@ -6,6 +6,7 @@ import type { ResolvedCosmetic } from "../Cosmetics";
 import { activeSale, translateCosmetic } from "../Cosmetics";
 import { isSteamShell } from "../DesktopShell";
 import { exposureWatcher } from "../Experiments";
+import { listedCosmetics } from "../ListedCosmetics";
 import { serverNow } from "../ServerClock";
 import { UserSettings } from "../UserSettings";
 import { translateText } from "../Utils";
@@ -134,7 +135,7 @@ export function saleCoversEverything(
   promotionId: string,
 ): boolean {
   if (cosmetics === null) return false;
-  const items = catalogItems(cosmetics) as {
+  const items = catalogItems(listedCosmetics(cosmetics)) as {
     priceHard?: number;
     promotion?: { id: string };
   }[];
@@ -158,6 +159,8 @@ export function flashSaleItemName(
   promotionId: string,
 ): string | null {
   if (cosmetics === null) return null;
+  const { patterns, skins, flags, crowns, effects, packs } =
+    listedCosmetics(cosmetics);
   type Item = {
     name: string;
     displayName?: string;
@@ -167,19 +170,19 @@ export function flashSaleItemName(
     Object.values(items ?? {}).find(
       (item) => (item as Item).promotion?.id === promotionId,
     ) as Item | undefined;
-  const pattern = on(cosmetics.patterns) ?? on(cosmetics.skins);
+  const pattern = on(patterns) ?? on(skins);
   if (pattern) {
     return translateCosmetic("territory_patterns.pattern", pattern.name);
   }
-  const flag = on(cosmetics.flags);
+  const flag = on(flags);
   if (flag) return translateCosmetic("flags", flag.name);
-  const crown = on(cosmetics.crowns);
+  const crown = on(crowns);
   if (crown) return translateCosmetic("crowns", crown.name);
-  for (const byName of Object.values(cosmetics.effects ?? {})) {
+  for (const byName of Object.values(effects ?? {})) {
     const effect = on(byName);
     if (effect) return translateCosmetic("effects", effect.name);
   }
-  const bundle = on(cosmetics.packs);
+  const bundle = on(packs);
   if (bundle) {
     // Same casing as the bundle's card (cosmeticDisplayName).
     return (bundle.displayName ?? bundle.name).replace(

@@ -45,6 +45,11 @@ import { RailroadCache } from "../render/frame/RailroadCache";
 import type { SpiralParams } from "../render/frame/SpiralTrails";
 import { SpiralTrails } from "../render/frame/SpiralTrails";
 import { TrailManager } from "../render/frame/TrailManager";
+import {
+  boatPaths,
+  type BoatPathUse,
+  TrailPaths,
+} from "../render/frame/TrailPaths";
 import type { FrameData, NameEntry } from "../render/types";
 import { STRUCTURE_TYPES, TRAIL_TYPES } from "../render/types";
 import { UserSettings } from "../UserSettings";
@@ -105,6 +110,7 @@ export class GameView implements GameLike {
   // ── FrameData accumulators (renderer-bound state) ─────────────────────
   private trailManager!: TrailManager;
   private spiralTrails!: SpiralTrails;
+  private wakePaths!: TrailPaths<BoatPathUse>;
   private railroadCache!: RailroadCache;
   /** Long-lived NameEntry map for the renderer's NamePass. */
   private _names = new Map<string, NameEntry>();
@@ -191,6 +197,7 @@ export class GameView implements GameLike {
     const mapH = this._map.height();
     this.trailManager = new TrailManager(mapW, mapH);
     this.spiralTrails = new SpiralTrails(mapW);
+    this.wakePaths = boatPaths(mapW);
     this.railroadCache = new RailroadCache(mapW, mapH);
 
     // Long-lived FrameData. Most fields are mutable references to long-lived
@@ -205,6 +212,7 @@ export class GameView implements GameLike {
       tileState: this._map.tileStateBuffer(),
       trailState: this.trailManager.getTrailState(),
       spiralRibbons: this.spiralTrails.getRibbons(),
+      wakePaths: this.wakePaths.getPaths(),
       railroadState: this.railroadCache.railroadState,
       units: this._unitStates,
       players: this._playerStates,
@@ -507,6 +515,12 @@ export class GameView implements GameLike {
         this._trailIdsScratch.push(u.id());
       }
     }
+    // The recent path of each boat with a wake.
+    this.wakePaths.update(
+      this._unitStates as Map<number, import("../render/types").UnitState>,
+      this._trailIdsScratch,
+      gu.tick,
+    );
     this.trailManager.update(
       this._unitStates as Map<number, import("../render/types").UnitState>,
       this._trailIdsScratch,
@@ -709,6 +723,11 @@ export class GameView implements GameLike {
 
   clearNukeTrailSpiral(smallID: number): void {
     this.spiralTrails.clearParams(smallID);
+  }
+
+  /** What a player's boats need their recent path for, or null without a wake. */
+  setBoatTrailPath(smallID: number, use: BoatPathUse | null): void {
+    this.wakePaths.setLook(smallID, use);
   }
 
   recentlyUpdatedTiles(): TileRef[] {

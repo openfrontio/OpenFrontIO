@@ -29,11 +29,11 @@ To try things out, use the **Effect Editor** in the game's debug panel, which a 
 
 `REDRAWN_EXPLOSIONS_LIVE` in `EffectSettings.ts` says whether players see the new explosion styles. While it is `false`:
 
-- in a match, an item with a new style plays the normal explosion;
-- in the Store, its card shows the old animated swatch and not its picture, and its preview also plays the normal explosion;
+- an item with a new style is hidden from players, and so is every pack with one in it: in the Store, the Inventory, sales, saved looks and the random choice. Somebody who has it on keeps the choice, but it isn't sent to the match;
+- in a match, such a style would play the normal explosion;
 - in the preview package, for OpenDash, it plays as it will look.
 
-The three old styles look the same either way.
+The three old styles look the same either way, and are never hidden. `isWaitingStyle()` in `CosmeticSchemas.ts` says which styles are hidden. `BOAT_WAKES_LIVE` does the same for the boat wakes.
 
 ## Add a setting
 

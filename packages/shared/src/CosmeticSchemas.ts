@@ -2,7 +2,14 @@ import { base64url } from "jose";
 import { z } from "zod/v4";
 import { CardBackgroundAnimationSchema } from "./CardBackgroundAnimation";
 import { TrackerStatSchema } from "./CardTrackers";
-import { NEW_EXPLOSION_STYLES } from "./EffectSettings";
+import {
+  BOAT_WAKES_LIVE,
+  isNewExplosionStyle,
+  isWakeStyle,
+  NEW_EXPLOSION_STYLES,
+  REDRAWN_EXPLOSIONS_LIVE,
+  WAKE_STYLES,
+} from "./EffectSettings";
 import { decodePatternData } from "./PatternDecoder";
 import { PlayerPattern } from "./WireSchemas";
 
@@ -29,8 +36,11 @@ export type EffectAttributesFor<T extends EffectType> = Extract<
   Effect,
   { effectType: T }
 >["attributes"];
-// Shared by every trail effectType (transportShipTrail, nukeTrail, …).
+// Attributes of a transportShipTrail or a nukeTrail with an old style.
 export type TrailEffectAttributes = z.infer<typeof TrailEffectAttributesSchema>;
+export type TransportShipTrailAttributes = z.infer<
+  typeof TransportShipTrailAttributesSchema
+>;
 // Attributes of a nuke-explosion effect (a detonation FX, not a trail).
 export type NukeExplosionAttributes = z.infer<
   typeof NukeExplosionAttributesSchema
@@ -357,16 +367,18 @@ export const EFFECT_TYPES = [
 export const EffectTypeSchema = z.enum(EFFECT_TYPES);
 
 // The subset of effect types that render as trails through the shared trail
-// palette (their attributes are TrailEffectAttributes; block order matches
-// trail.frag.glsl — transportShipTrail=0, nukeTrail=1). nukeExplosion is an
-// effect type but NOT a trail: it's a detonation FX with its own attributes and
-// renders through the FX shockwave pass, so it's excluded here.
+// palette (their attributes are TrailEffectAttributes, plus each type's newer
+// styles; block order matches trail.frag.glsl — transportShipTrail=0,
+// nukeTrail=1). nukeExplosion is an effect type but NOT a trail: it's a
+// detonation FX with its own attributes and renders through the FX shockwave
+// pass, so it's excluded here.
 export const TRAIL_EFFECT_TYPES = ["transportShipTrail", "nukeTrail"] as const;
 export type TrailEffectType = (typeof TRAIL_EFFECT_TYPES)[number];
 
-// A trail effect, discriminated on `type`. Shared by every trail effectType
-// (transport-ship trails, nuke trails, …) — the attributes are the same; only
-// the unit whose trail they color differs.
+// The first trail styles, discriminated on `type`. Shared by every trail
+// effectType (transport-ship trails, nuke trails, …) — the attributes are the
+// same; only the unit whose trail they color differs. Players own items with
+// them, so what they accept must not change.
 //  - "gradient": the colors form a spatial gradient banded along the trail.
 //    `colorSize` = band width in tiles (larger = bigger bands); `movementSpeed`
 //    = how fast the bands scroll, in tiles/sec (0 = static).
@@ -386,7 +398,7 @@ export type TrailEffectType = (typeof TRAIL_EFFECT_TYPES)[number];
 // solid = a single-color list; rainbow = the spectrum as a gradient. Colors are
 // unvalidated strings here; the renderer drops any it can't parse (and an empty
 // list falls back to the player's territory color).
-export const TrailEffectAttributesSchema = z.discriminatedUnion("type", [
+const TRAIL_SHAPES = [
   z.object({
     type: z.literal("gradient"),
     colors: z.array(z.string()),
@@ -405,7 +417,27 @@ export const TrailEffectAttributesSchema = z.discriminatedUnion("type", [
     strands: z.number().positive(),
     rotationSpeed: z.number(),
   }),
-]);
+] as const;
+export const TrailEffectAttributesSchema = z.discriminatedUnion(
+  "type",
+  TRAIL_SHAPES,
+);
+
+/**
+ * The first trail styles and newer ones, which keep their settings as written. A
+ * bad or missing setting is clamped or replaced by its default when read, so it
+ * never drops the item. A style this client doesn't know does.
+ */
+function trailSchemaWith<const T extends readonly [string, ...string[]]>(
+  styles: T,
+) {
+  return z.discriminatedUnion("type", [
+    ...TRAIL_SHAPES,
+    z.looseObject({ type: z.enum(styles), colors: z.array(z.string()) }),
+  ]);
+}
+
+export const TransportShipTrailAttributesSchema = trailSchemaWith(WAKE_STYLES);
 
 // The bomb a nuke-explosion effect applies to. The store/selection UI groups
 // nukeExplosion effects into one tab per type. Enum, so an effect for a bomb
@@ -475,7 +507,7 @@ export const NukeExplosionAttributesSchema = z.discriminatedUnion("type", [
 
 const TransportShipTrailEffectSchema = CosmeticSchema.extend({
   effectType: z.literal("transportShipTrail"),
-  attributes: TrailEffectAttributesSchema,
+  attributes: TransportShipTrailAttributesSchema,
   url: z.string().optional(),
 });
 
@@ -586,15 +618,32 @@ export const EffectSchema = z.discriminatedUnion("effectType", [
 ]);
 
 /**
- * True for effects that render through the shared trail palette (their
- * attributes are TrailEffectAttributes). Narrows the Effect union so callers can
- * treat `attributes` as trail attributes; a nukeExplosion (or any future
- * non-trail effect) returns false.
+ * True for effects that render through the shared trail palette. Narrows the
+ * Effect union so callers can treat `attributes` as trail attributes; a
+ * nukeExplosion (or any future non-trail effect) returns false.
  */
 export function isTrailEffect(
   effect: Effect,
 ): effect is Extract<Effect, { effectType: TrailEffectType }> {
   return (TRAIL_EFFECT_TYPES as readonly string[]).includes(effect.effectType);
+}
+
+/**
+ * Whether effects with this style wait for a switch in EffectSettings.ts. The catalogue
+ * may have them already, and the server knows them, but until the switch is on the game
+ * can't draw them as designed. So nobody is shown, sold or given one: see
+ * ListedCosmetics.ts. A kind with a switch of its own adds its new styles here. The
+ * styles that were on sale before never wait.
+ */
+export function isWaitingStyle(effectType: EffectType, style: string): boolean {
+  switch (effectType) {
+    case "transportShipTrail":
+      return !BOAT_WAKES_LIVE && isWakeStyle(style);
+    case "nukeExplosion":
+      return !REDRAWN_EXPLOSIONS_LIVE && isNewExplosionStyle({ type: style });
+    default:
+      return false;
+  }
 }
 
 /** Narrows an Effect to a nuke-explosion effect (exposes its nukeType). */

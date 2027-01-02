@@ -40,7 +40,14 @@ function catalogWith(where: string): Cosmetics {
     catalog.flags = { aurora: { name: "aurora", ...sale } };
   } else if (where === "effect") {
     catalog.effects = {
-      nukeTrail: { royal_spiral: { name: "royal_spiral", ...sale } },
+      nukeTrail: {
+        royal_spiral: {
+          name: "royal_spiral",
+          effectType: "nukeTrail",
+          attributes: { type: "spiral" },
+          ...sale,
+        },
+      },
     };
   } else if (where === "bundle") {
     catalog.packs = {

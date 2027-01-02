@@ -3,6 +3,7 @@ import {
   NukeExplosionAttributes,
   StructuresEffectAttributes,
   TrailEffectAttributes,
+  TransportShipTrailAttributes,
 } from "@openfront/shared/CosmeticSchemas";
 import {
   effectStyle,
@@ -156,19 +157,22 @@ type GradientSpace =
 /**
  * The effect's paint for one recolored band, mirroring the shaders: a single
  * color is flat; spiral paints flat in its first color (the vortex is drawn
- * separately); transition cross-fades the whole band through the list, each
- * step lasting 1/frequency s; gradient is a repeating linear gradient in the
- * given space, scrolled by translating it one cycle per period (positive
- * movementSpeed toward +x+y, negative reversed; 0 static).
+ * separately), and so do the boat wakes; transition cross-fades the whole band
+ * through the list, each step lasting 1/frequency s; gradient is a repeating
+ * linear gradient in the given space, scrolled by translating it one cycle per
+ * period (positive movementSpeed toward +x+y, negative reversed; 0 static).
  */
 function effectPaint(
   id: string,
-  attrs: TrailEffectAttributes | StructuresEffectAttributes,
+  attrs:
+    | TrailEffectAttributes
+    | TransportShipTrailAttributes
+    | StructuresEffectAttributes,
   colors: readonly string[],
   space: GradientSpace,
 ): { paint: Paint; defs: SVGTemplateResult | typeof nothing } {
   const n = colors.length;
-  if (n === 1 || attrs.type === "spiral") {
+  if (n === 1 || (attrs.type !== "gradient" && attrs.type !== "transition")) {
     return { paint: solid(colors[0]), defs: nothing };
   }
   if (attrs.type === "transition") {
@@ -361,7 +365,7 @@ const territory = (size: number) =>
  *  across the water; the trail takes the effect (territory color without one). */
 function transportShipTrailScene(
   id: string,
-  attrs: TrailEffectAttributes,
+  attrs: TransportShipTrailAttributes,
   colors: string[],
 ): TemplateResult {
   const S = 24;
