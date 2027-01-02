@@ -127,8 +127,8 @@ export class WakePass {
   private readonly shown: Route[] = [];
   private isCrowded = false;
   private showsLinesNow = false;
-  /** Tells whether the boats have moved since the last update. */
-  private lastStamp = 0;
+  /** Where each boat was at the last update, which tells whether any has moved since. */
+  private readonly lastPlaces: number[] = [];
   private tickAt = 0;
   /**
    * The moment of that tick for the colours that move along a wake, in milliseconds. They
@@ -178,14 +178,10 @@ export class WakePass {
 
   /** The boats' paths each tick, as a live ref. */
   update(paths: readonly TrailPath<unknown>[]): void {
-    let stamp = paths.length;
-    for (const { serial, headDist, speed } of paths) {
-      stamp += serial * 1e6 + headDist * 10 + speed;
-    }
+    const haveMoved = this.notePlaces(paths);
     // A paused replay sends the same tick again and again.
-    if (paths === this.paths && stamp === this.lastStamp) return;
+    if (paths === this.paths && !haveMoved) return;
     this.paths = paths;
-    this.lastStamp = stamp;
     const now = this.timeFn();
     this.wavesAt =
       this.wavesAt === null
@@ -193,6 +189,24 @@ export class WakePass {
         : this.wavesAt + this.msPerTick + this.waited(now);
     this.tickAt = now;
     this.areRoutesStale = true;
+  }
+
+  /** Keeps where the boats are. Returns whether that is another place than before. */
+  private notePlaces(paths: readonly TrailPath<unknown>[]): boolean {
+    const { lastPlaces } = this;
+    let hasChanged = lastPlaces.length !== paths.length * 3;
+    lastPlaces.length = paths.length * 3;
+    paths.forEach(({ serial, headDist, speed }, i) => {
+      const at = i * 3;
+      hasChanged ||=
+        lastPlaces[at] !== serial ||
+        lastPlaces[at + 1] !== headDist ||
+        lastPlaces[at + 2] !== speed;
+      lastPlaces[at] = serial;
+      lastPlaces[at + 1] = headDist;
+      lastPlaces[at + 2] = speed;
+    });
+    return hasChanged;
   }
 
   /** Whether there were wakes when it was last drawn, and they were only lines. */
@@ -224,17 +238,16 @@ export class WakePass {
 
     let isStale = this.areRoutesStale;
     if (isStale) this.readRoutes();
-    if (this.findShown(camera)) isStale = true;
+    // Far out, a line is as wide as a pixel at least. A thinner one would have gaps.
+    const lineSize = Math.max(CELL_SIZE, 2 ** Math.ceil(Math.log2(1 / zoom)));
+    if (this.findShown(camera, lineSize)) isStale = true;
     const count = this.shown.length;
     this.isCrowded = count >= (this.isCrowded ? CALM : CROWD + 1);
     if (count === 0) return;
 
     const hasLines = this.isCrowded || zoom < LINE_ZOOM;
     this.showsLinesNow = hasLines;
-    // Far out, a line is as wide as a pixel at least. A thinner one would have gaps.
-    const cellSize = hasLines
-      ? Math.max(CELL_SIZE, 2 ** Math.ceil(Math.log2(1 / zoom)))
-      : CELL_SIZE;
+    const cellSize = hasLines ? lineSize : CELL_SIZE;
     if (hasLines !== this.hasLines || cellSize !== this.cellSize) {
       this.hasLines = hasLines;
       this.cellSize = cellSize;
@@ -413,13 +426,16 @@ export class WakePass {
     return route;
   }
 
-  /** Lists the wakes in view. Returns whether they are others than before. */
-  private findShown(camera: Float32Array): boolean {
+  /**
+   * Lists the wakes in view, as far as a line of cells of `lineSize` goes too. Returns
+   * whether they are others than before.
+   */
+  private findShown(camera: Float32Array, lineSize: number): boolean {
     const { routes, shown } = this;
     let hasChanged = false;
     let count = 0;
     for (let i = 0; i < routes.length; i++) {
-      if (!isInView(routes[i], camera)) continue;
+      if (!isInView(routes[i], camera, lineSize)) continue;
       if (shown[count] !== routes[i]) {
         shown[count] = routes[i];
         hasChanged = true;
@@ -600,13 +616,13 @@ function isMovingStyle(styleId: number): boolean {
   return style !== undefined && isMovingWake(style);
 }
 
-/** Whether any of a wake can be on the screen. */
-function isInView(route: Route, camera: Float32Array): boolean {
+/** Whether any of a wake can be on the screen, with `room` tiles more on each side. */
+function isInView(route: Route, camera: Float32Array, room: number): boolean {
   // Where its box starts and ends, with the screen from -1 to 1. The map isn't turned.
-  const x1 = camera[0] * route.minX + camera[6];
-  const x2 = camera[0] * route.maxX + camera[6];
-  const y1 = camera[4] * route.minY + camera[7];
-  const y2 = camera[4] * route.maxY + camera[7];
+  const x1 = camera[0] * (route.minX - room) + camera[6];
+  const x2 = camera[0] * (route.maxX + room) + camera[6];
+  const y1 = camera[4] * (route.minY - room) + camera[7];
+  const y2 = camera[4] * (route.maxY + room) + camera[7];
   return (
     Math.min(x1, x2) < 1 &&
     Math.max(x1, x2) > -1 &&

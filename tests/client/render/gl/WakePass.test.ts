@@ -839,12 +839,14 @@ describe("at any settings", () => {
         expect(limits[key].max).toBeGreaterThanOrEqual(usual as number);
       }
     }
-    // With one colour nothing moves.
-    const { movementSpeed, colorSize } = limitsOf("wakeGradient", ["#fff"]);
-    expect([movementSpeed.hasEffect, colorSize.hasEffect]).toEqual([
-      false,
-      false,
-    ]);
+    // With one colour nothing moves, and nothing shows it if all are the same.
+    for (const colors of [["#fff"], ["#fff", "#ffffff", "white"]]) {
+      const { movementSpeed, colorSize } = limitsOf("wakeGradient", colors);
+      expect([movementSpeed.hasEffect, colorSize.hasEffect]).toEqual([
+        false,
+        false,
+      ]);
+    }
   });
 
   // A limit between two steps of the slider would leave it there, next to all the others.
@@ -977,11 +979,13 @@ describe("at any settings", () => {
       const { length } = changesIn(transitionOver(24 * 12, frequency, count));
       expect(Math.abs(length - 24 * frequency)).toBeLessThanOrEqual(1);
     }
-    const frequency = (colors: number) =>
-      limitsOf("wakeTransition", COLORS.slice(0, colors)).frequency;
+    const frequencyOf = (colors: string[]) =>
+      limitsOf("wakeTransition", colors).frequency;
+    const frequency = (colors: number) => frequencyOf(COLORS.slice(0, colors));
     // Without an effect it keeps its range: an editor that clamps must not change it.
     for (const colors of [0, 1])
       expect(frequency(colors)).toEqual({ min: 0, max: 3, hasEffect: false });
+    expect(frequencyOf(["#123456", "#123456"]).hasEffect).toBe(false);
     expect(frequency(6)).toMatchObject({ min: 0, max: 3, hasEffect: true });
   });
 
@@ -1367,6 +1371,23 @@ describe("on the map", () => {
     expect(state.uniforms.uTickPart).toBe(0);
   });
 
+  // Of the numbers of all boats, only the sum would be the same here.
+  it("sees that other boats are there, whatever their numbers add up to", () => {
+    const { pass, state } = setup({ ...PADDLES, 2: wake("wakeScales") });
+    const pathOf = (serial: number, owner: number) => ({
+      ...straightPath(owner, 100.5, 60.5 + 20 * owner),
+      serial,
+    });
+    const paths = [pathOf(1, 1), pathOf(4, 1)];
+    pass.update(paths);
+    pass.draw(EVERYTHING, 4);
+    const before = state.places;
+    paths.splice(0, 2, pathOf(2, 2), pathOf(3, 2));
+    pass.update(paths);
+    pass.draw(EVERYTHING, 4);
+    expect(state.places).not.toEqual(before);
+  });
+
   it("holds still with reduced motion", () => {
     const looks = (reduced: boolean) => {
       const { pass, state, clock } = setup(PADDLES, () => reduced);
@@ -1477,6 +1498,22 @@ describe("the draw call", () => {
       expect(state.uniforms.uCellSize).toBe(uCellSize);
       expect(isAllLines(state)).toBe(true);
     }
+  });
+
+  it("has a line far out as long as any of its cells is on the screen", () => {
+    const { pass, state } = setup({ 1: wake("wakeStepped") });
+    // Its cells are eight tiles wide here, and go further than the wake does close up.
+    const path = straightPath(1, 100.5, 104.1);
+    pass.update([path]);
+    pass.draw(EVERYTHING, 0.2);
+    expect(state.uniforms.uCellSize).toBe(8);
+    const rows = state.places.filter((_, i) => i % 5 === 1);
+    const lowest = Math.max(...rows) + 4;
+    expect(lowest).toBe(112);
+    pass.draw(cameraAt(60, lowest - 1, 60), 0.2);
+    expect(state.draws).toHaveLength(2);
+    pass.draw(cameraAt(60, lowest + 9, 60), 0.2);
+    expect(state.draws).toHaveLength(2);
   });
 
   it("tells when its wakes are only lines, and not once they are gone", () => {

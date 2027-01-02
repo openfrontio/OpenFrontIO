@@ -354,7 +354,9 @@ function wakeReaches(
     valid.length,
     maxColorsOf("transportShipTrail", type),
   );
-  const isIdle = length < 2;
+  // Colours that are all the same don't show that they move, as in an explosion.
+  const shown = valid.slice(0, length).map((c) => colord(c).toHex());
+  const isIdle = new Set(shown).size < 2;
   if (type === "wakeTransition")
     // Not up to 0 with one colour: an editor that clamps would save that.
     return {
