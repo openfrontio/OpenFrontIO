@@ -18,7 +18,7 @@ function mapDirName(map: GameMapType): string {
   return key.toLowerCase();
 }
 
-// Reads one of a map's files (manifest.json, map.bin, ...).
+// Reads one of a map's files (manifest.json, map.omap, ...).
 export async function readMapFile(
   map: GameMapType,
   fileName: string,

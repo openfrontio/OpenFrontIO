@@ -504,6 +504,9 @@ export class AbstractGraphBuilder {
       if (targetNodes.length === 0) continue;
 
       // Single BFS to find all reachable target nodes
+      // TODO: these searches are most of the engine's start on World 10000
+      // (~0.8s of 1s). In a cluster that is all water the cost is just the
+      // Manhattan distance, so it needs no search.
       const reachable = this.findAllReachableNodesInBounds(
         fromNode.tile,
         targetNodes,

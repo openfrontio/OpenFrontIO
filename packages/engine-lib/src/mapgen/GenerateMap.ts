@@ -75,42 +75,60 @@ export function generateMap(
   }
   deriveTerrain(terrain, width, height);
 
+  const { terrain4x, terrain16x, removed4x } = deriveSmallerSizes(
+    terrain,
+    width,
+    height,
+    options,
+  );
+
+  // For the thumbnail. downscaleTerrain takes the (1,1) tile's elevation too.
   const w4 = width / 2;
   const h4 = height / 2;
-  const terrain4x = downscaleTerrain(terrain, width, height);
   const elevation4x = new Uint8Array(w4 * h4);
   for (let y = 0, t = 0; y < h4; y++) {
     for (let x = 0; x < w4; x++, t++) {
-      // downscaleTerrain's land takes the elevation of the (1,1) tile.
       if (KIND[terrain4x[t]] === KIND_LAND) {
         elevation4x[t] = elevation[(2 * y + 1) * width + 2 * x + 1];
       }
     }
   }
-  const removed4x = options.removeSmall
-    ? removeSmallBodies(terrain4x, w4, h4, KIND_LAND, MIN_ISLAND_SIZE / 2, {
-        elevation: elevation4x,
-      })
-    : [];
-  deriveTerrain(terrain4x, w4, h4, { source: { terrain, width } });
-
-  const w16 = w4 / 2;
-  const h16 = h4 / 2;
-  const terrain16x = downscaleTerrain(terrain4x, w4, h4);
-  deriveTerrain(terrain16x, w16, h16, {
-    source: { terrain: terrain4x, width: w4 },
-  });
 
   const map = level(terrain, width, height);
   if (map.numLandTiles === 0) throw new Error("Map has 0 land tiles");
   return {
     map,
     map4x: level(terrain4x, w4, h4),
-    map16x: level(terrain16x, w16, h16),
+    map16x: level(terrain16x, w4 / 2, h4 / 2),
     thumbnail: thumbnailPixels(terrain4x, w4, h4, elevation4x),
     removed,
     removed4x,
   };
+}
+
+/**
+ * Also runs when an .omap file loads (MapCodec), so changing its result breaks
+ * every game saved on a shipped map.
+ */
+export function deriveSmallerSizes(
+  terrain: Uint8Array,
+  width: number,
+  height: number,
+  options: { removeSmall: boolean },
+): { terrain4x: Uint8Array; terrain16x: Uint8Array; removed4x: RemovedBody[] } {
+  const w4 = width >> 1;
+  const h4 = height >> 1;
+  const terrain4x = downscaleTerrain(terrain, width, height);
+  const removed4x = options.removeSmall
+    ? removeSmallBodies(terrain4x, w4, h4, KIND_LAND, MIN_ISLAND_SIZE / 2)
+    : [];
+  deriveTerrain(terrain4x, w4, h4, { source: { terrain, width } });
+
+  const terrain16x = downscaleTerrain(terrain4x, w4, h4);
+  deriveTerrain(terrain16x, w4 >> 1, h4 >> 1, {
+    source: { terrain: terrain4x, width: w4 },
+  });
+  return { terrain4x, terrain16x, removed4x };
 }
 
 function level(

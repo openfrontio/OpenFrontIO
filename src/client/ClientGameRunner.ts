@@ -157,8 +157,10 @@ export interface LobbyConfig {
   gameStartInfo?: WireGameStartInfo;
   // GameRecord exists when replaying an archived game.
   gameRecord?: GameRecord;
-  // Set when resuming a saved singleplayer game: the snapshot to restore.
+  // Set when resuming a saved singleplayer game: the snapshot to restore, and
+  // the hash of the terrain it was saved on.
   snapshot?: Uint8Array;
+  savedTerrain?: number;
   // Watch without playing.
   spectator?: boolean;
   // Host only: the play token the lobby was created under, used for the
@@ -267,7 +269,7 @@ export function joinLobby(
       terrainLoad = existing;
       return existing;
     }
-    const load = loadCachedTerrainMap(map, mapSize);
+    const load = loadCachedTerrainMap(map, mapSize, lobbyConfig.savedTerrain);
     terrainLoads.set(key, load);
     terrainLoad = load;
     void load.catch((e) => {
@@ -1030,6 +1032,7 @@ async function createClientGame(
     gameMap = await loadCachedTerrainMap(
       lobbyConfig.gameStartInfo.config.gameMap,
       lobbyConfig.gameStartInfo.config.gameMapSize,
+      lobbyConfig.savedTerrain,
     );
   }
   if (isStopped?.()) return;
@@ -1040,6 +1043,8 @@ async function createClientGame(
     lobbyConfig.gameStartInfo,
     clientID,
     lobbyConfig.snapshot ?? scenarioSnapshot,
+    undefined,
+    lobbyConfig.savedTerrain,
   );
   try {
     await worker.initialize();

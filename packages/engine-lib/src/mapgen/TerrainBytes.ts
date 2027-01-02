@@ -4,6 +4,8 @@
 // part (EditorCommands.authoredTerrain) is the land bit and the magnitude
 // on land; the rest is derived from it (DeriveTerrain).
 
+import { allWater, wordsOf } from "./TerrainWords";
+
 export const LAND_BIT = 0x80;
 export const SHORELINE_BIT = 0x40;
 export const OCEAN_BIT = 0x20;
@@ -39,28 +41,22 @@ export function downscaledTile(
   mx: number,
   my: number,
 ): number {
-  const s = 2 * my * w + 2 * mx;
-  const a = KIND[terrain[s]];
-  const b = KIND[terrain[s + w]];
-  const c = KIND[terrain[s + 1]];
-  const d = KIND[terrain[s + w + 1]];
+  const topLeft = 2 * my * w + 2 * mx;
+  const a = terrain[topLeft];
+  const b = terrain[topLeft + 1];
+  const c = terrain[topLeft + w];
+  const d = terrain[topLeft + w + 1];
+  const allFourLand = (a & b & c & d & LAND_BIT) !== 0;
+  if (!allFourLand) return 0;
   if (
-    a === KIND_WATER ||
-    b === KIND_WATER ||
-    c === KIND_WATER ||
-    d === KIND_WATER
-  ) {
-    return 0;
-  }
-  if (
-    a === KIND_IMPASSABLE ||
-    b === KIND_IMPASSABLE ||
-    c === KIND_IMPASSABLE ||
-    d === KIND_IMPASSABLE
+    KIND[a] === KIND_IMPASSABLE ||
+    KIND[b] === KIND_IMPASSABLE ||
+    KIND[c] === KIND_IMPASSABLE ||
+    KIND[d] === KIND_IMPASSABLE
   ) {
     return IMPASSABLE_BYTE;
   }
-  return terrain[s + w + 1] & (LAND_BIT | MAGNITUDE_MASK);
+  return d & (LAND_BIT | MAGNITUDE_MASK);
 }
 
 /**
@@ -75,9 +71,20 @@ export function downscaleTerrain(
   const mw = w >> 1;
   const mh = h >> 1;
   const out = new Uint8Array(mw * mh);
-  for (let my = 0, t = 0; my < mh; my++) {
-    for (let mx = 0; mx < mw; mx++, t++) {
-      out[t] = downscaledTile(terrain, w, mx, my);
+  const words = wordsOf(terrain);
+  const wordsPerRow = w >> 2;
+  // Otherwise the words of one row don't line up with those of the next.
+  const byWords = w % 4 === 0 && words.length > 0;
+  for (let my = 0; my < mh; my++) {
+    for (let mx = 0; mx < mw; mx++) {
+      if (byWords && mx % 2 === 0) {
+        const top = 2 * my * wordsPerRow + (mx >> 1);
+        if (allWater(words[top] | words[top + wordsPerRow])) {
+          mx++; // two tiles of water, which is what out already holds
+          continue;
+        }
+      }
+      out[my * mw + mx] = downscaledTile(terrain, w, mx, my);
     }
   }
   return out;

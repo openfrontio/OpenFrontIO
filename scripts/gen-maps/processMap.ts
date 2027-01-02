@@ -1,10 +1,14 @@
-// Generates one map's binaries, thumbnail, layers and manifest.json.
+// Generates one map's terrain file, thumbnail, layers and manifest.json.
 import {
   type GeneratedMap,
   generateMap,
   MIN_ISLAND_SIZE,
   MIN_LAKE_SIZE,
 } from "@openfront/engine-lib/mapgen/GenerateMap";
+import {
+  OMAP_HEADER_SIZE,
+  packOmap,
+} from "@openfront/engine-lib/mapgen/MapCodec";
 import type { RemovedBody } from "@openfront/engine-lib/mapgen/SmallBodies";
 import {
   KIND_LAND,
@@ -12,6 +16,7 @@ import {
 } from "@openfront/engine-lib/mapgen/TerrainBytes";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { parseLayers, sortedJSON } from "./codegen";
 import { cropToNRGBA, downscaleHalf } from "./layers";
 import { type Logger, PERF, REMOVAL } from "./logger";
@@ -90,11 +95,16 @@ export function processMap(log: Logger, name: string, isTest: boolean): string {
   // Every output is encoded before any is written, so a map that fails
   // (a layer PNG that doesn't decode, a thumbnail too big for WebP) leaves
   // its previous files as they were.
-  const outputs: [string, Uint8Array][] = [
-    ["map.bin", result.map.terrain],
-    ["map4x.bin", result.map4x.terrain],
-    ["map16x.bin", result.map16x.terrain],
-  ];
+  const mapDir = join(outputMapDir(isTest), name);
+  // The test maps stay raw: the tests read them as they are, and their small
+  // islands aren't removed, which map.omap assumes.
+  const outputs: [string, Uint8Array][] = isTest
+    ? [
+        ["map.bin", result.map.terrain],
+        ["map4x.bin", result.map4x.terrain],
+        ["map16x.bin", result.map16x.terrain],
+      ]
+    : [["map.omap", encodeOmap(result.map, join(mapDir, "map.omap"))]];
   // Name the map and file: libwebp's own error doesn't say which one.
   const addWebP = (
     file: string,
@@ -164,12 +174,34 @@ export function processMap(log: Logger, name: string, isTest: boolean): string {
 
   for (const key of ["$schema", "author", "description", "location"])
     delete manifest[key];
-  const mapDir = join(outputMapDir(isTest), name);
   mkdirSync(mapDir, { recursive: true });
   for (const [file, data] of outputs) writeFileSync(join(mapDir, file), data);
   const outPath = join(mapDir, "manifest.json");
   writeFileSync(outPath, sortedJSON(manifest));
   return outPath;
+}
+
+/**
+ * The map's map.omap: the file already at `path` if it holds this terrain,
+ * since zlib's output can differ between CPUs and Node versions.
+ */
+function encodeOmap(
+  { terrain, width, height }: GeneratedMap["map"],
+  path: string,
+): Uint8Array {
+  const { header, payload } = packOmap(terrain, width, height, "smooth");
+  try {
+    const old = readFileSync(path);
+    if (
+      old.subarray(0, OMAP_HEADER_SIZE).equals(header) &&
+      inflateRawSync(old.subarray(OMAP_HEADER_SIZE)).equals(payload)
+    ) {
+      return old;
+    }
+  } catch {
+    // No file yet, or not a readable one.
+  }
+  return Buffer.concat([header, deflateRawSync(payload, { level: 9 })]);
 }
 
 /** generateMap, with its logs. */

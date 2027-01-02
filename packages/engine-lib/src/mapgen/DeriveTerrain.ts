@@ -1,35 +1,21 @@
+import { findBodies, largestBody, type Runs, runsBetween } from "./Bodies";
 import {
-  KIND,
-  KIND_LAND,
+  IMPASSABLE_MAGNITUDE,
   KIND_WATER,
   LAND_BIT,
   MAGNITUDE_MASK,
   OCEAN_BIT,
   SHORELINE_BIT,
 } from "./TerrainBytes";
+import { anyImpassable, fourOf, wordsOf } from "./TerrainWords";
 
-// Max distance to passable land that can affect a depth: depth =
-// floor(distance / 2) capped at 31, so 62.
-export const MAX_DEPTH_DISTANCE = 62;
-// The map generator's depth for water next to impassable terrain.
+// Depth is half the distance and caps at 31, so anything beyond is the same.
+const FAR = 2 * MAGNITUDE_MASK + 1;
+const FOUR_FAR = fourOf(FAR);
+// The distance of land beside water. Being the shoreline bit, it can be copied
+// into the terrain four tiles at a time.
+const SHORE_LAND = SHORELINE_BIT;
 const IMPASSABLE_NEIGHBOR_DEPTH = 10;
-
-// A terrain byte's kind as a bit (KIND_BIT[byte]), and the directions of a
-// tile's water neighbours.
-const WATER = 1;
-const LAND = 2;
-const IMPASSABLE = 4;
-const UP = 8;
-const DOWN = 16;
-const LEFT = 32;
-const RIGHT = 64;
-const KIND_BIT = KIND.map((k) => 1 << k);
-// The dist array: distance to passable land (1 next to it, 0 if not
-// reached), and flags.
-const DIST_MASK = 0x3f;
-const SEEN = 0x2000;
-const COASTLESS = 0x4000;
-const IN_OCEAN = 0x8000;
 
 export interface DeriveOptions {
   /**
@@ -38,13 +24,24 @@ export interface DeriveOptions {
    * the generator's createMiniMap copies it.
    */
   source?: { terrain: Uint8Array; width: number };
-  /** w * h scratch, reused across calls. */
-  dist?: Uint16Array;
   /**
    * Writes the tile's new byte. By default the terrain array is written in
    * place; the engine passes its own to record the changes.
    */
   set?: (tile: number, value: number) => void;
+}
+
+// Each *Words is the same memory as the array before it (TerrainWords).
+interface Derivation {
+  w: number;
+  terrain: Uint8Array;
+  terrainWords: Int32Array;
+  /** To passable land, through water. Impassable terrain is FAR. */
+  distance: Uint8Array;
+  distanceWords: Int32Array;
+  /** The terrain itself, unless the caller passed `set`. */
+  out: Uint8Array;
+  outWords: Int32Array;
 }
 
 /**
@@ -63,184 +60,337 @@ export function deriveTerrain(
   terrain: Uint8Array,
   w: number,
   h: number,
-  options: DeriveOptions = {},
+  { source, set }: DeriveOptions = {},
 ): void {
   const total = w * h;
-  const dist = options.dist ?? new Uint16Array(total);
-  const queue = new Int32Array(total);
+  const distance = new Uint8Array(total);
+  const out = set === undefined ? terrain : new Uint8Array(total);
+  const map: Derivation = {
+    w,
+    terrain,
+    terrainWords: wordsOf(terrain),
+    distance,
+    distanceWords: wordsOf(distance),
+    out,
+    outWords: wordsOf(out),
+  };
+  const water = findBodies(terrain, w, h, KIND_WATER);
+  const land = runsBetween(water, total);
 
-  // What each tile's neighbours are: the kinds of terrain among them, and
-  // the directions in which they are water.
-  const around = new Uint8Array(total);
-  // From here dist holds, for each water tile, its distance to passable
-  // land (0 if not reached) and the flags.
-  dist.fill(0);
-  let tail = 0;
-  for (let y = 0, t = 0; y < h; y++) {
-    for (let x = 0; x < w; x++, t++) {
-      let m = 0;
-      let k = 0;
-      if (y > 0) m |= (k = KIND_BIT[terrain[t - w]]) === WATER ? k | UP : k;
-      if (y < h - 1) {
-        m |= (k = KIND_BIT[terrain[t + w]]) === WATER ? k | DOWN : k;
-      }
-      if (x > 0) m |= (k = KIND_BIT[terrain[t - 1]]) === WATER ? k | LEFT : k;
-      if (x < w - 1) {
-        m |= (k = KIND_BIT[terrain[t + 1]]) === WATER ? k | RIGHT : k;
-      }
-      around[t] = m;
-      if (KIND_BIT[terrain[t]] === WATER && (m & LAND) !== 0) {
-        dist[t] = 1;
-        queue[tail++] = t;
-      }
+  let hasImpassable = false;
+  for (let run = 0; run < land.first.length; run++) {
+    if (markImpassable(map, land.first[run], land.last[run])) {
+      hasImpassable = true;
+    }
+  }
+  measureDistance(map, water, hasImpassable);
+  const hasCoast = new Uint8Array(water.body.length);
+  for (let run = 0; run < water.body.length; run++) {
+    if (markCoast(map, water.first[run], water.last[run])) {
+      hasCoast[water.body[run]] = 1;
     }
   }
 
-  // Depth by a BFS from the shoreline water. Water further out than the cap
-  // is 31 if its body has a coast; COASTLESS marks the bodies that don't.
-  for (let head = 0; head < tail; head++) {
-    const t = queue[head];
-    const d = dist[t];
-    if (d >= MAX_DEPTH_DISTANCE) continue;
-    const m = around[t];
-    if ((m & UP) !== 0 && dist[t - w] === 0) {
-      dist[t - w] = d + 1;
-      queue[tail++] = t - w;
-    }
-    if ((m & DOWN) !== 0 && dist[t + w] === 0) {
-      dist[t + w] = d + 1;
-      queue[tail++] = t + w;
-    }
-    if ((m & LEFT) !== 0 && dist[t - 1] === 0) {
-      dist[t - 1] = d + 1;
-      queue[tail++] = t - 1;
-    }
-    if ((m & RIGHT) !== 0 && dist[t + 1] === 0) {
-      dist[t + 1] = d + 1;
-      queue[tail++] = t + 1;
-    }
+  for (let run = 0; run < land.first.length; run++) {
+    writeLand(map, land.first[run], land.last[run]);
   }
-
-  let ocean = -1;
-  let oceanSize = 0;
-  let oceanKey = 0;
-  const coastless: number[] = [];
-  for (let start = 0; start < total; start++) {
-    if (KIND[terrain[start]] !== KIND_WATER) continue;
-    if ((dist[start] & SEEN) !== 0) continue;
-    const body = fillWaterBody(start, SEEN, dist, around, w, h, queue);
-    if (!body.coast) coastless.push(start);
-    if (
-      body.size > oceanSize ||
-      (body.size === oceanSize && body.key < oceanKey)
-    ) {
-      ocean = start;
-      oceanSize = body.size;
-      oceanKey = body.key;
-    }
-  }
-  for (const start of coastless) {
-    fillWaterBody(start, COASTLESS, dist, around, w, h, queue);
-  }
-  if (ocean >= 0) fillWaterBody(ocean, IN_OCEAN, dist, around, w, h, queue);
-
-  const set =
-    options.set ??
-    ((t: number, value: number) => {
-      terrain[t] = value;
-    });
-  const sourceTerrain = options.source?.terrain ?? null;
-  const sw = options.source?.width ?? 0;
-  for (let y = 0, t = 0; y < h; y++) {
-    for (let x = 0; x < w; x++, t++) {
-      const b = terrain[t];
-      const m = around[t];
-      const kind = KIND[b];
-      let value = b & (LAND_BIT | MAGNITUDE_MASK);
-      if (kind === KIND_WATER) {
-        const d = dist[t];
-        if ((m & IMPASSABLE) !== 0) {
-          value = IMPASSABLE_NEIGHBOR_DEPTH;
-        } else if ((d & COASTLESS) !== 0) {
-          // No coast: 0, or on a downscaled map the depth of the first
-          // water source in createMiniMap's order (0,0), (0,1), (1,0), (1,1).
-          value = 0;
-          if (sourceTerrain !== null) {
-            const s = y * 2 * sw + x * 2;
-            for (const src of [s, s + sw, s + 1, s + sw + 1]) {
-              if ((sourceTerrain[src] & LAND_BIT) === 0) {
-                value = sourceTerrain[src] & MAGNITUDE_MASK;
-                break;
-              }
-            }
-          }
-        } else {
-          const reached = d & DIST_MASK;
-          value = reached === 0 ? MAGNITUDE_MASK : reached >> 1;
-        }
-        if ((d & IN_OCEAN) !== 0) value |= OCEAN_BIT;
-        if ((m & LAND) !== 0) value |= SHORELINE_BIT;
-      } else if (kind === KIND_LAND && (m & WATER) !== 0) {
-        value |= SHORELINE_BIT;
+  const ocean = largestBody(water);
+  for (let run = 0; run < water.body.length; run++) {
+    const first = water.first[run];
+    const last = water.last[run];
+    const body = water.body[run];
+    const oceanBit = body === ocean ? OCEAN_BIT : 0;
+    if (hasCoast[body] === 1) {
+      writeWater(map, first, last, oceanBit);
+    } else {
+      for (let t = first; t <= last; t++) {
+        out[t] = oceanBit | (source ? sourceDepth(source, t, w) : 0);
       }
-      if (value !== b) set(t, value);
+    }
+  }
+  if (hasImpassable) {
+    for (let run = 0; run < land.first.length; run++) {
+      writeBesideImpassable(map, land.first[run], land.last[run]);
+    }
+  }
+
+  if (set !== undefined) {
+    for (let t = 0; t < total; t++) {
+      if (out[t] !== terrain[t]) set(t, out[t]);
     }
   }
 }
 
-/**
- * Scan-line flood fill (as in ConnectedComponents) of the water body
- * holding `start`, setting `bit` in `marks` on its tiles. Returns the
- * body's size, whether any of its tiles has passable land beside it, and
- * the smallest x * h + y among its tiles.
- */
-function fillWaterBody(
-  start: number,
-  bit: number,
-  marks: Uint16Array,
-  around: Uint8Array,
-  w: number,
-  h: number,
-  queue: Int32Array,
-): { size: number; coast: boolean; key: number } {
-  let size = 0;
-  let coast = 0;
-  let key = Infinity;
-  // A tile is marked when it is queued, and only the first tile of each
-  // unmarked run above or below a span is queued: the run is filled from it.
-  marks[start] |= bit;
-  queue[0] = start;
-  let tail = 1;
-  for (let head = 0; head < tail; head++) {
-    let left = queue[head];
-    let right = left;
-    while ((around[left] & LEFT) !== 0 && (marks[left - 1] & bit) === 0) {
-      marks[--left] |= bit;
-    }
-    while ((around[right] & RIGHT) !== 0 && (marks[right + 1] & bit) === 0) {
-      marks[++right] |= bit;
-    }
-    size += right - left + 1;
-    const x = left % w;
-    key = Math.min(key, x * h + (left - x) / w);
-    let upRun = false;
-    let downRun = false;
-    for (let t = left; t <= right; t++) {
-      const m = around[t];
-      coast |= m & LAND;
-      const up = (m & UP) !== 0 && (marks[t - w] & bit) === 0;
-      if (up && !upRun) {
-        marks[t - w] |= bit;
-        queue[tail++] = t - w;
-      }
-      upRun = up;
-      const down = (m & DOWN) !== 0 && (marks[t + w] & bit) === 0;
-      if (down && !downRun) {
-        marks[t + w] |= bit;
-        queue[tail++] = t + w;
-      }
-      downRun = down;
+// The functions below take one run at a time so that they get optimized early.
+// Don't create closures in them: under tsx that made loading twice as slow.
+
+function markImpassable(
+  { terrain, terrainWords, distance }: Derivation,
+  first: number,
+  last: number,
+): boolean {
+  let found = false;
+  for (let t = first; t <= last; t++) {
+    if (startsPassableWord(terrainWords, t)) {
+      t += 3;
+    } else if ((terrain[t] & MAGNITUDE_MASK) === IMPASSABLE_MAGNITUDE) {
+      distance[t] = FAR;
+      found = true;
     }
   }
-  return { size, coast: coast !== 0, key };
+  return found;
+}
+
+function startsPassableWord(terrainWords: Int32Array, tile: number): boolean {
+  const word = tile >> 2;
+  return (
+    tile % 4 === 0 &&
+    word < terrainWords.length &&
+    !anyImpassable(terrainWords[word])
+  );
+}
+
+/**
+ * A pass down and one up are enough unless water has to go around impassable
+ * terrain. Then a third finds the few tiles still too far from land, and the
+ * shorter distance spreads from those.
+ */
+function measureDistance(
+  map: Derivation,
+  { first, last }: Runs,
+  hasImpassable: boolean,
+): void {
+  for (let run = 0; run < first.length; run++) {
+    measureRunDown(map, first[run], last[run]);
+  }
+  for (let run = first.length - 1; run >= 0; run--) {
+    measureRunUp(map, first[run], last[run]);
+  }
+  if (!hasImpassable) return;
+  const shortened: number[] = [];
+  for (let run = 0; run < first.length; run++) {
+    remeasureRunDown(map, first[run], last[run], shortened);
+  }
+  spreadDistance(map, shortened);
+}
+
+function measureRunDown(
+  { w, distance, distanceWords }: Derivation,
+  first: number,
+  last: number,
+): void {
+  const wordsPerRow = w >> 2;
+  // The words above only line up if a row is a whole number of them.
+  const byWords = w % 4 === 0 && first >= w;
+  let left = first % w > 0 ? distance[first - 1] : FAR;
+  for (let t = first; t <= last; t++) {
+    if (byWords && left === FAR && t % 4 === 0) {
+      while (
+        t + 3 <= last &&
+        distanceWords[(t >> 2) - wordsPerRow] === FOUR_FAR
+      ) {
+        distanceWords[t >> 2] = FOUR_FAR;
+        t += 4;
+      }
+      if (t > last) return;
+    }
+    const above = t >= w ? distance[t - w] : FAR;
+    left = Math.min(Math.min(above, left) + 1, FAR);
+    distance[t] = left;
+  }
+}
+
+function measureRunUp(
+  { w, distance, distanceWords }: Derivation,
+  first: number,
+  last: number,
+): void {
+  const wordsPerRow = w >> 2;
+  const lastRow = distance.length - w;
+  const byWords = w % 4 === 0 && last < lastRow;
+  let right = last % w < w - 1 ? distance[last + 1] : FAR;
+  for (let t = last; t >= first; t--) {
+    if (byWords && right === FAR && t % 4 === 3) {
+      while (
+        t - 3 >= first &&
+        distanceWords[t >> 2] === FOUR_FAR &&
+        distanceWords[(t >> 2) + wordsPerRow] === FOUR_FAR
+      ) {
+        t -= 4;
+      }
+      if (t < first) return;
+    }
+    const below = t < lastRow ? distance[t + w] : FAR;
+    const viaNeighbor = Math.min(below, right) + 1;
+    right = distance[t];
+    if (viaNeighbor < right) distance[t] = right = viaNeighbor;
+  }
+}
+
+function remeasureRunDown(
+  { w, distance, distanceWords }: Derivation,
+  first: number,
+  last: number,
+  shortened: number[],
+): void {
+  const wordsPerRow = w >> 2;
+  const byWords = w % 4 === 0 && first >= w;
+  let left = first % w > 0 ? distance[first - 1] : FAR;
+  for (let t = first; t <= last; t++) {
+    if (byWords && left === FAR && t % 4 === 0) {
+      while (
+        t + 3 <= last &&
+        distanceWords[t >> 2] === FOUR_FAR &&
+        distanceWords[(t >> 2) - wordsPerRow] === FOUR_FAR
+      ) {
+        t += 4;
+      }
+      if (t > last) return;
+    }
+    const above = t >= w ? distance[t - w] : FAR;
+    const viaNeighbor = Math.min(above, left) + 1;
+    left = distance[t];
+    if (viaNeighbor < left) {
+      distance[t] = left = viaNeighbor;
+      shortened.push(t);
+    }
+  }
+}
+
+function spreadDistance(
+  { w, terrain, distance }: Derivation,
+  queue: number[],
+): void {
+  const shorten = (tile: number, d: number) => {
+    const isWater = (terrain[tile] & LAND_BIT) === 0;
+    if (!isWater || distance[tile] <= d) return;
+    distance[tile] = d;
+    queue.push(tile);
+  };
+  for (let head = 0; head < queue.length; head++) {
+    const tile = queue[head];
+    const x = tile % w;
+    const d = distance[tile] + 1;
+    if (tile >= w) shorten(tile - w, d);
+    if (tile < distance.length - w) shorten(tile + w, d);
+    if (x > 0) shorten(tile - 1, d);
+    if (x < w - 1) shorten(tile + 1, d);
+  }
+}
+
+function markCoast(
+  { w, distance, distanceWords }: Derivation,
+  first: number,
+  last: number,
+): boolean {
+  let found = false;
+  for (let t = first; t <= last; t++) {
+    if (t % 4 === 0 && distanceWords[t >> 2] === FOUR_FAR) {
+      t += 3;
+      continue;
+    }
+    if (distance[t] !== 1) continue;
+    found = true;
+    if (t >= w) markIfLand(distance, t - w);
+    if (t < distance.length - w) markIfLand(distance, t + w);
+  }
+  if (first % w > 0) markIfLand(distance, first - 1);
+  if (last % w < w - 1) markIfLand(distance, last + 1);
+  return found;
+}
+
+function markIfLand(distance: Uint8Array, tile: number): void {
+  if (distance[tile] === 0) distance[tile] = SHORE_LAND;
+}
+
+function writeLand(
+  { terrain, terrainWords, distance, distanceWords, out, outWords }: Derivation,
+  first: number,
+  last: number,
+): void {
+  const authored = LAND_BIT | MAGNITUDE_MASK;
+  const fourAuthored = fourOf(authored);
+  const fourShoreLand = fourOf(SHORE_LAND);
+  const wordsEnd = 4 * Math.min(terrainWords.length, outWords.length);
+  for (let t = first; t <= last; t++) {
+    if (t % 4 === 0) {
+      for (; t + 3 <= last && t < wordsEnd; t += 4) {
+        const word = t >> 2;
+        outWords[word] =
+          (terrainWords[word] & fourAuthored) |
+          (distanceWords[word] & fourShoreLand);
+      }
+      if (t > last) return;
+    }
+    out[t] = (terrain[t] & authored) | (distance[t] & SHORE_LAND);
+  }
+}
+
+function writeWater(
+  { distance, distanceWords, out, outWords }: Derivation,
+  first: number,
+  last: number,
+  oceanBit: number,
+): void {
+  const fourDeepest = fourOf(oceanBit | (FAR >> 1));
+  const wordsEnd = 4 * outWords.length;
+  for (let t = first; t <= last; t++) {
+    if (t % 4 === 0) {
+      while (
+        t + 3 <= last &&
+        t < wordsEnd &&
+        distanceWords[t >> 2] === FOUR_FAR
+      ) {
+        outWords[t >> 2] = fourDeepest;
+        t += 4;
+      }
+      if (t > last) return;
+    }
+    const d = distance[t];
+    out[t] = oceanBit | (d === 1 ? SHORELINE_BIT : d >> 1);
+  }
+}
+
+function writeBesideImpassable(
+  { w, terrain, terrainWords, out }: Derivation,
+  first: number,
+  last: number,
+): void {
+  for (let t = first; t <= last; t++) {
+    if (startsPassableWord(terrainWords, t)) {
+      t += 3;
+      continue;
+    }
+    if ((terrain[t] & MAGNITUDE_MASK) !== IMPASSABLE_MAGNITUDE) continue;
+    const x = t % w;
+    if (t >= w) setDepthIfWater(out, t - w);
+    if (t < out.length - w) setDepthIfWater(out, t + w);
+    if (x > 0) setDepthIfWater(out, t - 1);
+    if (x < w - 1) setDepthIfWater(out, t + 1);
+  }
+}
+
+function setDepthIfWater(out: Uint8Array, tile: number): void {
+  if ((out[tile] & LAND_BIT) !== 0) return;
+  out[tile] = (out[tile] & ~MAGNITUDE_MASK) | IMPASSABLE_NEIGHBOR_DEPTH;
+}
+
+function sourceDepth(
+  { terrain, width }: { terrain: Uint8Array; width: number },
+  tile: number,
+  w: number,
+): number {
+  const x = tile % w;
+  const y = (tile - x) / w;
+  const topLeft = 2 * y * width + 2 * x;
+  // Column by column, like the generator's createMiniMap.
+  for (const t of [
+    topLeft,
+    topLeft + width,
+    topLeft + 1,
+    topLeft + width + 1,
+  ]) {
+    if ((terrain[t] & LAND_BIT) === 0) return terrain[t] & MAGNITUDE_MASK;
+  }
+  return 0;
 }

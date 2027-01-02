@@ -10,7 +10,7 @@
 
 import { computeRailTiles } from "../frame/RailroadCache";
 
-/** Dimensions of resources/maps/australia/map4x.bin (checked at load). */
+/** Dimensions of the Australia map at 1/4 size (checked at load). */
 export const PREVIEW_MAP_W = 1000;
 export const PREVIEW_MAP_H = 750;
 

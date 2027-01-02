@@ -8,6 +8,8 @@ export interface SnapshotHeader {
   gameID: string | null;
   tick: number;
   gameConfig: GameConfig;
+  /** The hash of the terrain it was taken on (GameMapImpl's terrainHash). */
+  terrainHash: number;
   /** The human players, by the clientID their intents must carry. */
   humans: { clientID: ClientID; name: string }[];
   /**

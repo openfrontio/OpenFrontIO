@@ -36,20 +36,20 @@ import {
   ScenarioDocumentSchema,
   serializeScenarioDocument,
 } from "../../../src/client/scenario/ScenarioDocument";
+import { readShippedTerrain } from "../../util/ShippedMap";
 
 /** The Tutorial map's normal-size files, as the client loads them. */
 function tutorialFiles(): MapFiles {
   const dir = path.join(__dirname, "../../../resources/maps/tutorial");
-  const read = (file: string) =>
-    new Uint8Array(fs.readFileSync(path.join(dir, file)));
+  const terrain = readShippedTerrain("tutorial");
   return {
     map: GameMapType.Tutorial,
     mapSize: GameMapSize.Normal,
     manifest: JSON.parse(
       fs.readFileSync(path.join(dir, "manifest.json"), "utf8"),
     ) as MapManifest,
-    mapBin: read("map.bin"),
-    map4xBin: read("map4x.bin"),
+    mapBin: terrain.map,
+    map4xBin: terrain.map4x,
   };
 }
 

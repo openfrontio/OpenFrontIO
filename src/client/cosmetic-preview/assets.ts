@@ -13,7 +13,7 @@ export const PREVIEW_ASSET_PATHS = [
   "atlases/icon-atlas.png",
   "atlases/unit-atlas.png",
   "maps/australia/manifest.json",
-  "maps/australia/map4x.bin",
+  "maps/australia/map.omap",
 ] as const;
 
 /**

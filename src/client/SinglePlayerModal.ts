@@ -1666,6 +1666,7 @@ export class SinglePlayerModal extends BaseModal {
             lobbyCreatedAt: Date.now(),
           },
           snapshot,
+          savedTerrain: header.terrainHash,
           source: "singleplayer",
         };
       });

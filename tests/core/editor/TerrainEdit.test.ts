@@ -27,6 +27,7 @@ import { loadMapFiles } from "@openfront/shared/GameMapLoader";
 import fs from "fs";
 import path from "path";
 import { scriptedGameStart, TestDataMapLoader } from "../../util/ScriptedGame";
+import { readShippedTerrain } from "../../util/ShippedMap";
 
 const OCEAN_BIT = 0x20;
 const IMPASSABLE = 0x9f;
@@ -52,15 +53,11 @@ interface Shipped {
 
 function shipped(name: string): Shipped {
   const dir = path.join(__dirname, "../../../resources/maps", name);
-  const read = (file: string) =>
-    new Uint8Array(fs.readFileSync(path.join(dir, file)));
   return {
     manifest: JSON.parse(
       fs.readFileSync(path.join(dir, "manifest.json"), "utf8"),
     ) as MapManifest,
-    map: read("map.bin"),
-    map4x: read("map4x.bin"),
-    map16x: read("map16x.bin"),
+    ...readShippedTerrain(name),
   };
 }
 

@@ -620,11 +620,6 @@ export class GameMapImpl implements GameMap {
     return terrainChanged;
   }
 
-  /**
-   * Position-weighted sum of the map file's terrain bytes. Additive so the
-   * edited tiles can be swapped back to their original bytes without a
-   * second pass.
-   */
   // The map file never changes, so its hash is computed once.
   private pristineHashCache: number | null = null;
 
@@ -634,14 +629,13 @@ export class GameMapImpl implements GameMap {
   }
 
   private computePristineHash(): number {
-    const mix = (i: number, b: number) =>
-      Math.imul(b + 1, Math.imul(i + 1, 0x9e3779b1) ^ 0x85ebca6b);
-    let h = 0;
     const terrain = this.terrain;
-    for (let i = 0; i < terrain.length; i++) h = (h + mix(i, terrain[i])) | 0;
+    let h = terrainHash(terrain);
     for (let i = 0; i < this.editCount; i++) {
       const ref = this.editTiles[i];
-      h = (h - mix(ref, terrain[ref]) + mix(ref, this.editOriginal[i])) | 0;
+      const edited = tileHash(ref, terrain[ref]);
+      const original = tileHash(ref, this.editOriginal[i]);
+      h = (h - edited + original) | 0;
     }
     return h >>> 0;
   }
@@ -743,6 +737,26 @@ export class GameMapImpl implements GameMap {
     this.waterVersion_ = s.waterVersion;
     this._numTilesWithFallout = s.numTilesWithFallout;
   }
+}
+
+function tileHash(tile: TileRef, terrainByte: number): number {
+  return Math.imul(
+    terrainByte + 1,
+    Math.imul(tile + 1, 0x9e3779b1) ^ 0x85ebca6b,
+  );
+}
+
+/**
+ * Position-weighted sum of a map file's terrain bytes: what a snapshot
+ * records of the map it was taken on (pristineHash). Additive so edited
+ * tiles can be swapped back to their original bytes without a second pass.
+ */
+export function terrainHash(terrain: Uint8Array): number {
+  let h = 0;
+  for (let i = 0; i < terrain.length; i++) {
+    h = (h + tileHash(i, terrain[i])) | 0;
+  }
+  return h >>> 0;
 }
 
 export const GameMapSnapshot = snapshotType({

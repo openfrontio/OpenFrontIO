@@ -14,6 +14,7 @@ import {
   heightmapSize,
 } from "../../../src/client/scenario/HeightmapImport";
 import { newScenarioDocument } from "../../../src/client/scenario/ScenarioDocument";
+import { readShippedTerrain } from "../../util/ShippedMap";
 
 const ROOT = path.join(__dirname, "../../..");
 
@@ -101,9 +102,7 @@ test("a stock map's source image starts a scenario with that map's terrain", () 
   const image = decodePng(
     path.join(ROOT, "map-generator/assets/maps/tutorial/image.png"),
   );
-  const mapBin = fs.readFileSync(
-    path.join(ROOT, "resources/maps/tutorial/map.bin"),
-  );
+  const { map } = readShippedTerrain("tutorial", { lossless: true });
   const size = heightmapSize(image.width, image.height)!;
   expect(size).toEqual({ width: 224, height: 168 });
   const doc = heightmapDocument(
@@ -112,7 +111,7 @@ test("a stock map's source image starts a scenario with that map's terrain", () 
     size.height,
     image.rgba,
   );
-  expect(doc.terrain).toEqual(Uint8Array.from(mapBin, authoredTerrain));
+  expect(doc.terrain).toEqual(map.map(authoredTerrain));
   // It has water, land at several elevations and no impassable tiles.
   expect(new Set(doc.terrain).size).toBeGreaterThan(3);
   // Otherwise a new scenario.

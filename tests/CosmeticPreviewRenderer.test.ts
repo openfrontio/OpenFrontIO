@@ -13,6 +13,7 @@ import {
   PREVIEW_SCENE,
   previewTileRef,
 } from "../src/client/render/preview/PreviewMap";
+import { readShippedTerrain } from "./util/ShippedMap";
 
 const PREVIEW_MAP_DIM = PREVIEW_MAP_W;
 
@@ -34,13 +35,13 @@ describe("PreviewMap", () => {
   it("places every scene on the right kind of Australia terrain", () => {
     // The real map asset: scene anchors are fixed tile coords, so a re-export
     // of the map that moves a coastline must show up here, not in the store.
-    const bin = readFileSync("resources/maps/australia/map4x.bin");
+    const { map4x } = readShippedTerrain("australia");
     const manifest = JSON.parse(
       readFileSync("resources/maps/australia/manifest.json", "utf8"),
     );
     expect(manifest.map4x.width).toBe(PREVIEW_MAP_W);
     expect(manifest.map4x.height).toBe(PREVIEW_MAP_H);
-    const map = buildPreviewMap(new Uint8Array(bin));
+    const map = buildPreviewMap(map4x);
     const isLand = (x: number, y: number) =>
       (map.terrainBytes[previewTileRef(x, y)] & 0x80) !== 0;
 
