@@ -20,6 +20,8 @@ import {
 import {
   gradientWakeLimits,
   transitionWakeColor,
+  widestPlait,
+  widestScales,
 } from "../../../../src/client/render/gl/passes/fx-pass/BlastLimits";
 import { WakeCells } from "../../../../src/client/render/gl/passes/wake/WakeCells";
 import {
@@ -594,8 +596,9 @@ describe("at any settings", () => {
     });
   }
 
-  // With colours that take turns, light and dark, six are three flashes.
-  it("changes a place on the map six times a second at most, as a Gradient goes by", () => {
+  // With colours that take turns, light and dark, six are three flashes. That was still too
+  // much with ten of them side by side.
+  it("changes a place on the map five times a second at most, as a Gradient goes by", () => {
     for (const count of [2, 3, 4, 6, 8]) {
       for (const [colorSize, movementSpeed] of [
         [2, 0],
@@ -611,8 +614,8 @@ describe("at any settings", () => {
         const what = `${count} colours of ${colorSize} at ${movementSpeed}`;
         expect(Math.max(...most), what).toBeGreaterThan(0);
         // At the edge of a colour a cell can go there and back once more, by rounding.
-        const over = most.filter((changes) => changes > 6).length / most.length;
-        expect(over, what).toBeLessThan(0.02);
+        const over = most.filter((changes) => changes > 5).length / most.length;
+        expect(over, what).toBeLessThan(0.03);
       }
     }
   });
@@ -747,6 +750,53 @@ describe("at any settings", () => {
         const { movementSpeed } = limits(size, 0);
         expect(movementSpeed.min).toBeLessThanOrEqual(0);
         expect(movementSpeed.max).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  // Close together and wide, these flash too much with ten wakes side by side.
+  it.each([
+    ["wakeScales", "fan", widestScales],
+    ["wakePlait", "width", widestPlait],
+  ] as const)(
+    "tells the editor how wide %s can be, as it is drawn",
+    (style, key, widest) => {
+      const pitches = settingsOf(style)[0];
+      const range = settingsOf(style).find((s) => s.key === key)!;
+      const [least, most] = [range.min as number, range.max as number];
+      for (let pitch = +pitches.min; pitch <= +pitches.max; pitch++) {
+        const { min, max, hasEffect } = limitsOf(style, COLORS, { pitch })[key];
+        expect([min, max]).toEqual([least, Math.min(most, widest(pitch))]);
+        expect(hasEffect).toBe(true);
+        const at = (width: number, isNear: boolean) =>
+          [7, 30, 55].map((frame) => {
+            const own = { ...defaultsOf(style), pitch, [key]: width };
+            const settings = settingsOf(style).map((s) => own[s.key]);
+            const look = { style, colorCount: 8, settings };
+            const out = new Uint8Array(WAKE_COLUMNS * WAKE_ROWS);
+            drawWake(look, frame, out, isNear);
+            return [wakeReach(look), out];
+          });
+        for (const isNear of [false, true]) {
+          expect(at(max, isNear)).toEqual(at(most, isNear));
+          expect(at(max - 1, isNear)).not.toEqual(at(max, isNear));
+        }
+      }
+    },
+  );
+
+  it("holds back no wake with the usual settings", () => {
+    for (const style of MOVING) {
+      for (let count = 2; count <= 8; count++) {
+        const limits = limitsOf(style, COLORS.slice(0, count));
+        for (const { key, default: usual } of settingsOf(style)) {
+          expect(limits[key].min, `${style} ${key}`).toBeLessThanOrEqual(
+            +usual,
+          );
+          expect(limits[key].max, `${style} ${key}`).toBeGreaterThanOrEqual(
+            +usual,
+          );
+        }
       }
     }
   });

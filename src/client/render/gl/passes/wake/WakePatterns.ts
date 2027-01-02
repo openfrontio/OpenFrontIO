@@ -17,6 +17,8 @@ import {
   gradientWakeLimits,
   GRADIENT_SWING,
   transitionWakeColor,
+  widestPlait,
+  widestScales,
 } from "../fx-pass/BlastLimits";
 
 export const WAKE_COLUMNS = 43;
@@ -201,11 +203,16 @@ const foamBeads: Drawing = {
   },
 };
 
+const fanOf = ([pitch, fan]: readonly number[]) =>
+  Math.min(widestScales(pitch), fan);
+
 const scales: Drawing = {
-  reach: ([, fan]) => (1 + fan) * CELLS_PER_ACROSS,
+  reach: (settings) => (1 + fanOf(settings)) * CELLS_PER_ACROSS,
   hasGlow: true,
   drift: () => 2 * SHAPE_SPEED,
-  at({ settings: [pitch, fan, bow] }, seconds) {
+  at({ settings }, seconds) {
+    const [pitch, , bow] = settings;
+    const fan = fanOf(settings);
     return (step, age) => {
       const s = seconds * SHAPE_SPEED - step / 2;
       const width = 1 + fan * Math.sqrt(age);
@@ -248,12 +255,17 @@ const eddies: Drawing = {
 const weaveOf = (weave: number, isNear: boolean) =>
   isNear ? Math.min(3, weave) : weave;
 
+const widthOf = ([pitch, width]: readonly number[]) =>
+  Math.min(widestPlait(pitch), width);
+
 const plait: Drawing = {
-  reach: ([, width]) => (width + 0.71) * CELLS_PER_ACROSS,
+  reach: (settings) => (widthOf(settings) + 0.71) * CELLS_PER_ACROSS,
   hasGlow: true,
   drift: ({ settings }, isNear) =>
     2 * (SHAPE_SPEED - weaveOf(settings[2], isNear)),
-  at({ settings: [pitch, width, weave] }, seconds, _, isNear) {
+  at({ settings }, seconds, _, isNear) {
+    const [pitch, , weave] = settings;
+    const width = widthOf(settings);
     const speed = SHAPE_SPEED - weaveOf(weave, isNear);
     return (step) => {
       const s = seconds * speed - step / 2;

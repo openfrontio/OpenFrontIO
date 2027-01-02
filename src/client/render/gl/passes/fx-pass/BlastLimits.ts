@@ -106,9 +106,10 @@ export const biggestPixel = (
 const MOST_WAKE_CHANGES = 3;
 /**
  * The same for a place on the map, which the wake passes as the boat goes on. With colours
- * that take turns, light and dark, these are three flashes.
+ * that take turns, light and dark, six would be three flashes. For one wake that is fine, but
+ * ten side by side would flash in too much of the screen.
  */
-const MOST_MAP_CHANGES = 6;
+const MOST_MAP_CHANGES = 5;
 /** How fast a boat goes, in tiles a second: one in each tick. */
 export const BOAT_SPEED = 10;
 /** Its colours go there and back as a wave, which swings this far from the middle one. */
@@ -157,6 +158,14 @@ export function gradientWakeLimits(
   const slowest = Math.max(-fastest, BOAT_SPEED - size * onMap);
   return { smallest, slowest, fastest };
 }
+
+/**
+ * The widest that a Scales and a Plait wake can be, as their settings `fan` and `width`, for
+ * how far apart their waves or how long their twists are. Where those are close, a wider one
+ * would flash too much with ten side by side.
+ */
+export const widestScales = (pitch: number) => 1.5 * pitch;
+export const widestPlait = (pitch: number) => pitch / 2;
 
 /** The most changes a second that a Transition wake makes. One colour has none. */
 const fastestTransitionWake = (colorCount: number) =>
@@ -326,6 +335,10 @@ function wakeReaches(
   value: (key: string) => number,
   colors: unknown,
 ): Record<string, Reach> {
+  if (type === "wakeScales")
+    return { fan: { to: widestScales(value("pitch")) } };
+  if (type === "wakePlait")
+    return { width: { to: widestPlait(value("pitch")) } };
   if (type !== "wakeGradient" && type !== "wakeTransition") return {};
   const valid = (Array.isArray(colors) ? colors : []).filter(
     (c) => typeof c === "string" && colord(c).isValid(),
