@@ -2459,6 +2459,37 @@ export class GameServer {
     };
   }
 
+  /**
+   * Status-only slice of a game for unauthenticated callers of GET
+   * /api/game/:id (e.g. lobby invite polling). Exposes no names, clan tags,
+   * levels, or host — only whether the lobby has started, its player count,
+   * and its mode/map/cap.
+   */
+  public statusInfo(): {
+    gameID: string;
+    serverTime: number;
+    started: boolean;
+    playerCount: number;
+    maxPlayers?: number;
+    gameMode: GameMode;
+    gameMap: GameConfig["gameMap"];
+  } {
+    const playerCount = this.clients
+      .active()
+      .filter((c) => !c.spectator).length;
+    return {
+      gameID: this.id,
+      serverTime: Date.now(),
+      started: this.stage === "started",
+      playerCount,
+      ...(this.gameConfig.maxPlayers !== undefined && {
+        maxPlayers: this.gameConfig.maxPlayers,
+      }),
+      gameMode: this.gameConfig.gameMode,
+      gameMap: this.gameConfig.gameMap,
+    };
+  }
+
   public isPublic(): boolean {
     return this.gameConfig.gameType === GameType.Public;
   }

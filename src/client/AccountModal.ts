@@ -1527,7 +1527,22 @@ export class AccountModal extends BaseModal {
     if (!profile) return; // prompt cancelled / still not signed in
     invalidateUserMe();
     await reauthAfterPortalChange();
+    const generation = userMeGeneration();
+    const sessionSub = currentSessionSub();
     const userMe = await getUserMe();
+    if (
+      generation !== userMeGeneration() ||
+      (sessionSub !== null && sessionSub !== currentSessionSub())
+    ) {
+      return;
+    }
+    document.dispatchEvent(
+      new CustomEvent("userMeResponse", {
+        detail: userMe,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     if (userMe) {
       this.userMeResponse = userMe;
       this.prefetchPrestigeFlow();

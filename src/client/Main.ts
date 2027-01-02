@@ -1613,6 +1613,7 @@ class Client {
       "#game-settings",
       "troubleshooting-modal",
       "inventory-modal",
+      "invite-lobby-modal",
       "store-modal",
       "language-modal",
       "news-modal",
