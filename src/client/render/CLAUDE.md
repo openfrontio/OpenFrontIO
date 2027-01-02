@@ -91,7 +91,8 @@ in two places:
   - `BuildPreviewController` → `view.updateGhostPreview`,
     `view.updateNukeTrajectory`
   - `WarshipSelectionController` → `view.setSelectedUnits`
-  - `HoverHighlightController` → `view.setHighlightOwner`
+  - `HoverHighlightController` → `view.setHighlightOwner`,
+    `view.setAllies`
 
 If a renderer feature isn't appearing in game, the usual cause is "the pass
 is wired but no one's pushing data to it" — check `WebGLFrameBuilder` first,

@@ -1154,6 +1154,9 @@ export class GPURenderer {
     this.structurePass.setHighlightOwner(ownerID);
     this.railroadPass.setHighlightOwner(ownerID);
   }
+  setAllies(allyIDs: readonly number[]): void {
+    this.borderStampPass.setAllies(allyIDs);
+  }
   setMouseWorldPos(x: number, y: number): void {
     this.namePass.setMouseWorldPos(x, y);
   }

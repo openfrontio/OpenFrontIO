@@ -8,11 +8,18 @@
 
 import type { RenderSettings } from "../RenderSettings";
 import { getPaletteSize } from "../utils/ColorUtils";
-import { createMapQuad, createProgram, shaderSrc } from "../utils/GlUtils";
+import {
+  createMapQuad,
+  createProgram,
+  createTexture2D,
+  shaderSrc,
+} from "../utils/GlUtils";
 import { TILE_DEFINES } from "../utils/TileCodec";
 
 import borderStampFragSrc from "../shaders/day-night/border-stamp.frag.glsl?raw";
 import borderStampVertSrc from "../shaders/day-night/border-stamp.vert.glsl?raw";
+
+const ALLY_OUTLINE_TILES = 3;
 
 export class BorderStampPass {
   private gl: WebGL2RenderingContext;
@@ -31,6 +38,8 @@ export class BorderStampPass {
   private uFriendlyTint: WebGLUniformLocation;
   private uAltView: WebGLUniformLocation;
   private uHighlightOwner: WebGLUniformLocation;
+  private uAllianceView: WebGLUniformLocation;
+  private uAllyColor: WebGLUniformLocation;
 
   private vao: WebGLVertexArrayObject;
   private tileTex: WebGLTexture;
@@ -40,6 +49,9 @@ export class BorderStampPass {
   private affiliationTex: WebGLTexture | null = null;
   private altView = false;
   private highlightOwner = 0;
+  private allianceView = false;
+  private isAllyCpu = new Uint8Array(getPaletteSize());
+  private isAllyTex: WebGLTexture;
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -63,6 +75,7 @@ export class BorderStampPass {
       borderStampVertSrc,
       shaderSrc(borderStampFragSrc, {
         PALETTE_SIZE: getPaletteSize(),
+        ALLY_OUTLINE_TILES,
         ...TILE_DEFINES,
       }),
       "BorderStampPass",
@@ -92,6 +105,8 @@ export class BorderStampPass {
       this.program,
       "uHighlightOwner",
     )!;
+    this.uAllianceView = gl.getUniformLocation(this.program, "uAllianceView")!;
+    this.uAllyColor = gl.getUniformLocation(this.program, "uAllyColor")!;
 
     gl.useProgram(this.program);
     gl.uniform1i(gl.getUniformLocation(this.program, "uTileTex"), 0);
@@ -99,6 +114,17 @@ export class BorderStampPass {
     gl.uniform1i(gl.getUniformLocation(this.program, "uBorderTex"), 2);
     gl.uniform1i(gl.getUniformLocation(this.program, "uAffiliation"), 3);
     gl.uniform1i(gl.getUniformLocation(this.program, "uDefenseCoverageTex"), 4);
+    gl.uniform1i(gl.getUniformLocation(this.program, "uIsAlly"), 5);
+
+    this.isAllyTex = createTexture2D(gl, {
+      width: this.isAllyCpu.length,
+      height: 1,
+      internalFormat: gl.R8UI,
+      format: gl.RED_INTEGER,
+      type: gl.UNSIGNED_BYTE,
+      data: this.isAllyCpu,
+      filter: gl.NEAREST,
+    });
 
     this.vao = createMapQuad(gl, mapW, mapH);
   }
@@ -116,6 +142,28 @@ export class BorderStampPass {
   /** Set the highlighted player's ownerID (0 = none) for dynamic border brightening. */
   setHighlightOwner(ownerID: number): void {
     this.highlightOwner = ownerID;
+  }
+
+  setAllies(allyIDs: readonly number[]): void {
+    this.allianceView = allyIDs.length > 0;
+    if (!this.allianceView) return;
+
+    this.isAllyCpu.fill(0);
+    for (const allyID of allyIDs) this.isAllyCpu[allyID] = 1;
+
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.isAllyTex);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      0,
+      this.isAllyCpu.length,
+      1,
+      gl.RED_INTEGER,
+      gl.UNSIGNED_BYTE,
+      this.isAllyCpu,
+    );
   }
 
   /** Draw borders + defense checkerboard. Blending must be enabled. */
@@ -144,6 +192,13 @@ export class BorderStampPass {
       mo.friendlyTintB,
     );
     gl.uniform1i(this.uAltView, this.altView ? 1 : 0);
+    gl.uniform1i(this.uAllianceView, this.allianceView ? 1 : 0);
+    gl.uniform3f(
+      this.uAllyColor,
+      mo.friendlyTintR,
+      mo.friendlyTintG,
+      mo.friendlyTintB,
+    );
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tileTex);
@@ -159,6 +214,8 @@ export class BorderStampPass {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, this.defenseCoverageTex);
     }
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, this.isAllyTex);
 
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -168,5 +225,6 @@ export class BorderStampPass {
     const gl = this.gl;
     gl.deleteProgram(this.program);
     gl.deleteVertexArray(this.vao);
+    gl.deleteTexture(this.isAllyTex);
   }
 }

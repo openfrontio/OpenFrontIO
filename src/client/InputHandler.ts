@@ -96,6 +96,10 @@ export class AlternateViewEvent implements GameEvent {
   constructor(public readonly alternateView: boolean) {}
 }
 
+export class AllianceViewEvent implements GameEvent {
+  constructor(public readonly active: boolean) {}
+}
+
 export class CloseViewEvent implements GameEvent {}
 
 /**
@@ -390,6 +394,7 @@ export class InputHandler {
   private lastPointerType: string | null = null;
 
   private alternateView = false;
+  private allianceView = false;
 
   // Warship selection box state
   private selectionBoxActive: boolean = false;
@@ -553,6 +558,12 @@ export class InputHandler {
     if (!crosshairInUse) this.canvas.style.cursor = "";
   }
 
+  private setAllianceView(active: boolean) {
+    if (this.allianceView === active) return;
+    this.allianceView = active;
+    this.eventBus.emit(new AllianceViewEvent(active));
+  }
+
   private releaseKeys(codes: string[]) {
     for (const code of codes) this.activeKeys.delete(code);
   }
@@ -560,6 +571,7 @@ export class InputHandler {
   /** Re-read the player's keybinds and rebuild the key dispatch table. */
   private buildKeybindTable() {
     this.uiState.preventStacking = false;
+    this.setAllianceView(false);
     this.keybinds = this.userSettings.keybinds(Platform.isMac);
     this.keybindAndEvent = [];
 
@@ -875,6 +887,7 @@ export class InputHandler {
           this.alternateView = false;
           this.eventBus.emit(new AlternateViewEvent(false));
         }
+        this.setAllianceView(false);
         const hadSelection =
           this.selectionBoxActive || this.multiSelectionActive;
         this.resetPointerState();
@@ -932,6 +945,14 @@ export class InputHandler {
             this.alternateView = true;
             this.eventBus.emit(new AlternateViewEvent(true));
           }
+        }
+        // macOS doesn't send a keyup for Cmd+V
+        if (
+          this.keybindMatchesEvent(e, this.keybinds.allianceView) &&
+          !e.ctrlKey &&
+          !e.metaKey
+        ) {
+          this.setAllianceView(true);
         }
 
         if (
@@ -1066,6 +1087,15 @@ export class InputHandler {
           e.code === "MetaRight"
         ) {
           this.uiState.preventStacking = false;
+        }
+        const allianceHold = this.parseKeybind(this.keybinds.allianceView);
+        if (
+          e.code === allianceHold.code ||
+          (allianceHold.shift && !e.shiftKey) ||
+          e.code === "MetaLeft" ||
+          e.code === "MetaRight"
+        ) {
+          this.setAllianceView(false);
         }
         const isTextInput = this.isTextInputTarget(e.target);
         if (isTextInput && !this.activeKeys.has(e.code)) {

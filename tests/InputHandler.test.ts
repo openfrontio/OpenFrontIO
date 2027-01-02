@@ -5,6 +5,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { EventBus } from "@openfront/shared/EventBus";
 import {
+  AllianceViewEvent,
   AlternateViewEvent,
   AttackRatioEvent,
   AutoUpgradeEvent,
@@ -2724,6 +2725,89 @@ describe("InputHandler teardown (OPE-411)", () => {
         (c: unknown[]) => c[0] instanceof AlternateViewEvent,
       ),
     ).toBe(true);
+  });
+
+  describe("alliance view key", () => {
+    const allianceViewStates = (emit: { mock: { calls: unknown[][] } }) =>
+      emit.mock.calls
+        .map((call) => call[0])
+        .filter((event) => event instanceof AllianceViewEvent)
+        .map((event) => event.active);
+
+    it("is active only while V is held", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { code: "KeyV", repeat: true }),
+      );
+      expect(allianceViewStates(emit)).toEqual([true]);
+
+      window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyV" }));
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
+    it("ends when V is released with Shift held", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
+      window.dispatchEvent(
+        new KeyboardEvent("keyup", { code: "KeyV", shiftKey: true }),
+      );
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
+    it("ends when the window loses focus", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
+      window.dispatchEvent(new Event("blur"));
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
+    it("ends when V is released in a text input", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
+      input.dispatchEvent(
+        new KeyboardEvent("keyup", { code: "KeyV", bubbles: true }),
+      );
+      input.remove();
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
+    it("ends when Cmd is released", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
+      window.dispatchEvent(new KeyboardEvent("keyup", { code: "MetaLeft" }));
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
+    it("ends when Shift is released first on a Shift keybind", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      inputHandler["keybinds"].allianceView = "Shift+KeyV";
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { code: "KeyV", shiftKey: true }),
+      );
+      window.dispatchEvent(new KeyboardEvent("keyup", { code: "ShiftLeft" }));
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
+    it("ends when the keybinds change", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV" }));
+      inputHandler["buildKeybindTable"]();
+      expect(allianceViewStates(emit)).toEqual([true, false]);
+    });
+
+    it("ignores paste shortcuts", () => {
+      const emit = vi.spyOn(eventBus, "emit");
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { code: "KeyV", ctrlKey: true }),
+      );
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { code: "KeyV", metaKey: true }),
+      );
+      expect(allianceViewStates(emit)).toEqual([]);
+    });
   });
 
   it("emits CloseViewEvent on Escape while alive", () => {
