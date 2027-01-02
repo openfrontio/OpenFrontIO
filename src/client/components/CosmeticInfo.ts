@@ -1,5 +1,5 @@
 import { html, LitElement, nothing } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import { translateCosmetic } from "../Cosmetics";
 import { translateText } from "../Utils";
 import { cosmeticAiLabelKey } from "./CosmeticPresentation";
@@ -26,10 +26,48 @@ export class CosmeticInfo extends LitElement {
   @property({ type: Array }) perks: Array<{ label: string; info: string }> = [];
   /** Display names of a pack's contents, listed under "Includes:". */
   @property({ type: Array }) items: string[] = [];
+  @state() private open = false;
+  @state() private dismissed = false;
+  @state() private focused = false;
+  @state() private finePointer = false;
+  private pointerQuery: MediaQueryList | null = null;
 
   createRenderRoot() {
     return this;
   }
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("click", this.onDocClick, true);
+    try {
+      this.pointerQuery =
+        typeof window !== "undefined"
+          ? (window.matchMedia?.("(pointer: fine)") ?? null)
+          : null;
+      this.finePointer = Boolean(this.pointerQuery?.matches);
+      this.pointerQuery?.addEventListener?.("change", this.onPointerChange);
+    } catch {
+      this.pointerQuery = null;
+      this.finePointer = false;
+    }
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("click", this.onDocClick, true);
+    this.pointerQuery?.removeEventListener?.("change", this.onPointerChange);
+    this.pointerQuery = null;
+    super.disconnectedCallback();
+  }
+
+  private onPointerChange = (event: MediaQueryListEvent) => {
+    this.finePointer = event.matches;
+  };
+
+  private onDocClick = (event: Event) => {
+    if (this.open && !this.contains(event.target as Node | null)) {
+      this.open = false;
+    }
+  };
 
   render() {
     if (
@@ -55,17 +93,64 @@ export class CosmeticInfo extends LitElement {
       data-cosmetic-info
       class="group/cosmetic-info pointer-events-none absolute inset-x-2 top-2 z-10 flex justify-start"
       @click=${(event: Event) => event.stopPropagation()}
+      @pointerleave=${() => {
+        if (!this.focused) {
+          this.dismissed = false;
+        }
+      }}
+      @focusin=${(event: FocusEvent) => {
+        this.focused = true;
+        if (!this.contains(event.relatedTarget as Node | null)) {
+          this.dismissed = false;
+        }
+      }}
+      @focusout=${(event: FocusEvent) => {
+        if (!this.contains(event.relatedTarget as Node | null)) {
+          this.open = false;
+          this.dismissed = false;
+          this.focused = false;
+        }
+      }}
     >
       <button
         type="button"
         aria-label="Show cosmetic details"
+        aria-expanded=${
+          this.open || (this.focused && !this.dismissed && this.finePointer)
+            ? "true"
+            : "false"
+        }
+        @click=${(event: Event) => {
+          event.stopPropagation();
+          const shownByFocus =
+            this.focused && !this.dismissed && this.finePointer;
+          const isKeyboard = event instanceof MouseEvent && event.detail === 0;
+          if (this.open || (isKeyboard && shownByFocus)) {
+            this.open = false;
+            this.dismissed = true;
+          } else {
+            this.open = true;
+            this.dismissed = false;
+          }
+        }}
         class="pointer-events-auto flex h-7 w-7 cursor-help items-center justify-center rounded-full bg-black/55 text-xs font-black text-white/80 ring-1 ring-white/20 transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
       >
         ?
       </button>
       <div
         role="tooltip"
-        class="pointer-events-none absolute left-0 top-9 hidden w-max max-w-full flex-col gap-0.5 whitespace-normal rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-left text-xs text-white shadow-xl group-hover/cosmetic-info:flex group-focus-within/cosmetic-info:flex"
+        @click=${(event: Event) => {
+          event.stopPropagation();
+          this.open = false;
+          this.dismissed = true;
+        }}
+        class="${
+          this.open
+            ? "pointer-events-auto flex"
+            : this.dismissed
+              ? "pointer-events-none hidden"
+              : "pointer-events-none hidden pointer-fine:group-hover/cosmetic-info:flex pointer-fine:group-focus-within/cosmetic-info:flex pointer-fine:group-focus-within/cosmetic-info:pointer-events-auto"
+        } absolute left-0 top-9 w-max max-w-full flex-col gap-0.5 whitespace-normal rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-left text-xs text-white shadow-xl"
       >
         ${
           this.rarity

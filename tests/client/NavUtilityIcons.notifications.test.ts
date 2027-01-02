@@ -47,7 +47,10 @@ vi.mock("../../src/client/components/NavNotificationsController", () => ({
 
 import "../../src/client/components/NavUtilityIcons";
 
-type Mountable = HTMLElement & { updateComplete: Promise<unknown> };
+type Mountable = HTMLElement & {
+  updateComplete: Promise<unknown>;
+  requestUpdate: () => void;
+};
 
 async function mount(): Promise<Mountable> {
   const element = document.createElement("nav-utility-icons") as Mountable;
