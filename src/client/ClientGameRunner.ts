@@ -77,6 +77,15 @@ import {
   ToggleRenderDebugGuiEvent,
 } from "./InputHandler";
 import { all, type Cleanup, on } from "./Lifecycle";
+import {
+  clearIntentionalGameExit,
+  setActiveLiveGameID,
+} from "./LiveSnapshotRejoinPrompt";
+import { LiveSnapshotScheduler } from "./LiveSnapshotScheduler";
+import {
+  type LoadedLiveSnapshot,
+  liveSnapshotStore,
+} from "./LiveSnapshotStore";
 import { KickRefusedEvent } from "./LobbyEvents";
 import { rememberLobbyPublicGameType } from "./LobbyPublicGameType";
 import { rememberLobbyRoster } from "./LobbyRosterLevels";
@@ -200,6 +209,16 @@ export function joinLobby(
 
   const bus = eventBus.scope();
   const transport = new Transport(lobbyConfig, bus);
+  const trackLiveGameLock =
+    !transport.isLocal && lobbyConfig.gameRecord === undefined;
+  const releaseLiveGameLock = () => {
+    if (trackLiveGameLock) {
+      setActiveLiveGameID(null);
+    }
+  };
+  if (trackLiveGameLock) {
+    setActiveLiveGameID(lobbyConfig.gameID);
+  }
   const play = new PlayTracking(
     lobbyConfig.gameID,
     () => !transport.acceptsIntents(),
@@ -483,8 +502,23 @@ export function joinLobby(
             );
       const startClientID = clientID;
       let runner: ClientGameRunner | null = null;
-      scenarioSnapshot
-        .then((snapshot) =>
+      const serverTurnCount = message.turns.length;
+      const liveSnapshotLoad =
+        lobbyConfig.snapshot === undefined &&
+        lobbyConfig.gameRecord === undefined &&
+        !transport.isLocal &&
+        serverTurnCount > 0
+          ? liveSnapshotStore
+              .load(lobbyConfig.gameID, ClientEnv.gitCommit())
+              .then((snap) =>
+                snap && snap.tick > 0 && snap.tick < serverTurnCount
+                  ? snap
+                  : undefined,
+              )
+              .catch(() => undefined)
+          : Promise.resolve(undefined);
+      Promise.all([scenarioSnapshot, liveSnapshotLoad])
+        .then(([snapshot, liveSnapshot]) =>
           createClientGame(
             lobbyConfig,
             startClientID,
@@ -499,6 +533,7 @@ export function joinLobby(
             terrainMapFileLoader,
             () => lobbyStopped,
             snapshot,
+            liveSnapshot,
           ),
         )
         .then((r) => {
@@ -509,7 +544,12 @@ export function joinLobby(
             r?.stop(false);
             return;
           }
-          if (!r) return;
+          if (!r) {
+            if (!lobbyStopped) {
+              releaseLiveGameLock();
+            }
+            return;
+          }
           currentGameRunner = runner = r;
           r.onGameOver = () => play.finished();
           r.start();
@@ -517,6 +557,7 @@ export function joinLobby(
         })
         .catch((e) => {
           if (lobbyStopped) return;
+          releaseLiveGameLock();
           console.error("error creating client game", e);
 
           // A runner whose start() threw still holds the worker and renderer.
@@ -604,6 +645,7 @@ export function joinLobby(
         );
       } else if (message.error === CloseReason.HostClosedLobby) {
         lobbyStopped = true;
+        releaseLiveGameLock();
         if (prestarted) tabAttention.release();
         all(
           () => transport.leaveGame(),
@@ -624,6 +666,7 @@ export function joinLobby(
         // Handles HostEndedMatch arriving during the async createClientGame()
         // loading window after "start", before ClientGameRunner.start() replaces onmessage.
         lobbyStopped = true;
+        releaseLiveGameLock();
         if (prestarted) tabAttention.release();
         all(
           () => transport.leaveGame(),
@@ -683,6 +726,7 @@ export function joinLobby(
         // else this tab is simply stale (left open across a deploy), so
         // reload. See docs/MultiServer.md (OPE-471).
         if (isDesktopShell()) {
+          releaseLiveGameLock();
           void showInGameAlert(translateText("update_available.desktop"));
         } else {
           const versioned = versionedPathForMismatchedGame(
@@ -707,6 +751,7 @@ export function joinLobby(
             // lap per click. Nothing this page can fetch is the build it
             // needs (that is what a mismatch on a pinned page MEANS: the
             // version's page is not being served), so say so and stop.
+            releaseLiveGameLock();
             void showInGameAlert(translateText("update_available.message"));
           } else {
             void showInGameAlert(
@@ -717,6 +762,7 @@ export function joinLobby(
           }
         }
       } else {
+        releaseLiveGameLock();
         showErrorModal(
           message.error,
           message.message,
@@ -755,6 +801,7 @@ export function joinLobby(
           // No runner yet to release the flash. Only release if this lobby got
           // as far as asking for one; a handle that never prestarted has none.
           if (prestarted) tabAttention.release();
+          releaseLiveGameLock();
           transport.leaveGame();
         }
       } finally {
@@ -1012,6 +1059,8 @@ async function createClientGame(
   isStopped?: () => boolean,
   // A scenario lobby's snapshot: restored like a save, but not one.
   scenarioSnapshot?: Uint8Array,
+  // A cached live-game snapshot for fast reconnects (validated against commit).
+  liveSnapshot?: LoadedLiveSnapshot,
 ): Promise<ClientGameRunner | undefined> {
   if (lobbyConfig.gameStartInfo === undefined) {
     throw new Error("missing gameStartInfo");
@@ -1036,13 +1085,57 @@ async function createClientGame(
   // Kick off the font-atlas fetch so it overlaps with worker init; the
   // render passes need it parsed before createWebGLView runs.
   const atlasDataLoad = preloadAtlasData();
-  const worker = new WorkerClient(
-    lobbyConfig.gameStartInfo,
-    clientID,
-    lobbyConfig.snapshot ?? scenarioSnapshot,
-  );
+  let restoredLiveSnapshotTick = 0;
+  let worker: WorkerClient;
+  if (liveSnapshot !== undefined) {
+    const liveWorker = new WorkerClient(
+      lobbyConfig.gameStartInfo,
+      clientID,
+      liveSnapshot.bytes,
+      undefined,
+      false,
+    );
+    try {
+      await liveWorker.initialize();
+      worker = liveWorker;
+      restoredLiveSnapshotTick = liveSnapshot.tick;
+    } catch (err) {
+      // Never block a reconnect on a corrupt/incompatible cached snapshot:
+      // discard it and fall back cleanly to a full replay from turn 0.
+      console.warn(
+        "live snapshot restore failed, falling back to full replay",
+        err,
+      );
+      liveWorker.cleanup();
+      void liveSnapshotStore.delete(lobbyConfig.gameID);
+      worker = new WorkerClient(
+        lobbyConfig.gameStartInfo,
+        clientID,
+        lobbyConfig.snapshot ?? scenarioSnapshot,
+      );
+      try {
+        await worker.initialize();
+      } catch (fallbackErr) {
+        void atlasDataLoad.catch(() => {});
+        worker.cleanup();
+        throw fallbackErr;
+      }
+    }
+  } else {
+    worker = new WorkerClient(
+      lobbyConfig.gameStartInfo,
+      clientID,
+      lobbyConfig.snapshot ?? scenarioSnapshot,
+    );
+    try {
+      await worker.initialize();
+    } catch (e) {
+      void atlasDataLoad.catch(() => {});
+      worker.cleanup();
+      throw e;
+    }
+  }
   try {
-    await worker.initialize();
     if (isStopped?.()) {
       void atlasDataLoad.catch(() => {});
       worker.cleanup();
@@ -1331,6 +1424,7 @@ async function createClientGame(
         glCanvas,
         () => transport.acceptsIntents(),
       ),
+      restoredLiveSnapshotTick,
     );
   } catch (err) {
     // The setup error decides what the player sees (e.g. the WebGL gate).
@@ -1367,6 +1461,45 @@ export class ClientGameRunner {
   private stopMonitors: Cleanup = () => {};
   // Called on each Win update that has a winner.
   public onGameOver: () => void = () => {};
+  private liveSnapshotScheduler: LiveSnapshotScheduler | null = null;
+  private lastTick = 0;
+  private wasAliveForSnapshot = false;
+
+  private isPlayerAliveForSnapshot(): boolean {
+    return (
+      !(this.gameView.config()?.isIntentionalSpectator?.() ?? false) &&
+      (this.gameView.myPlayer?.()?.isAlive?.() ?? false)
+    );
+  }
+
+  private onVisibilityChangeForSnapshot = (): void => {
+    if (
+      !document.hidden ||
+      !this.liveSnapshotScheduler ||
+      this.gameView.gameOver?.()
+    ) {
+      return;
+    }
+    this.liveSnapshotScheduler.onVisibilityHidden({
+      tick: this.lastTick,
+      inSpawnPhase: this.gameView.inSpawnPhase(),
+      catchingUp: this.gameView.isCatchingUp(),
+    });
+  };
+
+  private invalidateLiveSnapshots(): void {
+    const scheduler = this.liveSnapshotScheduler;
+    this.liveSnapshotScheduler = null;
+    document.removeEventListener(
+      "visibilitychange",
+      this.onVisibilityChangeForSnapshot,
+    );
+    if (scheduler) {
+      void scheduler.invalidate();
+    } else {
+      void liveSnapshotStore.delete(this.lobby.gameID);
+    }
+  }
 
   private updateHealth = (): void => {
     const status = this.health.update(performance.now(), {
@@ -1404,7 +1537,9 @@ export class ClientGameRunner {
     private metrics: GameMetrics | null = null,
     private health: GameHealth = new GameHealth(),
     private crowdControl: CrowdControlController | null = null,
+    initialTurnsSeen = 0,
   ) {
+    this.turnsSeen = initialTurnsSeen;
     this.lastMessageTime = Date.now();
     this.teardown = all(
       () => this.eventBus.dispose(),
@@ -1431,8 +1566,9 @@ export class ClientGameRunner {
    */
   public shouldPreventWindowClose(): boolean {
     if (this.isStopped || this.endedByHost) return false;
-    // Show confirmation dialog if player is alive in the game
-    return !!this.myPlayer?.isAlive();
+    // Show confirmation dialog if player is alive in the game, including
+    // restored/rejoined players who haven't clicked the map yet.
+    return !!(this.myPlayer ?? this.gameView.myPlayer?.())?.isAlive();
   }
 
   public start() {
@@ -1457,6 +1593,26 @@ export class ClientGameRunner {
       "visibilitychange",
       this.updateHealth,
     );
+    let stopSnapshotListener: Cleanup = () => {};
+    if (!this.transport.isLocal && !this.gameView.config().isReplay()) {
+      setActiveLiveGameID(this.lobby.gameID);
+      clearIntentionalGameExit(this.lobby.gameID);
+      this.wasAliveForSnapshot =
+        this.turnsSeen > 0 &&
+        !(this.gameView.config()?.isIntentionalSpectator?.() ?? false);
+      this.liveSnapshotScheduler = new LiveSnapshotScheduler(
+        this.lobby.gameID,
+        ClientEnv.gitCommit(),
+        this.worker,
+        liveSnapshotStore,
+        { isPlayerAlive: () => this.isPlayerAliveForSnapshot() },
+      );
+      stopSnapshotListener = on(
+        document,
+        "visibilitychange",
+        this.onVisibilityChangeForSnapshot,
+      );
+    }
     let connectionCheckInterval: ReturnType<typeof setInterval> | undefined;
     const connectionCheckTimeout = setTimeout(() => {
       connectionCheckInterval = setInterval(
@@ -1479,6 +1635,12 @@ export class ClientGameRunner {
     this.teardown = all(
       () => (this.isActive = false),
       this.stopMonitors,
+      stopSnapshotListener,
+      () => {
+        this.liveSnapshotScheduler?.stop();
+        this.liveSnapshotScheduler = null;
+        setActiveLiveGameID(null);
+      },
       () => clearTimeout(goToPlayerTimeout),
       () => this.metrics?.stop(),
       this.teardown,
@@ -1541,6 +1703,28 @@ export class ClientGameRunner {
       this.updateTabAttention();
       if (gu.tickExecutionDuration !== undefined) {
         this.metrics?.recordTickExecution(gu.tickExecutionDuration);
+      }
+
+      this.lastTick = gu.tick;
+      if (gu.updates[GameUpdateType.Win]?.length) {
+        this.invalidateLiveSnapshots();
+      } else if (!this.gameView.gameOver?.()) {
+        if (this.liveSnapshotScheduler && !this.gameView.inSpawnPhase()) {
+          const alive = this.isPlayerAliveForSnapshot();
+          if (alive) {
+            this.wasAliveForSnapshot = true;
+          } else if (this.wasAliveForSnapshot) {
+            this.wasAliveForSnapshot = false;
+            void liveSnapshotStore.markPlayerDead(this.lobby.gameID);
+          }
+        }
+        this.liveSnapshotScheduler?.onTick({
+          tick: gu.tick,
+          inSpawnPhase: this.gameView.inSpawnPhase(),
+          catchingUp: this.gameView.isCatchingUp(),
+          paused: this.healthPaused,
+          tickDurationMs: gu.tickExecutionDuration,
+        });
       }
 
       // Emit tick metrics event for performance overlay
@@ -1622,6 +1806,9 @@ export class ClientGameRunner {
         if (this.lobby.gameStartInfo === undefined) {
           throw new Error("missing gameStartInfo");
         }
+        // Permanently disable live snapshots for this game and clear any cached
+        // checkpoint (including in-flight encodes/saves) so reload recovers from turn 0.
+        this.invalidateLiveSnapshots();
         showErrorModal(
           `desync from server: ${JSON.stringify(message)}`,
           "",
@@ -1721,8 +1908,8 @@ export class ClientGameRunner {
     this.transport.updateCallback(onconnect, onmessage);
     this.teardown = all(() => this.transport.leaveGame(), this.teardown);
     console.log("sending join game");
-    // Rejoin game from the start so we don't miss any turns.
-    void this.transport.rejoinGame(0);
+    // Rejoin game from the restored snapshot tick (or 0 for a fresh start).
+    void this.transport.rejoinGame(this.turnsSeen);
   }
 
   // Flash the tab while the player still has to pick a spawn and has switched

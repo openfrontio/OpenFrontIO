@@ -236,6 +236,20 @@ export class WaterManager {
     return this._waterGraphVersion;
   }
 
+  /**
+   * True when no water conversions are pending and the water navigation graph
+   * matches the current terrain (no stale-graph window after a water nuke).
+   */
+  isGraphStableForSnapshot(): boolean {
+    if (this._pendingWaterTiles.size > 0) {
+      return false;
+    }
+    if (this.disableNavMesh) {
+      return true;
+    }
+    return !this._waterGraphDirty;
+  }
+
   miniWaterHPA(): PathFinder<number> | null {
     return this._miniWaterHPA;
   }
