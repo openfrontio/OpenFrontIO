@@ -157,6 +157,9 @@ export class TrailPaths<Look = unknown> {
   private readonly byId = new Map<number, PathState<Look>>();
   // Stable array instance: FrameData keeps a live ref to it.
   private readonly list: TrailPath<Look>[] = [];
+  /** Which slots paths have, from the first of this kind, and how many are before a gap. */
+  private readonly slotsTaken: boolean[] = [];
+  private slotsInARow = 0;
   private updates = 0;
   private serials = 0;
   private lastTick: number | null = null;
@@ -196,6 +199,8 @@ export class TrailPaths<Look = unknown> {
   reset(): void {
     this.byId.clear();
     this.list.length = 0;
+    this.slotsTaken.length = 0;
+    this.slotsInARow = 0;
     this.lastTick = null;
   }
 
@@ -224,7 +229,7 @@ export class TrailPaths<Look = unknown> {
       // Its line from before the jump keeps the slot, so for that part the distances are
       // wrong if the new path gets the same one.
       if (path && (path.gone || this.isJump(path.end, end))) {
-        this.byId.delete(id);
+        this.drop(path);
         path = undefined;
         changed = true;
       }
@@ -256,7 +261,7 @@ export class TrailPaths<Look = unknown> {
         path.headDist - path.travelled >= this.keepTiles ||
         path.longestStep === 0
       ) {
-        this.byId.delete(path.id);
+        this.drop(path);
         changed = true;
       }
     }
@@ -291,15 +296,26 @@ export class TrailPaths<Look = unknown> {
     return Math.hypot(dx, dy);
   }
 
+  private drop(path: PathState<Look>): void {
+    this.byId.delete(path.id);
+    const at = path.slot - FIRST_SLOT[this.kind];
+    this.slotsTaken[at] = false;
+    this.slotsInARow = Math.min(this.slotsInARow, at);
+  }
+
+  /** The lowest slot that is free: there are only so many nukes, and lines for boats. */
+  private takeSlot(): number {
+    while (this.slotsTaken[this.slotsInARow]) this.slotsInARow++;
+    this.slotsTaken[this.slotsInARow] = true;
+    return FIRST_SLOT[this.kind] + this.slotsInARow++;
+  }
+
   private newPath(unit: UnitState, end: number, look: Look): PathState<Look> {
-    let slot = FIRST_SLOT[this.kind];
-    const used = new Set([...this.byId.values()].map((path) => path.slot));
-    while (used.has(slot)) slot++;
     return {
       id: unit.id,
       serial: ++this.serials,
       ownerID: unit.ownerID,
-      slot,
+      slot: this.takeSlot(),
       look,
       headDist: 0,
       travelled: 0,

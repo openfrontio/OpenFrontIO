@@ -407,6 +407,46 @@ describe("paths of nukes", () => {
       [4, 1],
     ]);
   });
+
+  it("always take the lowest slot that is free, whatever comes and goes", () => {
+    const w = world("boat", WAKE_TILES);
+    let seed = 3;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const boats = new Map<number, number>();
+    let before = new Map<number, number>();
+    let most = 0;
+    for (let tick = 0, id = 0; tick < 300; tick++) {
+      for (const boat of [...boats.keys()])
+        if (random() < 0.05) boats.delete(boat);
+      for (let n = 0; n < random() * 6; n++) boats.set(++id, tick);
+      const paths = w.tick(
+        ...[...boats].map(([boat, since]) => {
+          // Now and then one jumps, and starts again.
+          const jump = boat % 9 === 0 && tick - since > 10 ? 50 : 0;
+          const at = (t: number): Tile => [10 + jump + t, boat % 900];
+          return unit(boat, UT_TRANSPORT, at(tick - since));
+        }),
+      );
+      const slots = paths.map(({ slot }) => slot);
+      expect(new Set(slots).size).toBe(slots.length);
+      const now = new Map(paths.map(({ serial, slot }) => [serial, slot]));
+      // A new path has no free slot below its own, but for one that became free since.
+      const held = new Set([...before.values(), ...slots]);
+      for (const [serial, slot] of now) {
+        if (before.has(serial)) expect(before.get(serial)).toBe(slot);
+        else
+          for (let lower = MAX_NUKE_PATHS + 1; lower < slot; lower++)
+            expect(held.has(lower)).toBe(true);
+      }
+      before = now;
+      most = Math.max(most, slots.length);
+    }
+    expect(most).toBeGreaterThan(60);
+    w.paths.reset();
+    expect(w.tick(unit(1, UT_TRANSPORT, [5, 5]))[0].slot).toBe(
+      MAX_NUKE_PATHS + 1,
+    );
+  });
 });
 
 describe("paths of boats", () => {
