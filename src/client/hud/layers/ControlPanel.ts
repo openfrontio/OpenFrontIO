@@ -249,9 +249,9 @@ export class ControlPanel extends LitElement implements Controller {
       newAttackRatio = 1;
     }
 
-    if (newAttackRatio === 0.11 && this.attackRatio === 0.01) {
-      // If we're changing the ratio from 1%, then set it to 10% instead of 11% to keep a consistency
-      newAttackRatio = 0.1;
+    if (this.attackRatio === 0.01 && event.attackRatio > 1) {
+      // Snap from 1% directly to the increment (e.g. 5%, 10%) instead of 1% + increment (6%, 11%).
+      newAttackRatio = Math.min(1, event.attackRatio / 100);
     }
 
     this.attackRatio = newAttackRatio;
