@@ -24,8 +24,7 @@ export type TerrainMapData = {
 
 /**
  * Builds the maps from a map's files, which it takes over: the maps keep
- * the bins as their terrain and compact maps scale the manifest in place.
- * Pass files nothing else reads.
+ * the bins as their terrain. Pass bins nothing else reads.
  */
 export async function loadTerrainMap(files: MapFiles): Promise<TerrainMapData> {
   const { map, mapSize, manifest } = files;
@@ -53,23 +52,21 @@ export async function loadTerrainMap(files: MapFiles): Promise<TerrainMapData> {
           bin(files.map16xBin, "map16x.bin"),
         );
 
+  let nations = manifest.nations;
+  let additionalNations = manifest.additionalNations ?? [];
   if (mapSize === GameMapSize.Compact) {
-    manifest.nations.forEach((nation) => {
-      if (nation.coordinates !== undefined) {
-        nation.coordinates = [
-          Math.floor(nation.coordinates[0] / 2),
-          Math.floor(nation.coordinates[1] / 2),
-        ];
-      }
-    });
-    manifest.additionalNations?.forEach((nation) => {
-      if (nation.coordinates !== undefined) {
-        nation.coordinates = [
-          Math.floor(nation.coordinates[0] / 2),
-          Math.floor(nation.coordinates[1] / 2),
-        ];
-      }
-    });
+    const scale = <T extends Nation>(n: T): T =>
+      n.coordinates
+        ? {
+            ...n,
+            coordinates: [
+              Math.floor(n.coordinates[0] / 2),
+              Math.floor(n.coordinates[1] / 2),
+            ],
+          }
+        : n;
+    nations = nations.map(scale);
+    additionalNations = additionalNations.map(scale);
   }
 
   // Scale spawn areas for compact maps
@@ -109,8 +106,8 @@ export async function loadTerrainMap(files: MapFiles): Promise<TerrainMapData> {
   }
 
   return {
-    nations: manifest.nations,
-    additionalNations: manifest.additionalNations ?? [],
+    nations,
+    additionalNations,
     gameMap: gameMap,
     miniGameMap: miniMap,
     teamGameSpawnAreas,
