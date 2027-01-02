@@ -345,6 +345,8 @@ export interface JoinLobbyEvent {
   snapshot?: Uint8Array;
   source?: "public" | "private" | "host" | "matchmaking" | "singleplayer";
   publicLobbyInfo?: GameInfo | PublicGameInfo;
+  // Keep the lobby list's clock until the first lobby_info arrives.
+  serverTimeOffset?: number;
   // Watch without playing.
   spectator?: boolean;
   // Host only: the play token the lobby was created under (see createLobby).
@@ -2328,6 +2330,7 @@ class Client {
       this.loadedJoinModal()?.open({
         lobbyId: lobby.gameID,
         lobbyInfo: lobby.publicLobbyInfo,
+        serverTimeOffset: lobby.serverTimeOffset,
       });
     }
     // Only update URL immediately for private lobbies, not public ones

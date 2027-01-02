@@ -1167,6 +1167,7 @@ export class GameModeSelector extends LitElement {
             gameID: lobby.gameID,
             source: "public",
             publicLobbyInfo: lobby,
+            serverTimeOffset: this.serverTimeOffset,
           } as JoinLobbyEvent,
           bubbles: true,
           composed: true,
