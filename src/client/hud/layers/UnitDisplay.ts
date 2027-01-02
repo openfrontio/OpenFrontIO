@@ -25,7 +25,11 @@ import { KeyboardLayoutController } from "../../KeyboardLayout";
 import { all, on, whileConnected } from "../../Lifecycle";
 import { KEYBOARD_DETECTED_EVENT, Platform } from "../../Platform";
 import { UIState } from "../../UIState";
-import { UserSettings } from "../../UserSettings";
+import {
+  KEYBINDS_KEY,
+  USER_SETTINGS_CHANGED_EVENT,
+  UserSettings,
+} from "../../UserSettings";
 import {
   compactKeyLabel,
   resolveKeybindLabel,
@@ -285,6 +289,11 @@ export class UnitDisplay extends LitElement implements Controller {
       all(
         on(window, "resize", this.onLayoutChange),
         on(window, KEYBOARD_DETECTED_EVENT, this.handleKeyboardDetected),
+        on(
+          globalThis,
+          `${USER_SETTINGS_CHANGED_EVENT}:${KEYBINDS_KEY}`,
+          this.onKeybindsChanged,
+        ),
         on(document, "pointerdown", this.handleDocumentPointerDown),
         on(document, "pointermove", this.handleDocumentPointerMove),
         on(document, "pointerup", this.handleDocumentPointerUp),
@@ -320,6 +329,12 @@ export class UnitDisplay extends LitElement implements Controller {
    * keyboard, a desktop user who only now typed). Show the hotkeys from then on.
    */
   private handleKeyboardDetected = () => {
+    this.requestUpdate();
+  };
+
+  /** Keybinds can be changed mid-match, from the in-game settings. */
+  private onKeybindsChanged = () => {
+    this.keybinds = new UserSettings().parsedUserKeybinds();
     this.requestUpdate();
   };
 

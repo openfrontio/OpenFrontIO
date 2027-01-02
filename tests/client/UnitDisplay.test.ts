@@ -15,6 +15,7 @@ import {
   TouchGhostPlacementSelectEvent,
 } from "../../src/client/InputHandler";
 import { KEYBOARD_DETECTED_EVENT } from "../../src/client/Platform";
+import { UserSettings } from "../../src/client/UserSettings";
 
 function makeDisplay(
   ghostStructure: UnitType | null = null,
@@ -1935,6 +1936,23 @@ describe("what a build tile holds", () => {
         expect.arrayContaining(["bg-white/10", "rounded-[3px]", "truncate"]),
       );
     } finally {
+      display.remove();
+    }
+  });
+
+  test("a key rebound mid-match is drawn on its tile", async () => {
+    const { display } = makeDisplay();
+    try {
+      await display.updateComplete;
+      expect(key(display, "city")?.textContent?.trim()).toBe("1");
+
+      new UserSettings().setKeybinds({
+        buildCity: { value: "KeyV", key: "v" },
+      });
+      await display.updateComplete;
+      expect(key(display, "city")?.textContent?.trim()).toBe("V");
+    } finally {
+      new UserSettings().setKeybinds({});
       display.remove();
     }
   });
