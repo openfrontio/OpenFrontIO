@@ -25,12 +25,15 @@ import { WakeCells } from "./wake/WakeCells";
 import {
   COLOR_BITS,
   drawWake,
+  framesOfPicture,
   isMovingWake,
+  NEAR_ZOOM,
   SOFT_BIT,
   WAKE_COLUMNS,
   WAKE_FRAMES_PER_SECOND,
   WAKE_ROWS,
   type WakeLook,
+  wakeDrift,
   wakeReach,
 } from "./wake/WakePatterns";
 
@@ -75,7 +78,13 @@ interface Route {
 interface Picture {
   /** The frame it shows, or -1 for none yet. */
   frame: number;
-  readonly cells: Uint8Array;
+  /** How many frames it is for. */
+  readonly frames: number;
+  /** How fast it goes back from the boat in that time, in tiles a second. */
+  readonly drift: number;
+  cells: Uint8Array;
+  /** The picture after it, for what comes out from under the boat. Null if it stays put. */
+  next: Uint8Array | null;
 }
 
 /** What it draws with. */
@@ -124,6 +133,8 @@ export class WakePass {
   private cellSize = 0;
   private hasLines = false;
   private step = 0;
+  /** Whether the map is so near that the pictures are the calmer ones. */
+  private isNear = false;
 
   // Counted from here, so that the number stays small in a long match.
   private startTime = performance.now();
@@ -218,7 +229,7 @@ export class WakePass {
     const passed = (this.timeFn() - this.tickAt) / this.msPerTick;
     const tickPart = Math.min(1, Math.max(0, passed));
     const step = Math.round(tickPart * STEPS_PER_TICK);
-    const hasNewPictures = !hasLines && this.drawPictures();
+    const hasNewPictures = !hasLines && this.drawPictures(zoom >= NEAR_ZOOM);
     if (isStale || hasNewPictures || (!hasLines && step !== this.step)) {
       this.step = step;
       this.fillColors(parts);
@@ -436,25 +447,59 @@ export class WakePass {
    * Gets the picture ready of everyone with a wake in view. Returns whether any has
    * changed.
    */
-  private drawPictures(): boolean {
+  private drawPictures(isNear: boolean): boolean {
     const passed = (this.timeFn() - this.startTime) / 1000;
     const frame = this.reducedMotion()
       ? 0
       : Math.floor(passed * WAKE_FRAMES_PER_SECOND + 1e-6);
+    if (isNear !== this.isNear) this.pictures.clear();
+    this.isNear = isNear;
     let hasChanged = false;
     for (const { look } of this.shown) {
       let picture = this.pictures.get(look);
       if (picture === undefined) {
-        const cells = new Uint8Array(WAKE_COLUMNS * WAKE_ROWS);
-        picture = { frame: -1, cells };
+        const empty = () => new Uint8Array(WAKE_COLUMNS * WAKE_ROWS);
+        const drift = wakeDrift(look, isNear);
+        picture = {
+          frame: -1,
+          frames: framesOfPicture(look, isNear),
+          drift,
+          cells: empty(),
+          next: drift > 0 ? empty() : null,
+        };
         this.pictures.set(look, picture);
       }
-      if (picture.frame === frame) continue;
-      picture.frame = frame;
-      drawWake(look, frame, picture.cells);
+      const shown = frame - (frame % picture.frames);
+      if (picture.frame === shown) continue;
+      const { frame: last, frames, cells, next } = picture;
+      const isNext = last >= 0 && shown === last + frames;
+      picture.frame = shown;
       hasChanged = true;
+      if (next === null) {
+        drawWake(look, shown, cells, isNear);
+        continue;
+      }
+      picture.cells = next;
+      picture.next = cells;
+      if (!isNext) drawWake(look, shown, next, isNear);
+      drawWake(look, shown + frames, cells, isNear);
     }
     return hasChanged;
+  }
+
+  /**
+   * How many seconds the moment that the boats are shown at is after that of a picture. It
+   * goes by their steps, or the shapes would still go back and forth on the map.
+   */
+  private sincePicture({ frame, frames }: Picture): number {
+    if (this.reducedMotion()) return 0;
+    const shownAt = this.tickAt + (this.step / STEPS_PER_TICK) * this.msPerTick;
+    const since =
+      (shownAt - this.startTime) / 1000 - frame / WAKE_FRAMES_PER_SECOND;
+    // Further apart, a tick is late or the game is paused: the boats wait.
+    return Math.abs(since) < (frames + 0.5) / WAKE_FRAMES_PER_SECOND
+      ? since
+      : 0;
   }
 
   /** What is in the cells: 0 for nothing, or the number of a colour and one more. */
@@ -465,8 +510,14 @@ export class WakePass {
       if (this.hasLines) {
         colors.fill(look.colorCount, from, from + cells.count);
       } else {
-        const picture = pictures.get(look)!.cells;
-        cells.paint(picture, this.step / STEPS_PER_TICK, colors, from);
+        const picture = pictures.get(look)!;
+        const { drift, frames } = picture;
+        const tickPart = this.step / STEPS_PER_TICK;
+        cells.paint(picture.cells, tickPart, colors, from, {
+          drifted: drift * this.sincePicture(picture),
+          next: picture.next,
+          toNext: (drift * frames) / WAKE_FRAMES_PER_SECOND,
+        });
       }
       from += cells.count;
     }

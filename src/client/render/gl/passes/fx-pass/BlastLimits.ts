@@ -104,18 +104,21 @@ export const biggestPixel = (
 
 /** In any second, a place in a wake goes to another of its colours this often at most. */
 const MOST_WAKE_CHANGES = 3;
+/**
+ * The same for a place on the map, which the wake passes as the boat goes on. With colours
+ * that take turns, light and dark, these are three flashes.
+ */
+const MOST_MAP_CHANGES = 6;
+/** How fast a boat goes, in tiles a second: one in each tick. */
+export const BOAT_SPEED = 10;
 /** Its colours go there and back as a wave, which swings this far from the middle one. */
 export const GRADIENT_SWING = 0.49;
 
 /**
- * How fast the colours of a Gradient wake can move without flashing, in tiles a second.
- * A wake of one colour has nothing that moves.
+ * How fast the colours of a Gradient wake can pass a place, in tiles a second for each tile
+ * of colorSize, so that it has no more than `most` changes in any second.
  */
-export function fastestGradientWake(
-  colorSize: number,
-  colorCount: number,
-): number {
-  if (colorCount < 2) return 0;
+function fastestGradient(colorCount: number, most: number): number {
   // Where in the wave the colour changes, 0 to 1: closer together halfway up.
   const turns: number[] = [];
   for (let i = 0; i < colorCount - 1; i++) {
@@ -127,12 +130,32 @@ export function fastestGradientWake(
   // The least of the wave that has one change too many has to take over a second.
   const least = Math.min(
     ...turns.map((from, i) => {
-      const last = i + MOST_WAKE_CHANGES;
+      const last = i + most;
       const waves = Math.floor(last / turns.length);
       return waves + turns[last % turns.length] - from;
     }),
   );
-  return 0.99 * least * colorSize * colorCount;
+  return 0.99 * least * colorCount;
+}
+
+/**
+ * How a Gradient wake can be without flashing, neither beside the boat nor on the map that
+ * it goes over: the smallest its colours can be, in tiles, and how fast they can move back
+ * from the boat at most and at least, in tiles a second. Those that move back stay nearer
+ * to their place on the map. A wake of one colour has nothing that moves.
+ */
+export function gradientWakeLimits(
+  colorSize: number,
+  colorCount: number,
+): { smallest: number; slowest: number; fastest: number } {
+  if (colorCount < 2) return { smallest: 0, slowest: 0, fastest: 0 };
+  const onMap = fastestGradient(colorCount, MOST_MAP_CHANGES);
+  // From here on they can stay as they are behind the boat.
+  const smallest = BOAT_SPEED / onMap;
+  const size = Math.max(smallest, colorSize);
+  const fastest = size * fastestGradient(colorCount, MOST_WAKE_CHANGES);
+  const slowest = Math.max(-fastest, BOAT_SPEED - size * onMap);
+  return { smallest, slowest, fastest };
 }
 
 /** The most changes a second that a Transition wake makes. One colour has none. */
@@ -317,10 +340,11 @@ function wakeReaches(
     return {
       frequency: isIdle ? { isIdle } : { to: fastestTransitionWake(length) },
     };
-  const fastest = fastestGradientWake(value("colorSize"), length);
+  if (isIdle) return { colorSize: { isIdle }, movementSpeed: { isIdle } };
+  const limits = gradientWakeLimits(value("colorSize"), length);
   return {
-    colorSize: { isIdle },
-    movementSpeed: isIdle ? { isIdle } : { from: -fastest, to: fastest },
+    colorSize: { from: limits.smallest },
+    movementSpeed: { from: limits.slowest, to: limits.fastest },
   };
 }
 

@@ -13,7 +13,8 @@
 
 import type { WakeStyle } from "@openfront/shared/EffectSettings";
 import {
-  fastestGradientWake,
+  BOAT_SPEED,
+  gradientWakeLimits,
   GRADIENT_SWING,
   transitionWakeColor,
 } from "../fx-pass/BlastLimits";
@@ -24,10 +25,23 @@ export const WAKE_ROWS = 31;
 const MIDDLE_ROW = 15;
 
 export const WAKE_FRAMES_PER_SECOND = 12;
+/**
+ * From this many screen pixels in a tile a single wake is so large that what flashes in it
+ * counts. Up to there the wakes are as they were designed.
+ */
+export const NEAR_ZOOM = 10;
+/**
+ * From there on, shapes that move back from the boat have a new picture only this often, in
+ * frames, and go on evenly in between: the cells at their edges are others in each picture.
+ */
+export const NEAR_FRAMES = 4;
 
 /** Half tiles in one step. */
 const CELLS_PER_STEP = 0.68;
 const STEPS = 60;
+/** The steps behind the boat that have its middle, and the last column of those. */
+const MIDDLE_STEPS = 6;
+export const MIDDLE_COLUMNS = Math.round(MIDDLE_STEPS * CELLS_PER_STEP);
 /** The rows were drawn closer together than the shapes were worked out. */
 const CELLS_PER_ACROSS = 1.15;
 /** What a tile counts for in the settings that are in tiles. It is 2.94 exactly. */
@@ -69,8 +83,12 @@ interface Drawing {
   /** How many rows from the middle it can reach, without its border. */
   reach(settings: readonly number[]): number;
   hasGlow: boolean;
+  /** Whether all that moves in it is its colours, and its shape stays behind the boat. */
+  isSteady?: true;
+  /** How fast it moves back from the boat, in steps a second. Left out, it doesn't. */
+  drift?(look: WakeLook, isNear: boolean): number;
   /** The shape at a moment. `frame` is the whole number of `seconds` * 12. */
-  at(look: WakeLook, seconds: number, frame: number): Shape;
+  at(look: WakeLook, seconds: number, frame: number, isNear: boolean): Shape;
 }
 
 const TAU = 2 * Math.PI;
@@ -95,17 +113,24 @@ const toCrest = (row: number, age: number) =>
 const gradient: Drawing = {
   reach: () => 7,
   hasGlow: false,
-  at({ colorCount, settings: [colorSize, movementSpeed] }, seconds, frame) {
-    const fastest = fastestGradientWake(colorSize, colorCount);
-    const speed = Math.min(fastest, Math.max(-fastest, movementSpeed));
-    const run = STEPS_PER_TILE * colorSize * colorCount;
-    const moved = STEPS_PER_TILE * speed * seconds;
+  isSteady: true,
+  drift({ colorCount, settings: [colorSize, movementSpeed] }) {
+    const { slowest, fastest } = gradientWakeLimits(colorSize, colorCount);
+    return STEPS_PER_TILE * Math.min(fastest, Math.max(slowest, movementSpeed));
+  },
+  at(look, seconds, frame, isNear) {
+    const { colorCount, settings } = look;
+    const { smallest } = gradientWakeLimits(settings[0], colorCount);
+    const run = STEPS_PER_TILE * Math.max(smallest, settings[0]) * colorCount;
+    const moved = gradient.drift!(look, isNear) * seconds;
     return (step, age) => {
       const wave = Math.cos((TAU * (step - moved)) / run);
       const q = 0.5 + GRADIENT_SWING * wave;
       return (row) => {
-        // It frays towards the end.
-        const noise = mod((step + frame * 2) * 17 + row * 31, 48) / 48;
+        // It frays towards the end. The holes are elsewhere in every picture, which is fine
+        // while they are small. Near by they would flash, so there whole rows end earlier.
+        const at = isNear ? 0 : step + frame * 2;
+        const noise = mod(at * 17 + row * 31, 48) / 48;
         return toCrest(row, age) < 1.05 - 0.46 * age && noise > 0.26 * age
           ? q
           : -1;
@@ -131,6 +156,7 @@ const paddles: Drawing = {
   reach: ([pitch, spread, stroke]) =>
     (2.26 + spread + 0.52 * Math.min(pitch, stroke)) * CELLS_PER_ACROSS,
   hasGlow: true,
+  drift: () => 2 * SHAPE_SPEED,
   at({ settings: [pitch, spread, stroke] }, seconds) {
     return (step, age) => {
       const s = seconds * SHAPE_SPEED - step / 2;
@@ -150,6 +176,7 @@ const foamBeads: Drawing = {
   reach: ([pitch, drift, spray]) =>
     (0.9 * drift + 0.49 * pitch + (spray > 0 ? 1.4 : 0)) * CELLS_PER_ACROSS,
   hasGlow: true,
+  drift: () => 2 * SHAPE_SPEED,
   at({ settings: [pitch, drift, spray] }, seconds) {
     return (step) => {
       const s = seconds * SHAPE_SPEED - step / 2;
@@ -177,6 +204,7 @@ const foamBeads: Drawing = {
 const scales: Drawing = {
   reach: ([, fan]) => (1 + fan) * CELLS_PER_ACROSS,
   hasGlow: true,
+  drift: () => 2 * SHAPE_SPEED,
   at({ settings: [pitch, fan, bow] }, seconds) {
     return (step, age) => {
       const s = seconds * SHAPE_SPEED - step / 2;
@@ -196,6 +224,7 @@ const scales: Drawing = {
 const eddies: Drawing = {
   reach: ([, curl, spread]) => (1.89 + spread + curl) * CELLS_PER_ACROSS,
   hasGlow: true,
+  drift: () => 2 * SHAPE_SPEED,
   at({ settings: [pitch, curl, spread] }, seconds) {
     return (step, age) => {
       const along = mod(seconds * SHAPE_SPEED - step / 2, pitch) - pitch / 2;
@@ -215,12 +244,19 @@ const eddies: Drawing = {
   },
 };
 
+/** Near by, the widest and shortest plait would flash as it goes by any faster. */
+const weaveOf = (weave: number, isNear: boolean) =>
+  isNear ? Math.min(3, weave) : weave;
+
 const plait: Drawing = {
   reach: ([, width]) => (width + 0.71) * CELLS_PER_ACROSS,
   hasGlow: true,
-  at({ settings: [pitch, width, weave] }, seconds) {
+  drift: ({ settings }, isNear) =>
+    2 * (SHAPE_SPEED - weaveOf(settings[2], isNear)),
+  at({ settings: [pitch, width, weave] }, seconds, _, isNear) {
+    const speed = SHAPE_SPEED - weaveOf(weave, isNear);
     return (step) => {
-      const s = seconds * (SHAPE_SPEED - weave) - step / 2;
+      const s = seconds * speed - step / 2;
       const v = width * Math.sin((TAU * s) / pitch) * opened(step);
       return (row) => {
         const y = row / CELLS_PER_ACROSS;
@@ -274,11 +310,15 @@ const split: Drawing = {
 const stepped: Drawing = {
   reach: ([, spread]) => 7 * spread,
   hasGlow: false,
-  at({ settings: [cycleSeconds, spread] }, seconds) {
-    const sway = round(2 * Math.sin((TAU * seconds) / cycleSeconds));
+  at({ settings: [cycleSeconds, spread] }, seconds, _, isNear) {
+    // As a boat goes by, a place on the map has three of these blocks a second. Near by
+    // that is too much flashing, so there they are longer and sway less.
+    const length = isNear ? 12 : 10;
+    const swing = (isNear ? 1 : 2) * Math.sin((TAU * seconds) / cycleSeconds);
+    const sway = round(swing);
     return (step) => {
-      const block = Math.trunc((step + sway) / 10);
-      const isGap = mod(step + sway, 10) >= 8;
+      const block = Math.trunc((step + sway) / length);
+      const isGap = mod(step + sway, length) >= length - 2;
       return (row) => {
         const y = Math.abs(row) / spread;
         if (isGap || y > Math.min(7, 2 + block)) return -1;
@@ -307,6 +347,23 @@ const DRAWINGS: Partial<Record<WakeStyle, Drawing>> = {
 /** Whether a wake is a moving picture. The others are drawn with the boat's line. */
 export const isMovingWake = (style: WakeStyle) => DRAWINGS[style] !== undefined;
 
+/**
+ * How fast to move the picture of a wake back from the boat until there is a new one, in
+ * tiles a second. Otherwise the shapes would go along with the boat for a few steps and then
+ * jump back, and every place on the map that they pass would flash. Shapes that go forward,
+ * or back faster than the boat goes, don't turn round and need no more than this.
+ */
+export function wakeDrift(look: WakeLook, isNear: boolean): number {
+  const steps = DRAWINGS[look.style]!.drift?.(look, isNear) ?? 0;
+  return Math.min(BOAT_SPEED, Math.max(0, (steps * CELLS_PER_STEP) / 2));
+}
+
+/** How many frames a picture of a wake is for. */
+export function framesOfPicture({ style }: WakeLook, isNear: boolean): number {
+  const { drift, isSteady } = DRAWINGS[style]!;
+  return isNear && drift && !isSteady ? NEAR_FRAMES : 1;
+}
+
 /** How far to each side of the route a wake can reach, in tiles. */
 export function wakeReach({ style, settings }: WakeLook): number {
   const { reach, hasGlow } = DRAWINGS[style]!;
@@ -318,13 +375,19 @@ const bare = new Uint8Array(WAKE_COLUMNS * WAKE_ROWS);
 
 /**
  * Draw a wake as it is at a frame into `out`, row by row and from the boat back. For
- * reduced motion, give frame 0 every time.
+ * reduced motion, give frame 0 every time. `isNear` is for a map that is NEAR_ZOOM or
+ * nearer, where some of it is calmer.
  */
-export function drawWake(look: WakeLook, frame: number, out: Uint8Array): void {
+export function drawWake(
+  look: WakeLook,
+  frame: number,
+  out: Uint8Array,
+  isNear = false,
+): void {
   const { at, reach, hasGlow } = DRAWINGS[look.style]!;
   const cells = hasGlow ? bare : out;
   cells.fill(0);
-  const shape = at(look, frame / WAKE_FRAMES_PER_SECOND, frame);
+  const shape = at(look, frame / WAKE_FRAMES_PER_SECOND, frame, isNear);
   const rows = Math.min(MIDDLE_ROW - 1, Math.floor(reach(look.settings)));
   const last = look.colorCount;
   for (let step = 1; step <= STEPS; step++) {
@@ -332,7 +395,7 @@ export function drawWake(look: WakeLook, frame: number, out: Uint8Array): void {
     // Some columns get two steps. The later one goes on top.
     const column = Math.round(step * CELLS_PER_STEP);
     for (let row = -rows; row <= rows; row++) {
-      const isMiddle = step < 7 && row >= -1 && row <= 1;
+      const isMiddle = step <= MIDDLE_STEPS && row >= -1 && row <= 1;
       const q = isMiddle ? 1 : cell(row);
       if (q < 0) continue;
       cells[(row + MIDDLE_ROW) * WAKE_COLUMNS + column] =

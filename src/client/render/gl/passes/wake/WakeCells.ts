@@ -7,7 +7,17 @@
 
 import { SAMPLE_FLOATS } from "../../../frame/SpiralTrails";
 import type { TrailPath } from "../../../frame/TrailPaths";
-import { WAKE_COLUMNS, WAKE_ROWS } from "./WakePatterns";
+import { MIDDLE_COLUMNS, WAKE_COLUMNS, WAKE_ROWS } from "./WakePatterns";
+
+/** How a picture goes on, until there is a new one. */
+export interface Drift {
+  /** How far its shapes have gone back from the boat since its moment, in tiles. */
+  readonly drifted: number;
+  /** The picture after it, if its shapes move at all, and how far they have gone by then. */
+  readonly next: Uint8Array | null;
+  readonly toNext: number;
+}
+const NO_DRIFT: Drift = { drifted: 0, next: null, toNext: 0 };
 
 /** Nothing shows further behind a boat than this. */
 const LENGTH = 21;
@@ -268,6 +278,7 @@ export class WakeCells {
     tickPart: number,
     out: Uint8Array,
     from: number,
+    { drifted, next, toNext }: Drift = NO_DRIFT,
   ): void {
     const { count, places, behind, rows, spots, width } = this;
     const size = width * this.height;
@@ -277,8 +288,19 @@ export class WakeCells {
     for (let i = 0; i < count; i++) {
       if (rows[i] === OUTSIDE || places[i * 3 + 2] >= madeBefore) continue;
       const tiles = behind[i] + moved;
-      const column = Math.max(0, Math.floor(tiles * PER_TILE + 0.5));
-      if (column < WAKE_COLUMNS) cells[spots[i]] = picture[rows[i] + column];
+      let column = Math.max(0, Math.floor(tiles * PER_TILE + 0.5));
+      let shown = picture;
+      // What is under the boat stays with it, and what was there is in the next picture.
+      if (column > MIDDLE_COLUMNS && next !== null) {
+        const firstTile = (MIDDLE_COLUMNS + 0.5) / PER_TILE;
+        let at = tiles - drifted;
+        if (at < firstTile) {
+          shown = next;
+          at = Math.max(firstTile, at + toNext);
+        }
+        column = Math.floor(at * PER_TILE + 0.5);
+      }
+      if (column < WAKE_COLUMNS) cells[spots[i]] = shown[rows[i] + column];
     }
     squarePluses(cells, width, spots, count);
     for (let i = 0; i < count; i++) out[from + i] = cells[spots[i]];

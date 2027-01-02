@@ -18,13 +18,14 @@ import {
   WAKE_TILES,
 } from "../../../../src/client/render/frame/TrailPaths";
 import {
-  fastestGradientWake,
+  gradientWakeLimits,
   transitionWakeColor,
 } from "../../../../src/client/render/gl/passes/fx-pass/BlastLimits";
 import { WakeCells } from "../../../../src/client/render/gl/passes/wake/WakeCells";
 import {
   drawWake,
   isMovingWake,
+  NEAR_ZOOM,
   SOFT_BIT,
   WAKE_COLUMNS,
   WAKE_ROWS,
@@ -515,8 +516,8 @@ describe("at any settings", () => {
     for (const count of [2, 3, 4, 6, 8]) {
       for (const [size, speed] of [
         [2, 40],
-        [2, -40],
         [5, 40],
+        [5, -40],
         [50, 40],
       ]) {
         const seen = Array.from({ length: 120 }, (_, frame) =>
@@ -525,7 +526,9 @@ describe("at any settings", () => {
         let changing = 0;
         for (let i = 0; i < seen[0].length; i++) {
           const cells = seen.map((picture) => picture[i]);
-          // Empty, or frayed there. In a column of two steps, fraying shows the other.
+          // Empty, or frayed there: left out on purpose. The fraying changes faster than this,
+          // but in single cells, too few and too far apart to flash (see WakePatterns).
+          // In a column of two steps, fraying shows the other.
           if (cells.includes(0) || STEPS_IN[i % WAKE_COLUMNS] > 1) continue;
           const frames = cells.flatMap((cell, frame) =>
             frame > 0 && cell !== cells[frame - 1] ? [frame] : [],
@@ -535,6 +538,145 @@ describe("at any settings", () => {
             expect(frames[n] - frames[n - 3]).toBeGreaterThanOrEqual(12);
         }
         expect(changing).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  /**
+   * What each place on the map shows, by the frames of a screen, while a boat goes by at a
+   * tile a tick: 0 for nothing, or the number of a colour and one more.
+   */
+  function seenOnMap(
+    style: WakeStyle,
+    count: number,
+    own: object = {},
+    zoom = 4,
+  ) {
+    const wakes = { 1: wake(style, count, own) };
+    const { pass, state, clock } = setup(wakes);
+    const paths = new TrailPaths<BoatPathUse>(MAP, "boat", WAKE_TILES);
+    paths.setLook(1, "wake");
+    const places = new Map<string, number[]>();
+    const TICKS = 70;
+    for (let tick = 0, frame = 0; tick < TICKS; tick++) {
+      const pos = 50 * MAP + 20 + tick;
+      const boat = { id: 1, unitType: UT_TRANSPORT, ownerID: 1, pos };
+      paths.update(new Map([[1, boat as UnitState]]), [1], tick);
+      clock.ms = tick * 100;
+      pass.update(paths.getPaths());
+      for (let k = 0; k < 6; k++, frame++) {
+        clock.ms = tick * 100 + (k * 100) / 6;
+        pass.draw(EVERYTHING, zoom);
+        state.colors.forEach((color, i) => {
+          if (color === 0) return;
+          const key = `${state.places[i * 5]},${state.places[i * 5 + 1]}`;
+          const seen = places.get(key) ?? new Array(TICKS * 6).fill(0);
+          seen[frame] = color & 15;
+          places.set(key, seen);
+        });
+      }
+    }
+    return places;
+  }
+  /** How many changes each place has in its busiest second, from colour to colour. */
+  function mostChanges(places: Map<string, number[]>): number[] {
+    return [...places.values()].map((seen) => {
+      let last = 0;
+      const frames: number[] = [];
+      seen.forEach((color, frame) => {
+        if (color === 0) return;
+        if (last !== 0 && color !== last) frames.push(frame);
+        last = color;
+      });
+      const inSecond = (from: number) =>
+        frames.filter((at) => at >= from && at - from < 60).length;
+      return Math.max(0, ...frames.map(inSecond));
+    });
+  }
+
+  // With colours that take turns, light and dark, six are three flashes.
+  it("changes a place on the map six times a second at most, as a Gradient goes by", () => {
+    for (const count of [2, 3, 4, 6, 8]) {
+      for (const [colorSize, movementSpeed] of [
+        [2, 0],
+        [2, 40],
+        [2, -40],
+        [5, 5],
+        [5, 40],
+        [5, -40],
+      ]) {
+        const own = { colorSize, movementSpeed };
+        const seen = seenOnMap("wakeGradient", count, own, NEAR_ZOOM);
+        const most = mostChanges(seen);
+        const what = `${count} colours of ${colorSize} at ${movementSpeed}`;
+        expect(Math.max(...most), what).toBeGreaterThan(0);
+        // At the edge of a colour a cell can go there and back once more, by rounding.
+        const over = most.filter((changes) => changes > 6).length / most.length;
+        expect(over, what).toBeLessThan(0.02);
+      }
+    }
+  });
+
+  /** The share of all places that flash more than three times in some second. */
+  function flashing(places: Map<string, number[]>): number {
+    let fast = 0;
+    for (const seen of places.values()) {
+      // There or not, whatever its colour: each time it comes is a flash.
+      const comes = seen.flatMap((color, frame) =>
+        frame > 0 && color !== 0 && seen[frame - 1] === 0 ? [frame] : [],
+      );
+      if (comes.some((from, i) => comes[i + 3] - from < 60)) fast++;
+    }
+    return fast / places.size;
+  }
+
+  // Its pictures come twelve times a second and the boat goes on forty times. Shapes that
+  // only moved with a new picture would go back and forth on the map all the time.
+  it.each(MOVING)(
+    "leaves the shapes of %s in their place on the map",
+    (style) => {
+      const far = flashing(seenOnMap(style, 4));
+      const near = flashing(seenOnMap(style, 4, {}, NEAR_ZOOM));
+      // The blocks of Steps are behind the boat and go on with it: as designed, a place has
+      // three a second.
+      if (style === "wakeStepped") {
+        expect(far).toBeGreaterThan(0.5);
+        expect(near).toBeLessThan(0.1);
+        return;
+      }
+      expect(far).toBeLessThan(0.1);
+      expect(near).toBeLessThan(0.02);
+    },
+  );
+
+  // These flashed the most in a search through the ends of every setting.
+  it.each<[WakeStyle, object]>([
+    ["wakeGradient", { colorSize: 50, movementSpeed: -40 }],
+    ["wakeGradient", { colorSize: 50, movementSpeed: 40 }],
+    ["wakeScales", { pitch: 3, fan: 9, bow: 7 }],
+    ["wakePlait", { pitch: 9, width: 5, weave: 4 }],
+  ])("flashes little close up, also as %s with %o", (style, own) => {
+    const share = flashing(seenOnMap(style, 2, own, NEAR_ZOOM));
+    expect(share).toBeLessThan(0.05);
+  });
+
+  it("is as designed up to zoom 10, and calmer in part from there", () => {
+    const shownAt = (style: WakeStyle, zoom: number, frame: number) => {
+      const { pass, state, clock } = setup({ 1: wake(style) });
+      clock.ms = (frame * 1000) / 12;
+      pass.update([straightPath(1)]);
+      // In the same pass before: it has to change with the zoom.
+      pass.draw(EVERYTHING, zoom === 4 ? 20 : 4);
+      pass.draw(EVERYTHING, zoom);
+      return state.colors;
+    };
+    for (const style of MOVING) {
+      for (const frame of [0, 4, 12]) {
+        const designed = shownAt(style, 4, frame);
+        expect(shownAt(style, NEAR_ZOOM - 0.1, frame), style).toEqual(designed);
+        if (style === "wakeStepped" || style === "wakeGradient")
+          expect(shownAt(style, NEAR_ZOOM, frame)).not.toEqual(designed);
+        else expect(shownAt(style, NEAR_ZOOM, frame), style).toEqual(designed);
       }
     }
   });
@@ -551,8 +693,12 @@ describe("at any settings", () => {
         const limits = (colors: string[]) =>
           limitsOf("wakeGradient", colors, { colorSize: size }).movementSpeed;
         const { min, max, hasEffect } = limits(COLORS.slice(0, count));
-        const most = Math.min(40, fastestGradientWake(size, count));
-        expect([min, max, hasEffect]).toEqual([-most, most, true]);
+        const { slowest, fastest } = gradientWakeLimits(size, count);
+        expect([min, max]).toEqual([
+          Math.max(-40, slowest),
+          Math.min(40, fastest),
+        ]);
+        expect(hasEffect).toBe(true);
         // The drawing stops at the same speed, and not before.
         const at = (speed: number) =>
           [7, 30, 55].map((frame) => gradientAt(frame, count, size, speed));
@@ -567,13 +713,13 @@ describe("at any settings", () => {
     expect(limitsOf("wakeGradient", [...COLORS, ...COLORS])).toEqual(
       limitsOf("wakeGradient", COLORS),
     );
-    // The default speed is never held back.
-    for (const count of [2, 4, 8]) {
-      const { max } = limitsOf(
-        "wakeGradient",
-        COLORS.slice(0, count),
-      ).movementSpeed;
-      expect(max).toBeGreaterThanOrEqual(5);
+    // The defaults are never held back.
+    for (const count of [2, 3, 4, 5, 6, 7, 8]) {
+      const limits = limitsOf("wakeGradient", COLORS.slice(0, count));
+      for (const { key, default: usual } of settingsOf("wakeGradient")) {
+        expect(limits[key].min).toBeLessThanOrEqual(usual as number);
+        expect(limits[key].max).toBeGreaterThanOrEqual(usual as number);
+      }
     }
     // With one colour nothing moves.
     const { movementSpeed, colorSize } = limitsOf("wakeGradient", ["#fff"]);
@@ -581,6 +727,28 @@ describe("at any settings", () => {
       false,
       false,
     ]);
+  });
+
+  it("tells the editor how small a Gradient's colours can be", () => {
+    for (const count of [2, 3, 4, 5, 6, 7, 8]) {
+      const colors = COLORS.slice(0, count);
+      const limits = (colorSize: number, movementSpeed: number) =>
+        limitsOf("wakeGradient", colors, { colorSize, movementSpeed });
+      const { smallest } = gradientWakeLimits(2, count);
+      const { min, hasEffect } = limits(2, 0).colorSize;
+      expect([min, hasEffect]).toEqual([Math.max(2, smallest), true]);
+      // The drawing stops there too, and larger ones still differ.
+      const at = (size: number) =>
+        [7, 30, 55].map((frame) => gradientAt(frame, count, size, 0));
+      expect(at(2)).toEqual(at(Math.max(2, smallest)));
+      expect(at(min + 1)).not.toEqual(at(min));
+      // A wake that stands still behind its boat is always possible.
+      for (const size of [2, 5, 50]) {
+        const { movementSpeed } = limits(size, 0);
+        expect(movementSpeed.min).toBeLessThanOrEqual(0);
+        expect(movementSpeed.max).toBeGreaterThan(0);
+      }
+    }
   });
 
   /** The colour of a crest, some way behind the boat, in each frame. */
@@ -1124,10 +1292,11 @@ describe("the draw call", () => {
       return drawn.mock.calls.length;
     };
     pass.update(boats(12, 6));
-    expect([0, 10, 100].map(drawnAt)).toEqual([4, 0, 4]);
+    // Each comes with the one after it, so the first time there are twice as many.
+    expect([0, 10, 100].map(drawnAt)).toEqual([8, 0, 4]);
     // Also after the palette was sent again, with somebody else's effects changed.
     pass.setEffects(effects);
-    expect([110, 120].map(drawnAt)).toEqual([4, 0]);
+    expect([110, 120].map(drawnAt)).toEqual([8, 0]);
   });
 
   it("uploads nothing again while nothing changes", () => {
