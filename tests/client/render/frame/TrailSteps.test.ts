@@ -205,6 +205,52 @@ describe("trail steps", () => {
     expect(left.length).toBe(1); // its first tile
   });
 
+  it("leave nothing of the path that a boat had before it jumped", () => {
+    const w = world();
+    w.boats.setLook(OWNER, true);
+    // Three boats. The third goes, so a lower slot is free by the time of the jump.
+    w.tick({ 3: [10, 150] }, UT_TRANSPORT);
+    w.tick({ 3: [11, 150], 2: [40, 45], 1: [30, 50] }, UT_TRANSPORT);
+    for (let i = 1; i <= 40; i++)
+      w.tick({ 2: [40, 45 + Math.min(i, 30)], 1: [30 + i, 50] }, UT_TRANSPORT);
+    const before = w.boats.get(1)!.slot;
+    expect(w.at([40, 50])).toEqual([before, 10]);
+    w.tick({ 2: [40, 75], 1: [90, 50] }, UT_TRANSPORT);
+    expect(w.boats.get(1)!.slot).toBeLessThan(before);
+    w.tick({ 2: [40, 75], 1: [91, 50] }, UT_TRANSPORT);
+    expect(w.at([91, 50])).toEqual([w.boats.get(1)!.slot, 1]);
+
+    // Another boat gets the old slot, and goes over the line from before the jump.
+    w.tick({ 2: [40, 75], 1: [91, 50], 4: [45, 45] }, UT_TRANSPORT);
+    expect(w.boats.get(4)!.slot).toBe(before);
+    for (let i = 1; i <= 10; i++)
+      w.tick({ 2: [40, 75], 1: [91, 50], 4: [45, 45 + i] }, UT_TRANSPORT);
+    const steps = w.trails.getTrailSteps()!;
+    const ofTheFourth = () =>
+      [...steps.refs()].filter((ref) => steps.slotAt(ref) === before);
+    const line = Array.from({ length: 11 }, (_, i) => ref([45, 45 + i]));
+    expect(ofTheFourth().sort((a, b) => a - b)).toEqual(line);
+
+    // The one that jumped lands: nothing of it is left, and nothing of others is gone.
+    w.tick({ 2: [40, 75], 4: [45, 55] }, UT_TRANSPORT);
+    expect(w.at([40, 50])).toEqual([0, 0]);
+    expect(w.trails.getTrailState()[ref([40, 50])]).toBe(OWNER);
+    expect(ofTheFourth().sort((a, b) => a - b)).toEqual(line);
+  });
+
+  it("start again at 0 after a jump, also in the same slot", () => {
+    const w = world();
+    w.boats.setLook(OWNER, true);
+    for (let i = 0; i <= 20; i++) w.tick({ 1: [30 + i, 50] }, UT_TRANSPORT);
+    w.tick({ 1: [90, 50] }, UT_TRANSPORT);
+    w.tick({ 1: [91, 50] }, UT_TRANSPORT);
+    expect(w.boats.get(1)!.slot).toBe(FIRST_BOAT_SLOT);
+    expect(w.at([91, 50])).toEqual([FIRST_BOAT_SLOT, 1]);
+    // No tile is further along the path than the boat is.
+    expect(w.at([45, 50])).toEqual([0, 0]);
+    expect(w.trails.getTrailState()[ref([45, 50])]).toBe(OWNER);
+  });
+
   it("are cleared where another line goes over them", () => {
     const w = world();
     w.tick({ 1: [10, 50] });

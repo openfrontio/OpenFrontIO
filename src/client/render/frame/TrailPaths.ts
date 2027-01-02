@@ -226,8 +226,8 @@ export class TrailPaths<Look = unknown> {
       // UnitPass moves a missile from lastPos to pos, so its trail ends at lastPos.
       const end = this.kind === "nuke" ? unit.lastPos : unit.pos;
       let path = this.byId.get(id);
-      // Its line from before the jump keeps the slot, so for that part the distances are
-      // wrong if the new path gets the same one.
+      // TrailManager takes the line from before the jump out of the old path, as another
+      // can get its slot at once.
       if (path && (path.gone || this.isJump(path.end, end))) {
         this.drop(path);
         path = undefined;

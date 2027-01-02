@@ -42,6 +42,7 @@ interface UnitTrail {
   tiles: Set<number>;
   lastPosStamped: number; // tile ref of the last position we stamped
   slot: number; // of its path, or 0 without one
+  serial: number; // of that path, or 0
 }
 
 export class TrailManager {
@@ -135,7 +136,13 @@ export class TrailManager {
       let trail = this.unitTrails.get(id);
       if (!trail) {
         const value = unit.ownerID | (isNuke ? NUKE_TRAIL_BIT : 0);
-        trail = { value, tiles: new Set(), lastPosStamped: -1, slot: 0 };
+        trail = {
+          value,
+          tiles: new Set(),
+          lastPosStamped: -1,
+          slot: 0,
+          serial: 0,
+        };
         this.unitTrails.set(id, trail);
       }
       // Smoothed nukes render lastPos→pos interpolated per frame (UnitPass);
@@ -143,7 +150,12 @@ export class TrailManager {
       // rendered missile.
       const head = isNuke ? unit.lastPos : unit.pos;
       const path = (isNuke ? paths : boatPaths)?.get(id);
-      trail.slot = path?.slot ?? 0;
+      const serial = path?.serial ?? 0;
+      if (serial !== trail.serial) {
+        this.leavePath(trail);
+        trail.serial = serial;
+        trail.slot = path?.slot ?? 0;
+      }
       if (path) this.makeSteps();
       if (trail.lastPosStamped === -1) {
         // First sighting — just stamp the current head
@@ -168,6 +180,18 @@ export class TrailManager {
         else if (trail.slot > 0 && this.trailSteps!.slotAt(ref) === trail.slot)
           this.stamp(ref, this.trailState[ref], 0, 0);
       }
+    }
+  }
+
+  /**
+   * The unit jumped and has another path now, or none. Its old one can't be told from the
+   * next path with that slot, so its line stays as one without a path.
+   */
+  private leavePath(trail: UnitTrail): void {
+    if (trail.slot === 0) return;
+    for (const ref of trail.tiles) {
+      if (this.trailSteps!.slotAt(ref) === trail.slot)
+        this.stamp(ref, this.trailState[ref], 0, 0);
     }
   }
 
