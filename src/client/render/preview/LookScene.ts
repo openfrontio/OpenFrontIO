@@ -6,10 +6,15 @@
  *
  * It reuses the single-cosmetic preview scenes (PreviewAnimationTicker), run
  * side by side: the buildings and the rail loop stand in the player's own
- * territory, the transport and the warship patrol the bay to the south, and
- * a nuke flies from the player's land into a neighbour's.
+ * territory, the transport and the warship patrol the bay to the south (with
+ * the boat wakes on, the transport lands there instead), and a nuke flies from
+ * the player's land into a neighbour's.
+ *
+ * For the wakes it goes by BOAT_WAKES_LIVE. A renderer that turns them on for itself
+ * (newBoatWakes) must not show a look: the boat would keep its patrol.
  */
 
+import { BOAT_WAKES_LIVE } from "@openfront/shared/EffectSettings";
 import { SAMPLE_FLOATS, type SpiralParams } from "../frame/SpiralTrails";
 import { calculateExplosionDurationMs } from "../gl/passes/fx-pass";
 import renderSettings from "../gl/render-settings.json";
@@ -27,6 +32,7 @@ import {
   PreviewAnimationTicker,
 } from "./PreviewAnimationTicker";
 import {
+  PREVIEW_CROSSING,
   PREVIEW_MAP_H,
   PREVIEW_MAP_W,
   PREVIEW_RAIL_STATIONS,
@@ -78,10 +84,9 @@ export const LOOK_ANCHORS = {
     x: PREVIEW_RAIL_STATIONS.factory.x,
     y: PREVIEW_RAIL_STATIONS.factory.y + 15,
   },
-  transportShipTrail: {
-    x: PREVIEW_SCENE.ocean.x,
-    y: PREVIEW_SCENE.ocean.y + 24,
-  },
+  transportShipTrail: BOAT_WAKES_LIVE
+    ? { x: PREVIEW_CROSSING.from.x + 18, y: PREVIEW_CROSSING.from.y }
+    : { x: PREVIEW_SCENE.ocean.x, y: PREVIEW_SCENE.ocean.y + 24 },
   warship: {
     x: PREVIEW_SCENE.ocean.x + WARSHIP_OFFSET.dx,
     y: PREVIEW_SCENE.ocean.y - 24,
@@ -120,7 +125,9 @@ export const LOOK_FOCUS: Readonly<Record<string, LookBounds>> = {
   train: { minX: 470, minY: 352, maxX: 572, maxY: 408 },
   railroad: { minX: 470, minY: 352, maxX: 572, maxY: 408 },
   // The transport and the warship each patrol a 48-tile square of the bay.
-  transportShipTrail: { minX: 368, minY: 568, maxX: 432, maxY: 632 },
+  transportShipTrail: BOAT_WAKES_LIVE
+    ? { minX: 414, minY: 470, maxX: 462, maxY: 516 }
+    : { minX: 368, minY: 568, maxX: 432, maxY: 632 },
   warship: { minX: 468, minY: 568, maxX: 532, maxY: 632 },
   nukeTrail: { minX: 505, minY: 270, maxX: 780, maxY: 495 },
   atom: { minX: 590, minY: 270, maxX: 790, maxY: 430 },
@@ -160,6 +167,15 @@ export function buildLookTileState(terrainBytes: Uint8Array): Uint16Array {
   return tiles;
 }
 
+/**
+ * The camera's box of the transport reaches up into that of the buildings. All of it that
+ * is sea is for a click on the transport. On the land above, the SAM's icon goes a few
+ * tiles into the box, and no boat gets further than the first tile of it.
+ */
+const TRANSPORT_CLICKS: LookBounds = BOAT_WAKES_LIVE
+  ? { ...LOOK_FOCUS.transportShipTrail, minY: PREVIEW_CROSSING.to.y + 1 }
+  : LOOK_FOCUS.transportShipTrail;
+
 const inside = (b: LookBounds, x: number, y: number) =>
   x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
 
@@ -170,12 +186,8 @@ const inside = (b: LookBounds, x: number, y: number) =>
  */
 export function lookPartAt(x: number, y: number, owner: number): string | null {
   // The small things first: they sit on top of the land.
-  for (const part of [
-    "structures",
-    "train",
-    "transportShipTrail",
-    "warship",
-  ] as const) {
+  if (inside(TRANSPORT_CLICKS, x, y)) return "transportShipTrail";
+  for (const part of ["structures", "train", "warship"] as const) {
     if (inside(LOOK_FOCUS[part], x, y)) return part;
   }
   if (owner === LOOK_ENEMY_OWNER_ID) return "atom";
@@ -221,7 +233,11 @@ export class LookAnimationTicker {
       },
       {
         ticker: new PreviewAnimationTicker(
-          { mode: "WARSHIP_BOAT_TRAIL", cosmeticUnitType: UT_TRANSPORT },
+          {
+            mode: "WARSHIP_BOAT_TRAIL",
+            cosmeticUnitType: UT_TRANSPORT,
+            crosses: BOAT_WAKES_LIVE,
+          },
           startTime,
         ),
         dx: 0,

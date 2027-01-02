@@ -75,6 +75,7 @@ function mountCosmeticPreview(
   canvas.reuseScene = true;
   // Artists preview styles before players see them.
   canvas.redrawnExplosions = true;
+  canvas.newBoatWakes = true;
   let mounted = false;
   // Terminal: reattaching the canvas would start a new WebGL context and
   // clear whatever the host has put in `host` since.

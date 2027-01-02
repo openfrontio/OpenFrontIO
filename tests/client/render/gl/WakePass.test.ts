@@ -49,10 +49,12 @@ import {
 } from "../../../../src/client/render/gl/utils/ColorUtils";
 import type { PaletteEffectAttributes } from "../../../../src/client/render/gl/utils/EffectPalette";
 import { writePlayerEffects } from "../../../../src/client/render/gl/utils/PlayerPalette";
+import { boatWakeStill } from "../../../../src/client/render/preview/BoatWakeStill";
 import {
   UT_TRANSPORT,
   type UnitState,
 } from "../../../../src/client/render/types";
+import { placesOf } from "../../WakeStillPlaces";
 import films from "./fixtures/wake-patterns.json";
 import { pixelShader } from "./runBlastShader";
 
@@ -1844,5 +1846,111 @@ describe("in the game", () => {
     const settings: RenderSettings = again.createRenderSettings();
     expect(settings.mapOverlay.boatWakes).toBe(false);
     vi.doUnmock(path);
+  });
+});
+
+/** A card has to show what a match does: BoatWakeStill.ts has its own way to get there. */
+describe("on a card", () => {
+  const CARD_FRAMES = 72;
+  /**
+   * Finds the moment of a match that is on the card of a wake, and returns the places
+   * that differ even so. Null if it is none of its first six seconds.
+   */
+  function compare(attributes: PaletteEffectAttributes) {
+    const still = boatWakeStill(attributes)!;
+    const card = placesOf(still);
+    // Longer bands are squeezed on a card, or some of the colours would be out of view.
+    const { colors, colorSize } = attributes as unknown as {
+      colors: string[];
+      colorSize?: number;
+    };
+    const most = Math.floor(32 / colors.length);
+    const drawn = setup({
+      1:
+        colorSize !== undefined && colorSize > most
+          ? ({ ...attributes, colorSize: most } as typeof attributes)
+          : attributes,
+    });
+    const { pass, state, clock } = drawn;
+    const paths = new TrailPaths<true>(MAP, "boat", WAKE_TILES);
+    paths.setLook(1, true);
+    const head = { x: 100, y: 100 };
+    for (let x = head.x - 30, tick = 0; x <= head.x; x++, tick++) {
+      const pos = head.y * MAP + x;
+      const unit = { id: 1, unitType: UT_TRANSPORT, ownerID: 1, pos };
+      paths.update(new Map([[1, unit as UnitState]]), [1], tick);
+    }
+    const left = head.x - still.boat.x;
+    const top = head.y - still.boat.y;
+
+    /** The places where a card and a match don't have the same colour and strength. */
+    const differences = (): string[] => {
+      const { at, cells } = drawnBy(drawn);
+      const sent = new Map<string, string>();
+      for (const [[x, y]] of cells.values()) {
+        const found = at(x, y);
+        if (found === null || found[1] === 0) continue;
+        const look = `${COLORS[found[0]]} ${found[1].toFixed(3)}`;
+        // A cell is half a tile, so it has four of the card's places.
+        for (const dx of [-0.125, 0.125])
+          for (const dy of [-0.125, 0.125]) {
+            const place = [x + dx - left, y + dy - top];
+            if (place.every((p) => p > 0 && p < still.tiles))
+              sent.set(place.join(), look);
+          }
+      }
+      const shown = new Map(
+        [...card].map(([place, { color, opacity }]) => [
+          place,
+          `${color} ${opacity.toFixed(3)}`,
+        ]),
+      );
+      return [...new Set([...sent.keys(), ...shown.keys()])].filter(
+        (place) => sent.get(place) !== shown.get(place),
+      );
+    };
+    /** Which places have a colour, to find the card's frame without the shader. */
+    const outline = (colors: Iterable<string>) => [...colors].sort().join(" ");
+    const cardOutline = outline(
+      [...card].map(([place, { color }]) => `${place} ${color}`),
+    );
+    const sentOutline = () => {
+      const places: string[] = [];
+      state.colors.forEach((color, i) => {
+        const [x, y, made] = state.places.subarray(i * 5, i * 5 + 3);
+        // Nothing is left to see of what is older.
+        if (color === 0 || made >= 20.25) return;
+        const hex = COLORS[(color & ~SOFT_BIT) - 1];
+        for (const dx of [-0.125, 0.125])
+          for (const dy of [-0.125, 0.125]) {
+            const place = [x + dx - left, y + dy - top];
+            if (place.every((p) => p > 0 && p < still.tiles))
+              places.push(`${place.join()} ${hex}`);
+          }
+      });
+      return outline(places);
+    };
+
+    for (let frame = 0; frame < CARD_FRAMES; frame++) {
+      clock.ms = (frame * 1000) / 12;
+      // Where the boat is at the start of a tick.
+      pass.update([...paths.getPaths()]);
+      pass.draw(EVERYTHING, 8);
+      if (sentOutline() === cardOutline) return differences();
+    }
+    return null;
+  }
+
+  it.each(MOVING)("is %s as in a match, to the last cell", (style) => {
+    const atEnds = settingsOf(style).flatMap((s) =>
+      [s.min as number, s.max as number].map((value) =>
+        wake(style, 4, { [s.key]: value }),
+      ),
+    );
+    for (const attributes of [
+      ...[1, 2, 3, 5, 8].map((count) => wake(style, count)),
+      ...atEnds,
+    ])
+      expect(compare(attributes), JSON.stringify(attributes)).toEqual([]);
   });
 });

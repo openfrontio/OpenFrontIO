@@ -7,11 +7,16 @@ import {
   effectStyle,
   isKnobStyle,
   isPixelsStyle,
+  isWakeStyle,
   perBomb,
 } from "@openfront/shared/EffectSettings";
 import type { PreviewBlasts } from "../../cosmetic-preview/api";
+import { prefersReducedMotion } from "../../utilities/ReducedMotion";
 import { teamPattern } from "../../view/TeamPattern";
 import type { SpiralParams } from "../frame/SpiralTrails";
+import { TRAIL_STEP_BIT } from "../frame/TrailManager";
+import { FIRST_BOAT_SLOT } from "../frame/TrailPaths";
+import { TrailSteps } from "../frame/TrailSteps";
 import { Camera } from "../gl/Camera";
 import { initGL } from "../gl/initGL";
 import { BorderComputePass } from "../gl/passes/BorderComputePass";
@@ -24,6 +29,7 @@ import { StructurePass } from "../gl/passes/StructurePass";
 import { TerrainPass } from "../gl/passes/TerrainPass";
 import { TrailPass } from "../gl/passes/TrailPass";
 import { UnitPass } from "../gl/passes/UnitPass";
+import { isMovingWake } from "../gl/passes/wake/WakePatterns";
 import { applyGraphicsOverrides } from "../gl/RenderOverrides";
 import { createRenderSettings, RenderSettings } from "../gl/RenderSettings";
 import {
@@ -91,6 +97,7 @@ import {
   PreviewAnimationSnapshot,
   PreviewAnimationTicker,
 } from "./PreviewAnimationTicker";
+import { PreviewBoatWakes } from "./PreviewBoatWakes";
 import {
   getPreviewRailLoop,
   PREVIEW_MAP_H,
@@ -152,6 +159,9 @@ const MAX_CLOSE_SHARE = 0.9;
  * in a small one, the zoom at which a match hides them.
  */
 const FITTED_RAIL_MIN_ZOOM = 1;
+
+/** The effect palette's block for the trails of boats. */
+const BOAT_TRAIL_BLOCK = 0;
 
 /** Simulated tick length — units advance and flicker once per tick, as in a match. */
 const PREVIEW_TICK_MS = 100;
@@ -239,6 +249,10 @@ export class CosmeticPreviewRenderer {
   private effectTex: WebGLTexture;
   private trailTex: WebGLTexture;
   private liveTrailData = new Uint16Array(PREVIEW_MAP_W * PREVIEW_MAP_H);
+  /** How far along its path each tile of a line is, as TrailManager has it in a match. */
+  private liveTrailSteps: TrailSteps | null = null;
+  /** Whether the boats have a wake, and so a line that changes on the way back. */
+  private hasWakeLine = false;
   private lastActiveTrailIndices: number[] = [];
   private effectBuffer = new Float32Array(
     getPaletteSize() * MAX_TRAIL_COLORS * EFFECT_PALETTE_BLOCKS * 4,
@@ -249,6 +263,8 @@ export class CosmeticPreviewRenderer {
   private territoryPass: PreviewTerritoryPass;
   private railroadPass: RailroadPass;
   private unitPass: UnitPass;
+  /** Null without a moving boat wake. */
+  private boatWakes: PreviewBoatWakes | null = null;
   private structurePass: StructurePass;
   private trailPass: TrailPass;
   private spiralPass: SpiralRibbonPass;
@@ -313,9 +329,13 @@ export class CosmeticPreviewRenderer {
     private readonly map: PreviewMapData,
     /**
      * For the cosmetic-preview package: the new explosion styles, which the game
-     * may not show yet, drawn simpler far out as in a match.
+     * may not show yet, drawn simpler far out as in a match, and the boat wakes,
+     * which it may not show yet either.
      */
-    options: { redrawnExplosions?: boolean } = {},
+    options: {
+      redrawnExplosions?: boolean;
+      newBoatWakes?: boolean;
+    } = {},
   ) {
     const glRes = initGL(canvas, {
       alpha: false,
@@ -329,6 +349,7 @@ export class CosmeticPreviewRenderer {
     applyGraphicsOverrides(this.settings, {});
     this.railMinZoom = this.settings.railroad.railMinZoom;
     if (options.redrawnExplosions) this.settings.fx.redrawnExplosions = true;
+    if (options.newBoatWakes) this.settings.mapOverlay.boatWakes = true;
     this.camera = new Camera(PREVIEW_MAP_W, PREVIEW_MAP_H);
 
     this.paletteTex = this.createPaletteTexture();
@@ -440,6 +461,7 @@ export class CosmeticPreviewRenderer {
       this.paletteTex,
       this.effectTex,
       this.settings,
+      prefersReducedMotion,
     );
     this.trailPass.setLiveRef(this.liveTrailData);
 
@@ -457,9 +479,8 @@ export class CosmeticPreviewRenderer {
     );
 
     this.clockMs = performance.now();
-    this.colorsFromMs = this.clockMs;
     this.fxPass.setTimeFn(this.clock);
-    for (const pass of this.colorPasses()) pass.setTimeFn(this.clock);
+    this.countFrom(this.clockMs);
     this.ticker = new PreviewAnimationTicker({ mode: "SKIN" }, this.clockMs);
 
     this.applyCameraPreset("SKIN");
@@ -475,6 +496,7 @@ export class CosmeticPreviewRenderer {
       this.trailPass,
       this.spiralPass,
       this.railroadPass,
+      ...(this.boatWakes ? [this.boatWakes] : []),
     ];
   }
 
@@ -559,7 +581,12 @@ export class CosmeticPreviewRenderer {
    */
   updateCosmetic(config: CosmeticPreviewConfig): PreviewUpdateKind {
     if (this.isDisposed) return "reframe";
-    const kind = previewUpdateKind(this.currentConfig ?? null, config);
+    const before = this.currentConfig ?? null;
+    // A boat that lands has another way to go, and another view of it.
+    const kind =
+      this.crosses(before) === this.crosses(config)
+        ? previewUpdateKind(before, config)
+        : "reframe";
     if (kind === "inPlace" && this.ticker instanceof PreviewAnimationTicker) {
       this.currentConfig = config;
       this.applyAppearance(config);
@@ -698,6 +725,7 @@ export class CosmeticPreviewRenderer {
             startsAtImpact: this.isCloseUp(),
             spiralParams: this.spiralParams(config),
             patrolAt: this.isFitted() ? PREVIEW_SCENE.bay : undefined,
+            crosses: this.crosses(config),
           },
           sceneMs,
         ),
@@ -710,6 +738,7 @@ export class CosmeticPreviewRenderer {
     startMs = performance.now(),
   ) {
     this.ticker = ticker(this.clockMs);
+    this.boatWakes?.reset();
     this.lastRenderMs = startMs;
   }
 
@@ -796,12 +825,27 @@ export class CosmeticPreviewRenderer {
     this.reframeAfter(() => (this.hasDistances = true));
   }
 
-  /** Whether this scene is fitted to the picture. A team game always is. */
+  /**
+   * Whether this scene is fitted to the picture. A team game always is, and so is a
+   * boat on its way to land.
+   */
   private isFitted(): boolean {
     return (
       this.look === null &&
-      (this.hasDistances || this.teams !== null) &&
+      (this.hasDistances ||
+        this.teams !== null ||
+        this.crosses(this.currentConfig)) &&
       isFittedMode(this.currentMode)
+    );
+  }
+
+  /** Whether a scene is a boat with one of the wakes, which turns once and lands. */
+  private crosses(config?: CosmeticPreviewConfig | null): boolean {
+    return (
+      this.settings.mapOverlay.boatWakes &&
+      config?.effectAttributes !== undefined &&
+      this.effectBlock(config) === BOAT_TRAIL_BLOCK &&
+      isWakeStyle(config.effectAttributes.type)
     );
   }
 
@@ -1079,6 +1123,7 @@ export class CosmeticPreviewRenderer {
     }
     this.fxPass.tick();
     this.fxPass.drawOffscreen(camMat, this.camera.zoom);
+    const hasTrails = this.sendTrails(snapshot);
 
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     // In-game ocean clear color
@@ -1105,46 +1150,136 @@ export class CosmeticPreviewRenderer {
       this.railroadPass.draw(camMat, this.camera.zoom);
     }
 
-    this.renderTrails(snapshot, camMat);
+    this.renderTrails(snapshot, camMat, hasTrails);
     this.renderUnits(snapshot, camMat, sceneMs);
 
     this.fxPass.draw(camMat, this.camera.zoom);
   }
 
+  private getTrailSteps(): TrailSteps {
+    return (this.liveTrailSteps ??= new TrailSteps());
+  }
+
   /**
-   * Renders boat wakes and missile trails using WebGL trail pass.
-   * Optimizes CPU throughput by clearing only previously modified indices
-   * rather than re-zeroing the entire 512x512 buffer on every frame.
+   * Hand TrailPass the rows of the trails that changed. Without distances it gets the
+   * whole map: two pictures of that in every frame would be a lot for a phone.
    */
-  private renderTrails(
-    snapshot: PreviewAnimationSnapshot,
-    camMat: Float32Array,
-  ): void {
+  private uploadTrails(first: number, last: number): void {
+    const { trailPass, liveTrailData, liveTrailSteps } = this;
+    if (liveTrailSteps)
+      trailPass.applyLiveDelta(
+        liveTrailData,
+        first,
+        last,
+        undefined,
+        liveTrailSteps,
+      );
+    else trailPass.setLiveRef(liveTrailData, liveTrailSteps);
+    liveTrailSteps?.clearChanged();
+  }
+
+  /**
+   * Sends the lines of boats and missiles to the WebGL trail pass. Returns whether there
+   * can be any to draw. Call it before the screen is set up: what is sent tile by tile is
+   * drawn in a picture of another size, without blending.
+   *
+   * Optimizes CPU throughput by clearing only previously modified indices
+   * rather than re-zeroing the entire 512x512 buffer on every frame. A boat with a wake
+   * comes from its launch point (PREVIEW_CROSSING), and its points are the tiles from
+   * there in order.
+   */
+  private sendTrails(snapshot: PreviewAnimationSnapshot): boolean {
+    const steps = this.liveTrailSteps;
+    let first = Infinity;
+    let last = -1;
+    const change = (idx: number, value: number, slot: number, step: number) => {
+      this.liveTrailData[idx] = slot > 0 ? value | TRAIL_STEP_BIT : value;
+      steps?.set(idx, slot, step);
+      const row = Math.floor(idx / PREVIEW_MAP_W);
+      first = Math.min(first, row);
+      last = Math.max(last, row);
+    };
     for (const idx of this.lastActiveTrailIndices) {
-      this.liveTrailData[idx] = 0;
+      change(idx, 0, 0, 0);
     }
     this.lastActiveTrailIndices.length = 0;
 
-    if (snapshot.trailPoints.length > 0) {
+    let boatTiles = 0;
+    let boatAt = 0;
+    const hasTrails = snapshot.trailPoints.length > 0 || this.hasWakeLine;
+    if (hasTrails) {
       for (const pt of snapshot.trailPoints) {
         const idx = Math.floor(pt.y) * PREVIEW_MAP_W + Math.floor(pt.x);
         if (idx >= 0 && idx < this.liveTrailData.length) {
           const ownerBits = 1 & 0x0fff;
           const flagBits = pt.isNuke ? 1 << 12 : 0;
-          this.liveTrailData[idx] = ownerBits | flagBits;
+          if (this.hasWakeLine && !pt.isNuke) {
+            change(idx, ownerBits, FIRST_BOAT_SLOT, boatTiles++);
+            boatAt = idx;
+          } else change(idx, ownerBits | flagBits, 0, 0);
           this.lastActiveTrailIndices.push(idx);
         }
       }
-      this.trailPass.setLiveRef(this.liveTrailData);
+      if (boatTiles > 0) {
+        // The last of them is the one it is on.
+        this.trailPass.setBoatPaths([
+          { slot: FIRST_BOAT_SLOT, headDist: boatTiles - 1, end: boatAt },
+        ]);
+      }
+    }
+    this.uploadTrails(first, last);
+    this.trailPass.flushTexture();
+    return hasTrails;
+  }
+
+  /** Draws those lines, the effects of the trails and the wakes. */
+  private renderTrails(
+    snapshot: PreviewAnimationSnapshot,
+    camMat: Float32Array,
+    hasTrails: boolean,
+  ): void {
+    if (hasTrails) {
+      this.trailPass.setHasWakes(this.boatWakes?.isReady ?? false);
       this.trailPass.draw(camMat);
-    } else {
-      this.trailPass.setLiveRef(this.liveTrailData);
-      this.trailPass.flushTexture();
     }
     if (snapshot.spiralRibbons.length > 0) {
       this.spiralPass.updateRibbons(snapshot.spiralRibbons);
       this.spiralPass.draw(camMat);
     }
+    const tick = Math.floor(this.clockMs / PREVIEW_TICK_MS);
+    this.boatWakes?.draw(snapshot.units, tick, camMat, this.camera.zoom);
+  }
+
+  /** Get what an item with a boat wake is drawn with, and drop it otherwise. */
+  private setBoatWake(attrs: PaletteEffectAttributes | undefined): void {
+    const style =
+      this.settings.mapOverlay.boatWakes &&
+      attrs !== undefined &&
+      isWakeStyle(attrs.type) &&
+      parseEffectColors(attrs.colors).length > 0
+        ? attrs.type
+        : null;
+    this.hasWakeLine = style !== null;
+    if (this.hasWakeLine) this.getTrailSteps();
+    // WakePass only has those that move. The others are their line.
+    if (style === null || !isMovingWake(style)) {
+      this.boatWakes?.dispose();
+      this.boatWakes = null;
+      return;
+    }
+    if (this.boatWakes === null) {
+      this.boatWakes = new PreviewBoatWakes(
+        this.gl,
+        this.map,
+        this.effectTex,
+        this.settings,
+        PREVIEW_OWNER_ID,
+        PREVIEW_TICK_MS,
+        prefersReducedMotion,
+      );
+      this.boatWakes.setTimeFn(this.clock, this.colorsFromMs);
+    }
+    this.boatWakes.setEffects(this.effectBuffer);
   }
 
   private renderUnits(
@@ -1392,6 +1527,7 @@ export class CosmeticPreviewRenderer {
       this.zoomLevel,
       clientWidth > 0 ? clientWidth * dpr : width,
       clientHeight > 0 ? clientHeight * dpr : height,
+      this.crosses(this.currentConfig),
     );
   }
 
@@ -1522,7 +1658,7 @@ export class CosmeticPreviewRenderer {
   private effectBlock(config: CosmeticPreviewConfig): number | null {
     switch (config.mode) {
       case "WARSHIP_BOAT_TRAIL":
-        if (config.cosmeticUnitType === UT_TRANSPORT) return 0;
+        if (config.cosmeticUnitType === UT_TRANSPORT) return BOAT_TRAIL_BLOCK;
         if (config.cosmeticUnitType === UT_WARSHIP) return WARSHIP_EFFECT_BLOCK;
         return null;
       case "NUKE_MISSILE_TRAIL":
@@ -1559,7 +1695,8 @@ export class CosmeticPreviewRenderer {
 
     const entry = this.effectEntryScratch;
     for (const [block, attrs] of blocks) {
-      packEffectEntry(attrs, entry);
+      // As in a match, see writePlayerEffects.
+      packEffectEntry(attrs, entry, this.settings.mapOverlay.boatWakes);
       const rowBase = block * MAX_TRAIL_COLORS;
       for (let r = 0; r < MAX_TRAIL_COLORS; r++) {
         const off = ((rowBase + r) * width + PREVIEW_OWNER_ID) * 4;
@@ -1579,6 +1716,7 @@ export class CosmeticPreviewRenderer {
       this.gl.FLOAT,
       data,
     );
+    this.setBoatWake(blocks.get(BOAT_TRAIL_BLOCK));
   }
 
   private createTrailTexture(): WebGLTexture {
@@ -1610,6 +1748,7 @@ export class CosmeticPreviewRenderer {
     gl.deleteTexture(this.noDefenseTex);
     gl.deleteTexture(this.noAffiliationTex);
     this.unitPass.dispose();
+    this.boatWakes?.dispose();
     this.structurePass.dispose();
     this.trailPass.dispose();
     this.spiralPass.dispose();

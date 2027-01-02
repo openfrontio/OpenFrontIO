@@ -6,9 +6,11 @@ import {
   TransportShipTrailAttributes,
 } from "@openfront/shared/CosmeticSchemas";
 import {
+  BOAT_WAKES_LIVE,
   effectStyle,
   isNewExplosionStyle,
   isSparklesStyle,
+  isWakeStyle,
   readSetting,
 } from "@openfront/shared/EffectSettings";
 import { colord } from "colord";
@@ -21,6 +23,11 @@ import {
   TemplateResult,
 } from "lit";
 import { customElement, property } from "lit/decorators.js";
+import { loadAgain } from "../utilities/LoadAgain";
+import {
+  onReducedMotionChange,
+  prefersReducedMotion,
+} from "../utilities/ReducedMotion";
 
 // ---------------------------------------------------------------------------
 // Scene previews — a tiny slice of the map, in tile units, drawn the way the
@@ -153,6 +160,18 @@ const solid = (fill: string): Paint => ({ fill, anim: nothing });
 type GradientSpace =
   | { space: "world" }
   | { space: "icon"; x: number; y: number; size: number };
+
+/** A fill that goes through the colors, one at a time, and begins again. */
+const stepThrough = (
+  colors: readonly string[],
+  frequency: number,
+): SVGTemplateResult => svg`<animate
+  attributeName="fill"
+  values=${colors.join(";")}
+  dur="${colors.length / frequency}s"
+  calcMode="discrete"
+  repeatCount="indefinite"
+></animate>`;
 
 /**
  * The effect's paint for one recolored band, mirroring the shaders: a single
@@ -386,9 +405,48 @@ function transportShipTrailScene(
       <path data-trail d=${stampPath(path)} fill=${paint.fill} opacity=${TRAIL_ALPHA} shape-rendering="crispEdges">
         ${paint.anim}
       </path>
-      ${sprite(TRANSPORT_SHIP, 18, 8, { L: solid(PLAYER_COLOR), D: solid(BORDER_COLOR) })}`,
+      ${transportShip(18, 8)}`,
   );
 }
+
+/** What draws a boat wake. Only loaded once a card shows one. */
+type WakeStills = typeof import("../render/preview/BoatWakeStill");
+let wakeStills: WakeStills | undefined;
+const loadWakeStills = loadAgain("the boat wake cards", async () => {
+  wakeStills = await import("../render/preview/BoatWakeStill");
+});
+
+type WakeStill = NonNullable<ReturnType<WakeStills["boatWakeStill"]>>;
+/** By an item's attributes: a picture takes a few milliseconds, and cards draw often. */
+const madeWakeStills = new WeakMap<object, WakeStill | null>();
+
+/**
+ * A boat with its wake, as in a match, in a still. Only a wake that changes as a whole
+ * goes through its colors, with `isChanging`.
+ */
+function wakeStillScene(still: WakeStill, isChanging: boolean): TemplateResult {
+  const { tiles, boat, layers, sides } = still;
+  return scene(
+    tiles,
+    nothing,
+    svg`${water(tiles)}
+      <g data-wake-still shape-rendering="crispEdges">
+        ${[...layers, ...sides].map(
+          ({ color, opacity, d, fade }) =>
+            svg`<path d=${d} fill=${color} opacity=${opacity}>
+              ${fade && isChanging ? stepThrough(fade.colors, fade.frequency) : nothing}
+            </path>`,
+        )}
+      </g>
+      ${transportShip(boat.x, boat.y)}`,
+  );
+}
+
+const transportShip = (x: number, y: number) =>
+  sprite(TRANSPORT_SHIP, x, y, {
+    L: solid(PLAYER_COLOR),
+    D: solid(BORDER_COLOR),
+  });
 
 /** A flickering atom bomb with its trail behind it. A spiral effect adds the
  *  vortex: neon strands (halo + core + white-hot center, like the in-game
@@ -589,12 +647,15 @@ function railroadScene(
 }
 
 let sceneCount = 0;
+/** Whether a card counts as on screen before anything says so: where nothing can. */
+const isSeenAtOnce = () => typeof IntersectionObserver !== "function";
 
 /**
  * Scene preview of a trail-style effect (transport-ship trail, nuke trail,
  * structures, warship, train, railroad), filling its container. Each scene
  * shows the effect on the thing it recolors in game. Animation is SMIL inside
- * the SVG, so there is nothing to start or cancel.
+ * the SVG, so there is nothing to start or cancel. That of a boat wake is only there
+ * while the card is on screen, and not with reduced motion.
  */
 @customElement("effect-scene")
 export class EffectScene extends LitElement {
@@ -604,19 +665,75 @@ export class EffectScene extends LitElement {
   // Gradient/clip ids must be unique per instance — cards render many at once.
   private readonly uid = `effect-scene-${++sceneCount}`;
 
+  /** No @state(): some changes come right after drawing, and need no new one. */
+  private isOnScreen = isSeenAtOnce();
+  /** Whether what was drawn last can fade. */
+  private canFade = false;
+  /** Whether what was drawn last is a line, for want of a boat wake's picture. */
+  private isWaiting = false;
+  private stopWatching: (() => void) | null = null;
+
   // Light DOM so the shared Tailwind classes apply.
   createRenderRoot(): HTMLElement {
     return this;
   }
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    if (this.hasUpdated) this.watchIf(this.canFade);
+    if (this.isWaiting) this.requestUpdate();
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.watchIf(false);
+    // It stands still, until it is back and on screen.
+    if (this.canFade) this.requestUpdate();
+  }
+
+  protected updated(): void {
+    this.watchIf(this.canFade && this.isConnected);
+  }
+
+  /** Keep track of whether a card that can fade is to do so now, or stop that. */
+  private watchIf(isWanted: boolean): void {
+    if (isWanted === (this.stopWatching !== null)) return;
+    if (!isWanted) {
+      this.stopWatching?.();
+      this.stopWatching = null;
+      this.isOnScreen = isSeenAtOnce();
+      return;
+    }
+    const forgetMotion = onReducedMotionChange(() => this.requestUpdate());
+    let observer: IntersectionObserver | null = null;
+    if (!isSeenAtOnce()) {
+      observer = new IntersectionObserver((entries) => {
+        const { isIntersecting } = entries[entries.length - 1];
+        if (isIntersecting === this.isOnScreen) return;
+        this.isOnScreen = isIntersecting;
+        this.requestUpdate();
+      });
+      // The element itself may have no box of its own.
+      observer.observe(this.querySelector("[data-effect-scene]")!);
+    }
+    this.stopWatching = () => {
+      forgetMotion();
+      observer?.disconnect();
+    };
+  }
+
   render(): TemplateResult {
+    this.canFade = false;
+    this.isWaiting = false;
     const effect = this.effect;
     if (effect === null) return html``;
     const colors = validColors(effect.attributes.colors);
     let body: TemplateResult;
     switch (effect.effectType) {
       case "transportShipTrail":
-        body = transportShipTrailScene(this.uid, effect.attributes, colors);
+        body =
+          this.wakeStill(effect.attributes) ??
+          transportShipTrailScene(this.uid, effect.attributes, colors);
         break;
       case "nukeTrail":
         body = nukeTrailScene(this.uid, effect.attributes, colors);
@@ -640,6 +757,37 @@ export class EffectScene extends LitElement {
     >
       ${body}
     </div>`;
+  }
+
+  /** The picture of a boat wake, or null while there is none: then it is a line. */
+  private wakeStill(
+    attributes: TransportShipTrailAttributes,
+  ): TemplateResult | null {
+    if (!BOAT_WAKES_LIVE || !isWakeStyle(attributes.type)) return null;
+    if (wakeStills === undefined) {
+      this.isWaiting = true;
+      loadWakeStills().then(
+        () => {
+          // One that is gone is only drawn if it comes back.
+          if (this.isConnected) this.requestUpdate();
+        },
+        () => {}, // It has warned. The card stays a line.
+      );
+      return null;
+    }
+    let still = madeWakeStills.get(attributes);
+    if (still === undefined) {
+      still = wakeStills.boatWakeStill(attributes);
+      madeWakeStills.set(attributes, still);
+    }
+    if (still === null) return null;
+    return wakeStillScene(still, this.isFading(still.layers));
+  }
+
+  /** Whether a still is to go through its colors now, if it can. */
+  private isFading(layers: readonly { fade?: unknown }[]): boolean {
+    this.canFade = layers.some(({ fade }) => fade);
+    return this.isOnScreen && !prefersReducedMotion();
   }
 }
 

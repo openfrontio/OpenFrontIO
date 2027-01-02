@@ -23,6 +23,7 @@ vi.mock("../../src/client/components/cosmetics/CosmeticRenderCanvas", () => {
     zoomIn = controls.zoomIn;
     zoomOut = vi.fn();
     redrawnExplosions = false;
+    newBoatWakes = false;
     replay = controls.replay;
     setSpeed = controls.setSpeed;
     setZoom = controls.setZoom;
@@ -124,12 +125,12 @@ describe("mountCosmeticPreview", () => {
   const show = () =>
     mountCosmeticPreview(host, { type: "pattern", pattern: PATTERN }).handle;
 
-  test("draws the new explosion styles, which the game does not yet", () => {
+  test("draws the new styles, which the game does not yet", () => {
     show();
-    expect(
-      (host.firstElementChild as unknown as { redrawnExplosions: boolean })
-        .redrawnExplosions,
-    ).toBe(true);
+    expect(host.firstElementChild).toMatchObject({
+      redrawnExplosions: true,
+      newBoatWakes: true,
+    });
   });
 
   test("replay(), setZoom() and setBlasts() reach the canvas", () => {
