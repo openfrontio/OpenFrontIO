@@ -50,6 +50,11 @@ export class TrainStationExecution implements Execution {
       return;
     }
     if (this.station === null) {
+      if (!this.unit.isActive()) {
+        this.unit.setTrainStation(false);
+        this.active = false;
+        return;
+      }
       // Can't create new executions on init, so it has to be done in the tick
       this.station = new TrainStation(this.mg, this.unit);
       this.mg.railNetwork().connectStation(this.station);
