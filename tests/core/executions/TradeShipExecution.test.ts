@@ -4,6 +4,7 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { GameUpdateType } from "@openfront/engine-api/game/GameUpdates";
 import {
   BOAT_INDEX_CAPTURE,
   GOLD_INDEX_STEAL,
@@ -264,5 +265,46 @@ describe("TradeShipExecution recapture", () => {
       expect(stats?.boats?.trade?.[BOAT_INDEX_CAPTURE] ?? 0n).toBe(0n);
       expect(stats?.gold?.[GOLD_INDEX_STEAL] ?? 0n).toBe(0n);
     }
+  });
+});
+
+describe("TradeShipExecution source port destroyed", () => {
+  test("still pays the owner, without a popup over the lost port", async () => {
+    const game = await setup("half_land_half_ocean", {}, [
+      new PlayerInfo("origin", PlayerType.Human, null, "origin"),
+      new PlayerInfo("partner", PlayerType.Human, null, "partner"),
+    ]);
+    const origin = game.player("origin");
+    const partner = game.player("partner");
+    executeTicks(game, 50);
+
+    const port = (owner: Player, y: number) => {
+      owner.conquer(game.ref(7, y));
+      return owner.buildUnit(UnitType.Port, game.ref(7, y), {});
+    };
+    const srcPort = port(origin, 1);
+    const dstPort = port(partner, 14);
+
+    const execution = new TradeShipExecution(origin, srcPort, dstPort);
+    game.addExecution(execution);
+    executeTicks(game, 2);
+    srcPort.delete();
+
+    let bonuses: unknown[] = [];
+    for (let i = 0; i < 100 && execution.isActive(); i++) {
+      bonuses = game.executeNextTick()[GameUpdateType.BonusEvent];
+    }
+
+    expect(execution.isActive()).toBe(false);
+    expect(origin.tradeGold()).toBeGreaterThan(0n);
+    const gold = Number(origin.tradeGold());
+    expect(bonuses).toEqual([
+      expect.objectContaining({ player: "origin", tile: null, gold }),
+      expect.objectContaining({
+        player: "partner",
+        tile: dstPort.tile(),
+        gold,
+      }),
+    ]);
   });
 });

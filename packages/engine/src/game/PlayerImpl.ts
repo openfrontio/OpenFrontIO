@@ -1377,14 +1377,14 @@ export class PlayerImpl implements Player {
     this._gold = gold;
   }
 
-  addGold(toAdd: Gold, tile?: TileRef): void {
+  addGold(toAdd: Gold, tile?: TileRef | null): void {
     this._gold += toAdd;
     // Every gold grant flows through here (workers, trade, trains, piracy,
     // conquest, donations) — track lifetime income for the leaderboard's
     // "Gold Income/min" column. Starting gold is assigned directly to the
     // field in the constructor and deliberately does not count as income.
     this._goldEarned += toAdd;
-    if (tile) {
+    if (tile !== undefined) {
       this.mg.addUpdate({
         type: GameUpdateType.BonusEvent,
         player: this.id(),
