@@ -167,6 +167,15 @@ export function buildLookTileState(terrainBytes: Uint8Array): Uint16Array {
   return tiles;
 }
 
+/**
+ * The camera's box of the transport reaches up into that of the buildings. All of it that
+ * is sea is for a click on the transport. On the land above, the SAM's icon goes a few
+ * tiles into the box, and no boat gets further than the first tile of it.
+ */
+const TRANSPORT_CLICKS: LookBounds = BOAT_WAKES_LIVE
+  ? { ...LOOK_FOCUS.transportShipTrail, minY: PREVIEW_CROSSING.to.y + 1 }
+  : LOOK_FOCUS.transportShipTrail;
+
 const inside = (b: LookBounds, x: number, y: number) =>
   x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
 
@@ -177,12 +186,8 @@ const inside = (b: LookBounds, x: number, y: number) =>
  */
 export function lookPartAt(x: number, y: number, owner: number): string | null {
   // The small things first: they sit on top of the land.
-  for (const part of [
-    "structures",
-    "train",
-    "transportShipTrail",
-    "warship",
-  ] as const) {
+  if (inside(TRANSPORT_CLICKS, x, y)) return "transportShipTrail";
+  for (const part of ["structures", "train", "warship"] as const) {
     if (inside(LOOK_FOCUS[part], x, y)) return part;
   }
   if (owner === LOOK_ENEMY_OWNER_ID) return "atom";

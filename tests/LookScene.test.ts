@@ -13,7 +13,9 @@ import {
   LOOK_ENEMY_OWNER_ID,
   LOOK_FOCUS,
   LookAnimationTicker,
+  type LookBounds,
   type LookConfig,
+  lookPartAt,
 } from "../src/client/render/preview/LookScene";
 import {
   PREVIEW_MAP_H,
@@ -28,6 +30,9 @@ const terrain = new Uint8Array(
 );
 const isLand = (x: number, y: number) =>
   (terrain[previewTileRef(x, y)] & 0x80) !== 0;
+
+const isIn = (b: LookBounds, x: number, y: number) =>
+  x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
 
 const look = (nukeUnitType: string = UT_ATOM_BOMB): LookConfig => ({
   effects: new Map(),
@@ -74,10 +79,51 @@ describe("LookScene with the boat wakes on", () => {
     expect(live.lookPartAt(anchor.x, anchor.y, 0)).toBe("transportShipTrail");
     // The warship stays where it was.
     expect(live.LOOK_ANCHORS.warship).toEqual(LOOK_ANCHORS.warship);
+
+    // The boat sails into the box of the buildings. A click on it there is for the boat.
+    const partAt = ({ x, y }: { x: number; y: number }) =>
+      live.lookPartAt(x + 0.5, y + 0.5, 0);
+    expect(partAt({ x: 452, y: 480 })).toBe("transportShipTrail");
+    for (const tile of tiles.slice(0, -1))
+      expect(partAt(tile)).toBe("transportShipTrail");
+    // And one on a building is for the buildings, as far as its icon goes: how much of an
+    // icon there is, in tiles, is the most between a zoom of 1.2 and 3.
+    const { structure } = JSON.parse(
+      readFileSync("src/client/render/gl/render-settings.json", "utf8"),
+    );
+    const { structures = [] } = ticker.sample(0);
+    expect(structures.length).toBeGreaterThan(5);
+    expect(partAt({ x: 456, y: 460 })).toBe("structures");
+    for (const { pos, unitType } of structures) {
+      const x = (pos % PREVIEW_MAP_W) + 0.5;
+      const y = Math.floor(pos / PREVIEW_MAP_W) + 0.5;
+      const { iconSize, iconScaleFactorZoomedOut, shapes } = structure;
+      const half =
+        (shapes[unitType].scale * iconSize) / iconScaleFactorZoomedOut / 2;
+      for (const dx of [-half, 0, half])
+        for (const dy of [-half, 0, half])
+          expect(live.lookPartAt(x + dx, y + dy, 0), unitType).not.toBe(
+            "transportShipTrail",
+          );
+      // The stations of the railway are for the train.
+      expect(live.lookPartAt(x, y, 0), unitType).toBe(
+        x > live.LOOK_FOCUS.train.minX ? "train" : "structures",
+      );
+    }
   });
 });
 
 describe("LookScene", () => {
+  it("has each part under a click where its box is, with the wakes off", () => {
+    const order = ["structures", "train", "transportShipTrail", "warship"];
+    for (let y = 300; y < 640; y += 5) {
+      for (let x = 320; x < 580; x += 5) {
+        const first = order.find((part) => isIn(LOOK_FOCUS[part], x, y));
+        expect(lookPartAt(x, y, 0)).toBe(first ?? null);
+      }
+    }
+  });
+
   const tiles = buildLookTileState(terrain);
 
   it("gives the player and a neighbour land, and leaves the sea unowned", () => {
