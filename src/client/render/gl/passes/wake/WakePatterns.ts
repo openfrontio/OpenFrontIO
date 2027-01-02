@@ -24,7 +24,7 @@ import {
 export const WAKE_COLUMNS = 43;
 /** The middle one is on the route. */
 export const WAKE_ROWS = 31;
-const MIDDLE_ROW = 15;
+export const MIDDLE_ROW = 15;
 
 export const WAKE_FRAMES_PER_SECOND = 12;
 /**
@@ -38,6 +38,8 @@ export const NEAR_ZOOM = 10;
  */
 export const NEAR_FRAMES = 4;
 
+/** How many tiles a cell is. */
+const CELL_TILES = 0.5;
 /** Half tiles in one step. */
 const CELLS_PER_STEP = 0.68;
 const STEPS = 60;
@@ -85,13 +87,32 @@ interface Drawing {
   /** How many rows from the middle it can reach, without its border. */
   reach(settings: readonly number[]): number;
   hasGlow: boolean;
-  /** Whether all that moves in it is its colours, and its shape stays behind the boat. */
-  isSteady?: true;
+  /** Its colours, if they go by the place and the moment: then the shape has none. */
+  wave?(look: WakeLook): WakeWave;
   /** How fast it moves back from the boat, in steps a second. Left out, it doesn't. */
   drift?(look: WakeLook, isNear: boolean): number;
   /** The shape at a moment. `frame` is the whole number of `seconds` * 12. */
   at(look: WakeLook, seconds: number, frame: number, isNear: boolean): Shape;
 }
+
+/**
+ * Colours that move along a wake as a wave. Each cell on the map gets its own from how far
+ * it is behind the boat at that moment, and not from the picture. A picture has whole
+ * columns and comes twelve times a second, while the boat goes on in between: by rounding,
+ * the edges of the colours would go back and forth on the map. This way they only go on.
+ */
+export interface WakeWave {
+  /** One turn of the wave, as in a cell: a colour's number and one more. */
+  readonly colors: Uint8Array;
+  /** How much of a turn there is in a tile, and how much goes by in a second. */
+  readonly perTile: number;
+  readonly perSecond: number;
+}
+const WAVE_PARTS = 1024;
+
+/** The colour of a wave after so many turns of it. */
+export const waveColor = ({ colors }: WakeWave, turns: number): number =>
+  colors[Math.floor((turns - Math.floor(turns)) * WAVE_PARTS)];
 
 const TAU = 2 * Math.PI;
 const mod = (value: number, by: number) => value - by * Math.floor(value / by);
@@ -101,8 +122,6 @@ function round(value: number): number {
   const up = Math.floor(value + 0.5);
   return up - value === 0.5 && up % 2 !== 0 ? up - 1 : up;
 }
-/** The column of the picture that a step is in. Some columns get two steps. */
-const columnOf = (step: number) => Math.round(step * CELLS_PER_STEP);
 const colorOf = (q: number, colorCount: number) => round(q * (colorCount - 1));
 /** 0 to 1: how far shapes that open behind the boat have opened. */
 const opened = (step: number) => Math.min(1, step / 18);
@@ -117,31 +136,32 @@ const toCrest = (row: number, age: number) =>
 const gradient: Drawing = {
   reach: () => 7,
   hasGlow: false,
-  isSteady: true,
-  drift({ colorCount, settings: [colorSize, movementSpeed] }) {
-    const { slowest, fastest } = gradientWakeLimits(colorSize, colorCount);
-    return STEPS_PER_TILE * Math.min(fastest, Math.max(slowest, movementSpeed));
+  wave({ colorCount, settings: [colorSize, movementSpeed] }) {
+    const { smallest, slowest, fastest } = gradientWakeLimits(
+      colorSize,
+      colorCount,
+    );
+    const size = Math.max(smallest, colorSize);
+    const speed = Math.min(fastest, Math.max(slowest, movementSpeed));
+    const run = STEPS_PER_TILE * size * colorCount;
+    return {
+      colors: Uint8Array.from({ length: WAVE_PARTS }, (_, i) => {
+        const height = Math.cos((TAU * (i + 0.5)) / WAVE_PARTS);
+        return 1 + colorOf(0.5 + GRADIENT_SWING * height, colorCount);
+      }),
+      perTile: 1 / (CELL_TILES * CELLS_PER_STEP * run),
+      perSecond: (STEPS_PER_TILE * speed) / run,
+    };
   },
-  at(look, seconds, frame, isNear) {
-    const { colorCount, settings } = look;
-    const { smallest } = gradientWakeLimits(settings[0], colorCount);
-    const run = STEPS_PER_TILE * Math.max(smallest, settings[0]) * colorCount;
-    const moved = gradient.drift!(look, isNear) * seconds;
-    return (step, age) => {
-      // Two steps in one column have one colour. Or each hole in the later one would show
-      // the other's, and the holes change faster than the colours may.
-      const shown = columnOf(step + 1) === columnOf(step) ? step + 1 : step;
-      const wave = Math.cos((TAU * (shown - moved)) / run);
-      const q = 0.5 + GRADIENT_SWING * wave;
-      return (row) => {
-        // It frays towards the end. The holes are elsewhere in every picture, which is fine
-        // while they are small. Near by they would flash, so there whole rows end earlier.
-        const at = isNear ? 0 : step + frame * 2;
-        const noise = mod(at * 17 + row * 31, 48) / 48;
-        return toCrest(row, age) < 1.05 - 0.46 * age && noise > 0.26 * age
-          ? q
-          : -1;
-      };
+  at(_look, _seconds, frame, isNear) {
+    return (step, age) => (row) => {
+      // It frays towards the end. The holes are elsewhere in every picture, which is fine
+      // while they are small. Near by they would flash, so there whole rows end earlier.
+      const at = isNear ? 0 : step + frame * 2;
+      const noise = mod(at * 17 + row * 31, 48) / 48;
+      return toCrest(row, age) < 1.05 - 0.46 * age && noise > 0.26 * age
+        ? 1
+        : -1;
     };
   },
 };
@@ -376,10 +396,18 @@ export function wakeDrift(look: WakeLook, isNear: boolean): number {
 }
 
 /** How many frames a picture of a wake is for. */
-export function framesOfPicture({ style }: WakeLook, isNear: boolean): number {
-  const { drift, isSteady } = DRAWINGS[style]!;
-  return isNear && drift && !isSteady ? NEAR_FRAMES : 1;
-}
+export const framesOfPicture = (
+  { style }: WakeLook,
+  isNear: boolean,
+): number => (isNear && DRAWINGS[style]!.drift ? NEAR_FRAMES : 1);
+
+/** Whether a wake has colours that don't go by the picture. */
+export const hasWave = ({ style }: WakeLook): boolean =>
+  DRAWINGS[style]!.wave !== undefined;
+
+/** Those colours, or null if it has none. */
+export const wakeWave = (look: WakeLook): WakeWave | null =>
+  DRAWINGS[look.style]!.wave?.(look) ?? null;
 
 /** How far to each side of the route a wake can reach, in tiles. */
 export function wakeReach({ style, settings }: WakeLook): number {
@@ -404,19 +432,28 @@ export function drawWake(
   const { at, reach, hasGlow } = DRAWINGS[look.style]!;
   const cells = hasGlow ? bare : out;
   cells.fill(0);
-  const shape = at(look, frame / WAKE_FRAMES_PER_SECOND, frame, isNear);
+  const seconds = frame / WAKE_FRAMES_PER_SECOND;
+  const shape = at(look, seconds, frame, isNear);
+  const wave = wakeWave(look);
   const rows = Math.min(MIDDLE_ROW - 1, Math.floor(reach(look.settings)));
   const last = look.colorCount;
   for (let step = 1; step <= STEPS; step++) {
     const cell = shape(step, step / STEPS);
-    // In a column of two steps, the later one goes on top.
-    const column = columnOf(step);
+    // Some columns get two steps. The later one goes on top.
+    const column = Math.round(step * CELLS_PER_STEP);
+    const waved =
+      wave &&
+      waveColor(
+        wave,
+        column * CELL_TILES * wave.perTile - wave.perSecond * seconds,
+      );
     for (let row = -rows; row <= rows; row++) {
       const isMiddle = step <= MIDDLE_STEPS && row >= -1 && row <= 1;
       const q = isMiddle ? 1 : cell(row);
       if (q < 0) continue;
-      cells[(row + MIDDLE_ROW) * WAKE_COLUMNS + column] =
-        1 + (isMiddle ? last - 1 : colorOf(q, last));
+      cells[(row + MIDDLE_ROW) * WAKE_COLUMNS + column] = isMiddle
+        ? last
+        : (waved ?? 1 + colorOf(q, last));
     }
   }
   if (hasGlow) addGlow(cells, look.colorCount, out);

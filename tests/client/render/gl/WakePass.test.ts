@@ -33,6 +33,7 @@ import {
   WAKE_ROWS,
   type WakeLook,
   wakeReach,
+  wakeWave,
 } from "../../../../src/client/render/gl/passes/wake/WakePatterns";
 import { WakePass } from "../../../../src/client/render/gl/passes/WakePass";
 import renderSettings from "../../../../src/client/render/gl/render-settings.json";
@@ -409,6 +410,7 @@ describe("the wakes as designed", () => {
     }
 
     let others = 0;
+    let recoloured = 0;
     for (let y = 0; y < WAKE_ROWS; y++) {
       for (let column = 0; column < WAKE_COLUMNS; column++) {
         const pixel = at(column, y);
@@ -423,7 +425,8 @@ describe("the wakes as designed", () => {
           if (pixel) expect(pixel[1]).toBeCloseTo(expected, 5);
           continue;
         }
-        others++;
+        if (pixel && there !== ".") recoloured++;
+        else others++;
         // The film rounds its columns: only an edge may be elsewhere.
         const around = [-1, 0, 1].flatMap((dy) =>
           [-1, 0, 1].map((dx) => filmed(column + dx, y + dy)),
@@ -431,9 +434,10 @@ describe("the wakes as designed", () => {
         expect(around.some((other) => other !== there)).toBe(true);
       }
     }
-    // In a Gradient's columns of two steps, the film's holes showed the other step's colour,
-    // and flashed: here both have the same.
-    expect(others).toBeLessThanOrEqual(style === "wakeGradient" ? 2 : 1);
+    // A Gradient has the film's shape, but its colours go on evenly and not by columns: an
+    // edge between two can be half a tile further on, in both of its crests.
+    expect(others).toBeLessThanOrEqual(1);
+    expect(recoloured).toBeLessThanOrEqual(style === "wakeGradient" ? 11 : 1);
   });
 });
 
@@ -512,22 +516,29 @@ describe("at any settings", () => {
       frame,
     );
 
-  /** colorSize and movementSpeed of a Gradient: the defaults, and those that change the most. */
-  const FASTEST = [
-    [5, 5],
-    [2, 0],
-    [2, 40],
-    [2, -40],
-    [5, 40],
-    [5, -40],
-  ];
+  /**
+   * colorSize and movementSpeed of a Gradient: the defaults, and the ends of what the editor
+   * offers, in between too. Around 10 tiles a second, its colours hardly move on the map.
+   */
+  const gradientsOf = (count: number): [size: number, speed: number][] => {
+    const { smallest } = gradientWakeLimits(2, count);
+    return [smallest, 5, 9, 50].flatMap((size) => {
+      const { slowest, fastest } = gradientWakeLimits(size, count);
+      const between = size < 9 ? [0, 5, 6.77, 9, 10, 11, 12] : [];
+      const speeds = [slowest, ...between, fastest];
+      const within = speeds.filter((v) => v >= slowest && v <= fastest);
+      return [
+        ...new Set(within.map((v) => Math.max(-40, Math.min(40, v)))),
+      ].map((speed): [number, number] => [size, speed]);
+    });
+  };
 
   it.each([false, true])(
     "never flashes a Gradient: three changes in any second at most (near: %s)",
     (isNear) => {
       let changing = 0;
-      for (const colorCount of [2, 3, 4, 6, 8]) {
-        for (const settings of [...FASTEST, [50, 40]]) {
+      for (const colorCount of [2, 3, 4, 5, 6, 7, 8]) {
+        for (const settings of gradientsOf(colorCount)) {
           const look = { style: "wakeGradient", colorCount, settings } as const;
           const seen = Array.from({ length: 120 }, (_, frame) =>
             cellsOf(look, frame, isNear),
@@ -550,15 +561,32 @@ describe("at any settings", () => {
     },
   );
 
+  /** Where a boat is at a tick. On a slant it goes sideways and down in turns. */
+  const WAYS = {
+    straight: (tick: number) => [tick, 0],
+    "on a slant": (tick: number) => [Math.ceil(tick / 2), Math.floor(tick / 2)],
+    "on a flat slant": (tick: number) => {
+      const down = Math.floor(tick / 4);
+      return [tick - down, down];
+    },
+    "round a bend": (tick: number) => {
+      const late = Math.max(0, tick - 30);
+      return [tick - Math.floor(late / 2), Math.floor(late / 2)];
+    },
+  };
+
   /**
    * What each place on the map shows, by the frames of a screen, while a boat goes by at a
-   * tile a tick: 0 for nothing, or the number of a colour and one more.
+   * tile a tick: 0 for nothing, or the number of a colour and one more. `late` is how late
+   * each tick comes, in milliseconds.
    */
   function seenOnMap(
     style: WakeStyle,
     count: number,
     own: object = {},
     zoom = 4,
+    route = WAYS.straight,
+    late = (_tick: number) => 0,
   ) {
     const wakes = { 1: wake(style, count, own) };
     const { pass, state, clock } = setup(wakes);
@@ -566,23 +594,26 @@ describe("at any settings", () => {
     paths.setLook(1, "wake");
     const places = new Map<string, number[]>();
     const TICKS = 70;
-    for (let tick = 0, frame = 0; tick < TICKS; tick++) {
-      const pos = 50 * MAP + 20 + tick;
-      const boat = { id: 1, unitType: UT_TRANSPORT, ownerID: 1, pos };
-      paths.update(new Map([[1, boat as UnitState]]), [1], tick);
-      clock.ms = tick * 100;
-      pass.update(paths.getPaths());
-      for (let k = 0; k < 6; k++, frame++) {
-        clock.ms = tick * 100 + (k * 100) / 6;
-        pass.draw(EVERYTHING, zoom);
-        state.colors.forEach((color, i) => {
-          if (color === 0) return;
-          const key = `${state.places[i * 5]},${state.places[i * 5 + 1]}`;
-          const seen = places.get(key) ?? new Array(TICKS * 6).fill(0);
-          seen[frame] = color & 15;
-          places.set(key, seen);
-        });
+    for (let frame = 0, tick = -1; frame < TICKS * 6; frame++) {
+      clock.ms = (frame * 1000) / 60;
+      while (
+        tick + 1 < TICKS &&
+        (tick + 1) * 100 + late(tick + 1) <= clock.ms
+      ) {
+        const [x, y] = route(++tick);
+        const pos = (50 + y) * MAP + 20 + x;
+        const boat = { id: 1, unitType: UT_TRANSPORT, ownerID: 1, pos };
+        paths.update(new Map([[1, boat as UnitState]]), [1], tick);
+        pass.update(paths.getPaths());
       }
+      pass.draw(EVERYTHING, zoom);
+      state.colors.forEach((color, i) => {
+        if (color === 0) return;
+        const key = `${state.places[i * 5]},${state.places[i * 5 + 1]}`;
+        const seen = places.get(key) ?? new Array(TICKS * 6).fill(0);
+        seen[frame] = color & 15;
+        places.set(key, seen);
+      });
     }
     return places;
   }
@@ -602,27 +633,104 @@ describe("at any settings", () => {
     });
   }
 
-  // With colours that take turns, light and dark, six are three flashes. That was still too
-  // much with ten of them side by side.
-  it.each([
-    ["far out", 4],
-    ["close up", NEAR_ZOOM],
-  ])(
-    "changes a place on the map five times a second at most, as a Gradient goes by %s",
-    (_, zoom) => {
-      for (const count of [2, 3, 4, 6, 8]) {
-        for (const [colorSize, movementSpeed] of FASTEST) {
+  // With colours that take turns, light and dark, six are three flashes: no place may have
+  // more. That was still too much with ten wakes side by side, so nearly all have five.
+  it.each(
+    Object.entries(WAYS).flatMap(([name, way]) =>
+      [4, NEAR_ZOOM].map((zoom) => [name, zoom, way] as const),
+    ),
+  )(
+    "changes a place on the map five times a second at most, as a Gradient goes by %s at zoom %i",
+    (_, zoom, way) => {
+      for (const count of [2, 3, 4, 5, 6, 7, 8]) {
+        for (const [colorSize, movementSpeed] of gradientsOf(count)) {
           const own = { colorSize, movementSpeed };
-          const most = mostChanges(seenOnMap("wakeGradient", count, own, zoom));
+          const most = mostChanges(
+            seenOnMap("wakeGradient", count, own, zoom, way),
+          );
           const what = `${count} colours of ${colorSize} at ${movementSpeed}`;
-          expect(Math.max(...most), what).toBeGreaterThan(0);
+          expect(Math.max(...most), what).toBeLessThanOrEqual(6);
+          // Only on the inside of a bend, where the nearest part of the route changes.
           const over = most.filter((changes) => changes > 5).length;
-          // Colours that move back get a new picture twelve times a second, and the boat goes
-          // on in between. So a place at the edge of a colour can go there and back once more,
-          // by rounding: up to 2.7% of them. Without that movement there are none.
-          const allowed = movementSpeed > 0 ? 0.027 : 0;
+          const allowed = way === WAYS["round a bend"] ? 0.001 : 0;
           expect(over / most.length, what).toBeLessThanOrEqual(allowed);
         }
+      }
+    },
+    30_000,
+  );
+
+  // The edges of its colours only go one way over the map. Rounded to the columns of a new
+  // picture, or while the boat waits for a tick, they went to and fro: up to ten changes.
+  it.each<[string, (tick: number) => number]>([
+    ["in time", () => 0],
+    ["a little late", (tick) => (tick * 37) % 61],
+    ["two at once", (tick) => (tick % 4 === 3 ? -95 : 0)],
+    ["very late", (tick) => [150, 60, 0, 0, 0, 0, 0][tick % 7]],
+  ])(
+    "changes as little as a Gradient does by itself, with ticks that come %s",
+    (_, late) => {
+      for (const [count, colorSize, movementSpeed] of [
+        [4, 3.42, 6.77],
+        [4, 5, 5],
+        [8, 5, 5],
+        [2, 3, 5],
+      ]) {
+        const own = { colorSize, movementSpeed };
+        for (const zoom of [4, NEAR_ZOOM]) {
+          const seen = seenOnMap(
+            "wakeGradient",
+            count,
+            own,
+            zoom,
+            WAYS.straight,
+            late,
+          );
+          const what = `${count} colours of ${colorSize}, zoom ${zoom}`;
+          expect(Math.max(...mostChanges(seen)), what).toBeLessThanOrEqual(3);
+        }
+      }
+    },
+  );
+
+  // A band that was broken up over and over at the far end left a row of single cells.
+  it.each([4, NEAR_ZOOM])(
+    "ends in whole bands of colour on a slant, at zoom %i",
+    (zoom) => {
+      for (const count of [2, 4, 8]) {
+        const places = seenOnMap(
+          "wakeGradient",
+          count,
+          {},
+          zoom,
+          WAYS["on a slant"],
+        );
+        let ending = 0;
+        let single = 0;
+        for (const [key, seen] of places) {
+          const [x, y] = key.split(",").map(Number);
+          const backwards = [...seen].reverse();
+          const last =
+            seen.length - 1 - backwards.findIndex((color) => color !== 0);
+          // While it is still going on, this is no end.
+          if (last > seen.length - 12) continue;
+          for (let frame = Math.max(0, last - 24); frame <= last; frame += 3) {
+            const beside = [
+              [0.5, 0],
+              [-0.5, 0],
+              [0, 0.5],
+              [0, -0.5],
+            ].flatMap(([dx, dy]) => {
+              const color = places.get(`${x + dx},${y + dy}`)?.[frame] ?? 0;
+              return color === 0 ? [] : [color];
+            });
+            if (seen[frame] === 0 || beside.length === 0) continue;
+            ending++;
+            if (!beside.includes(seen[frame])) single++;
+          }
+        }
+        expect(ending).toBeGreaterThan(1000);
+        expect(single / ending, `${count} colours`).toBeLessThan(0.06);
       }
     },
   );
@@ -1023,7 +1131,8 @@ describe("on the map", () => {
         const path = sail(places, 99);
         for (const look of extremes(style, [1, 6])) {
           const cells = new WakeCells();
-          cells.lay(path, wakeReach(look) + 0.36, 0.5, 0);
+          const wave = wakeWave(look);
+          cells.lay(path, wakeReach(look) + 0.36, 0.5, 0, wave !== null);
           const spots = Array.from({ length: cells.count }, (_, i) => {
             const [x, y] = cells.places.subarray(i * 3);
             return (y * wide + x) * 2;
@@ -1031,7 +1140,9 @@ describe("on the map", () => {
           map.fill(0);
           for (let frame = 0; frame < 48; frame += isLikely ? 1 : 5) {
             drawWake(look, frame, picture);
-            cells.paint(picture, (frame % 5) / 4, painted, 0);
+            const gone = ((wave?.perSecond ?? 0) * frame) / 12;
+            const tickPart = (frame % 5) / 4;
+            cells.paint(picture, tickPart, painted, 0, undefined, wave, gone);
             for (let i = 0; i < spots.length; i++) map[spots[i]] = painted[i];
             for (const spot of spots) {
               const there = map[spot];
@@ -1109,6 +1220,42 @@ describe("on the map", () => {
       ],
     ])
       expect(painted(same)).toEqual(same);
+  });
+
+  it("leaves no plus with a wave either: no hole, and no piece of the wake", () => {
+    const cells = new WakeCells();
+    cells.lay(straightPath(1), 4, 0.5, 0, true);
+    const settings = settingsOf("wakeGradient").map((s) => s.default as number);
+    const wave = wakeWave({ style: "wakeGradient", colorCount: 4, settings });
+    const hole = ["1111111", "1110111", "1100011", "1110111", "1111111"];
+    const piece = ["0000000", "0001000", "0011100", "0001000", "0000000"];
+    const large = ["0001000", "0001000", "0111110", "0001000", "0001000"];
+    for (const rows of [hole, piece, large]) {
+      const picture = new Uint8Array(WAKE_COLUMNS * WAKE_ROWS);
+      rows.forEach((row, y) =>
+        [...row].forEach((cell, x) => {
+          picture[(y + 17) * WAKE_COLUMNS + x + 14] = Number(cell);
+        }),
+      );
+      for (const turns of [0, 0.1, 0.25, 0.4, 0.6, 0.8]) {
+        const out = new Uint8Array(cells.count);
+        cells.paint(picture, 0, out, 0, undefined, wave, turns);
+        const seen = new Map<string, number>();
+        let changed = 0;
+        for (let i = 0; i < cells.count; i++) {
+          const column = Math.round((100.5 - cells.places[i * 3]) * 2);
+          const row = cells.rows[i] / WAKE_COLUMNS;
+          seen.set(`${column},${row}`, out[i]);
+          const isThere = picture[row * WAKE_COLUMNS + column] !== 0;
+          if (isThere !== (out[i] !== 0)) changed++;
+        }
+        const at = (x: number, y: number) => seen.get(`${x},${y}`) ?? 0;
+        for (let y = 15; y < 24; y++)
+          for (let x = 12; x < 24; x++)
+            expect(isPlus((dx, dy) => at(x + dx, y + dy))).toBe(false);
+        expect(changed).toBe(1);
+      }
+    }
   });
 
   it("uses its arrays again for the next tick", () => {
@@ -1349,11 +1496,12 @@ describe("the draw call", () => {
       return drawn.mock.calls.length;
     };
     pass.update(boats(12, 6));
-    // Each comes with the one after it, so the first time there are twice as many.
-    expect([0, 10, 100].map(drawnAt)).toEqual([8, 0, 4]);
+    // Scales come with the picture after this one, so the first time there is one more. A
+    // Gradient's picture has no colours that go on, so it needs no other.
+    expect([0, 10, 100].map(drawnAt)).toEqual([5, 0, 4]);
     // Also after the palette was sent again, with somebody else's effects changed.
     pass.setEffects(effects);
-    expect([110, 120].map(drawnAt)).toEqual([8, 0]);
+    expect([110, 120].map(drawnAt)).toEqual([5, 0]);
   });
 
   it("uploads nothing again while nothing changes", () => {

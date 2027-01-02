@@ -35,6 +35,9 @@ import {
   type WakeLook,
   wakeDrift,
   wakeReach,
+  hasWave,
+  wakeWave,
+  type WakeWave,
 } from "./wake/WakePatterns";
 
 import wakeFragSrc from "../shaders/map-overlay/wake.frag.glsl?raw";
@@ -50,6 +53,8 @@ const LINE_ZOOM = 1.5;
 const PLACE_FLOATS = 5;
 /** Between two ticks, the wakes go on in this many steps, whatever the screen's rate. */
 const STEPS_PER_TICK = 4;
+/** How many ticks one can take to come. After that the boats stand still, as in a pause. */
+const MOST_LATE = 5;
 
 /** The styleId of a flat line in the first colour. packEffectEntry() has the others. */
 const FLAT_STYLE_ID = 2;
@@ -85,6 +90,8 @@ interface Picture {
   cells: Uint8Array;
   /** The picture after it, for what comes out from under the boat. Null if it stays put. */
   next: Uint8Array | null;
+  /** The colours that don't go by the picture, if it has those. */
+  readonly wave: WakeWave | null;
 }
 
 /** What it draws with. */
@@ -123,6 +130,11 @@ export class WakePass {
   /** Tells whether the boats have moved since the last update. */
   private lastStamp = 0;
   private tickAt = 0;
+  /**
+   * The moment of that tick for the colours that move along a wake, in milliseconds. They
+   * wait for a late tick as the boats do, or they would go back on the map until it comes.
+   */
+  private wavesAt: number | null = null;
 
   private readonly pictures = new Map<WakeLook, Picture>();
 
@@ -174,7 +186,12 @@ export class WakePass {
     if (paths === this.paths && stamp === this.lastStamp) return;
     this.paths = paths;
     this.lastStamp = stamp;
-    this.tickAt = this.timeFn();
+    const now = this.timeFn();
+    this.wavesAt =
+      this.wavesAt === null
+        ? now - this.startTime
+        : this.wavesAt + this.msPerTick + this.waited(now);
+    this.tickAt = now;
     this.areRoutesStale = true;
   }
 
@@ -362,12 +379,7 @@ export class WakePass {
         maxX = Math.max(maxX, x);
         maxY = Math.max(maxY, y);
       }
-      const route = (this.routes[count++] ??= {
-        ...{ path, look, minX, minY, maxX, maxY },
-        cells: new WakeCells(),
-        cellSize: 0,
-        hasLine: false,
-      });
+      const route = this.routeAt(count++, path, look);
       route.path = path;
       route.look = look;
       route.minX = minX - room;
@@ -378,6 +390,27 @@ export class WakePass {
     }
     // Each keeps some 50 KB, so not those of boats that are gone.
     this.routes.length = count;
+  }
+
+  /**
+   * The route in a place of the list, which becomes that of a path. Its cells keep something
+   * from tick to tick, so it is the same one as long as the boat is there.
+   */
+  private routeAt(at: number, path: TrailPath<unknown>, look: WakeLook): Route {
+    const { routes } = this;
+    let from = at;
+    while (from < routes.length && routes[from].path.serial !== path.serial)
+      from++;
+    const route = routes[from] ?? {
+      ...{ path, look, minX: 0, minY: 0, maxX: 0, maxY: 0 },
+      cells: new WakeCells(),
+      cellSize: 0,
+      hasLine: false,
+    };
+    // The one that was there waits for its own path, or goes with those that have none.
+    if (from !== at) routes[from] = routes[at];
+    routes[at] = route;
+    return route;
   }
 
   /** Lists the wakes in view. Returns whether they are others than before. */
@@ -412,7 +445,8 @@ export class WakePass {
           const reach = Math.max(LINE_REACH, cellSize / 2);
           cells.lay(path, reach, cellSize, cellSize / 2);
         } else {
-          cells.lay(path, wakeReach(look) + CELL_ROOM, cellSize, 0);
+          const reach = wakeReach(look) + CELL_ROOM;
+          cells.lay(path, reach, cellSize, 0, hasWave(look));
         }
         route.cellSize = cellSize;
         route.hasLine = hasLines;
@@ -466,6 +500,7 @@ export class WakePass {
           drift,
           cells: empty(),
           next: drift > 0 ? empty() : null,
+          wave: wakeWave(look),
         };
         this.pictures.set(look, picture);
       }
@@ -502,22 +537,37 @@ export class WakePass {
       : 0;
   }
 
+  /** For how long the game seems to be paused at `now`: then the colours go on. */
+  private waited(now: number): number {
+    return Math.max(0, now - this.tickAt - MOST_LATE * this.msPerTick);
+  }
+
+  /** The moment that the colours that move along a wake are shown at, in seconds. */
+  private waveSeconds(): number {
+    if (this.reducedMotion()) return 0;
+    const shown = (this.step / STEPS_PER_TICK) * this.msPerTick;
+    return ((this.wavesAt ?? 0) + shown + this.waited(this.timeFn())) / 1000;
+  }
+
   /** What is in the cells: 0 for nothing, or the number of a colour and one more. */
   private fillColors({ colors: buffer }: Parts): void {
     const { gl, colors, pictures } = this;
+    const seconds = this.waveSeconds();
     let from = 0;
     for (const { cells, look } of this.shown) {
       if (this.hasLines) {
         colors.fill(look.colorCount, from, from + cells.count);
       } else {
         const picture = pictures.get(look)!;
-        const { drift, frames } = picture;
+        const { drift, frames, wave } = picture;
         const tickPart = this.step / STEPS_PER_TICK;
-        cells.paint(picture.cells, tickPart, colors, from, {
+        const drifts = {
           drifted: drift * this.sincePicture(picture),
           next: picture.next,
           toNext: (drift * frames) / WAKE_FRAMES_PER_SECOND,
-        });
+        };
+        const gone = wave === null ? 0 : wave.perSecond * seconds;
+        cells.paint(picture.cells, tickPart, colors, from, drifts, wave, gone);
       }
       from += cells.count;
     }
