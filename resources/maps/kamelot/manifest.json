@@ -1,0 +1,139 @@
+{
+  "categories": ["fictional", "europe"],
+  "id": "Kamelot",
+  "map": {
+    "height": 1600,
+    "num_land_tiles": 1094212,
+    "width": 1600
+  },
+  "map16x": {
+    "height": 400,
+    "num_land_tiles": 65975,
+    "width": 400
+  },
+  "map4x": {
+    "height": 800,
+    "num_land_tiles": 270331,
+    "width": 800
+  },
+  "name": "Kamelot",
+  "nations": [
+    {
+      "coordinates": [738, 146],
+      "flag": "1_Fortriu",
+      "name": "Orcanie"
+    },
+    {
+      "coordinates": [864, 320],
+      "flag": "1_Dalriata",
+      "name": "Calédonie"
+    },
+    {
+      "coordinates": [655, 488],
+      "flag": "1_Strathclyde",
+      "name": "Carmélide"
+    },
+    {
+      "coordinates": [1074, 472],
+      "flag": "1_East Anglia",
+      "name": "Icénie"
+    },
+    {
+      "coordinates": [680, 657],
+      "flag": "1_Gwent",
+      "name": "Silurie"
+    },
+    {
+      "coordinates": [792, 777],
+      "flag": "1_Munster",
+      "name": "Kamelot"
+    },
+    {
+      "coordinates": [1090, 681],
+      "flag": "1_Mercia",
+      "name": "Lindum"
+    },
+    {
+      "coordinates": [1025, 810],
+      "flag": "1_Essex",
+      "name": "Verulamium"
+    },
+    {
+      "coordinates": [1227, 794],
+      "flag": "1_Kent",
+      "name": "Nemetatum"
+    },
+    {
+      "coordinates": [961, 898],
+      "flag": "West Roman Empire",
+      "name": "Londinium"
+    },
+    {
+      "coordinates": [510, 971],
+      "flag": "gb-wls",
+      "name": "Galles"
+    },
+    {
+      "coordinates": [744, 1019],
+      "flag": "West Roman Empire",
+      "name": "Glevum"
+    },
+    {
+      "coordinates": [913, 1075],
+      "flag": "West Roman Empire",
+      "name": "Venta"
+    },
+    {
+      "coordinates": [1058, 1051],
+      "flag": "1_Wessex",
+      "name": "Logres"
+    },
+    {
+      "coordinates": [478, 1228],
+      "flag": "1_Dumnonia",
+      "name": "Tintagel"
+    },
+    {
+      "coordinates": [703, 1260],
+      "flag": "1_Sussex",
+      "name": "Belgarum"
+    },
+    {
+      "coordinates": [188, 600],
+      "flag": "1_Ulaid",
+      "name": "Irlande du Nord"
+    },
+    {
+      "coordinates": [204, 955],
+      "flag": "1_Connacht",
+      "name": "Irlande du Sud"
+    },
+    {
+      "coordinates": [1396, 343],
+      "flag": "burgundy",
+      "name": "Burgondie"
+    },
+    {
+      "coordinates": [1476, 1099],
+      "flag": "brittany",
+      "name": "Armorique"
+    },
+    {
+      "coordinates": [1315, 1341],
+      "flag": "1_Franks",
+      "name": "Gaunes"
+    },
+    {
+      "coordinates": [1090, 1478],
+      "flag": "brittany",
+      "name": "Vannes"
+    },
+    {
+      "coordinates": [752, 1542],
+      "flag": "aquitaine",
+      "name": "Aquitaine"
+    }
+  ],
+  "themes": ["fantasy"],
+  "translation_key": "map.kamelot"
+}
