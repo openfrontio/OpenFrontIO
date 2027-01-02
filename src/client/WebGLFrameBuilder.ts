@@ -251,7 +251,11 @@ export class WebGLFrameBuilder {
     );
 
     const frameData = gameView.frameData();
-    view.uploadTileAndTrailState(frameData.tileState, frameData.trailState);
+    view.uploadTileAndTrailState(
+      frameData.tileState,
+      frameData.trailState,
+      frameData.trailSteps,
+    );
 
     // Structures, railroads and relations normally skip GPU upload unless
     // marked dirty, now force

@@ -1,5 +1,6 @@
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type { TrailPath } from "../frame/TrailPaths";
+import type { TrailSteps } from "../frame/TrailSteps";
 import type { FrameEvents } from "./FrameEvents";
 import type {
   AttackRingInput,
@@ -55,7 +56,14 @@ export interface FrameData {
    */
   readonly trailDirtyRowMin: number;
   readonly trailDirtyRowMax: number;
+  /** The tiles whose trail changed. Without it, those rows are uploaded whole. */
   readonly changedTrailTiles?: readonly number[];
+
+  /**
+   * Which path the line on a tile belongs to and how far along it the tile is. Null
+   * until a player has a boat wake. Changes together with trailState.
+   */
+  readonly trailSteps: TrailSteps | null;
 
   /**
    * Live spiral nukeTrail ribbons (helix polylines from SpiralTrails) —

@@ -17,6 +17,7 @@ import type { NewExplosionStyle } from "@openfront/shared/EffectSettings";
 import { translateText } from "../../Utils";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type { TrailPath } from "../frame/TrailPaths";
+import type { TrailSteps } from "../frame/TrailSteps";
 import type {
   AttackRingInput,
   BonusEvent,
@@ -505,6 +506,7 @@ export class GPURenderer {
       this.paletteTex,
       this.effectTex,
       this.settings,
+      reducedMotion,
     );
 
     // --- Spiral nukeTrail ribbons (drawn above trails, below missiles) ---
@@ -740,9 +742,10 @@ export class GPURenderer {
   uploadTileAndTrailState(
     tileState: Uint16Array,
     trailState: Uint16Array,
+    trailSteps?: TrailSteps | null,
   ): void {
     this.territoryPass.setLiveRef(tileState);
-    this.trailPass.setLiveRef(trailState);
+    this.trailPass.setLiveRef(trailState, trailSteps);
   }
 
   uploadLiveDelta(
@@ -763,12 +766,14 @@ export class GPURenderer {
     dirtyRowMin: number,
     dirtyRowMax: number,
     changedTiles?: readonly number[],
+    trailSteps?: TrailSteps | null,
   ): void {
     this.trailPass.applyLiveDelta(
       trailState,
       dirtyRowMin,
       dirtyRowMax,
       changedTiles,
+      trailSteps,
     );
   }
 
@@ -963,6 +968,7 @@ export class GPURenderer {
   /** The recent paths of the boats with a wake, each tick. */
   updateWakePaths(paths: readonly TrailPath<unknown>[]): void {
     this.wakePass.update(paths);
+    this.trailPass.setBoatPaths(paths);
   }
 
   uploadRailroadState(data: Uint8Array): void {
@@ -1443,7 +1449,10 @@ export class GPURenderer {
     this.selectionBoxPass.draw(cam, this.frameTick);
     this.moveIndicatorPass.draw(cam, zoom);
     this.nukeTelegraphPass.draw(cam);
-    if (pe.trail) this.trailPass.draw(cam);
+    if (pe.trail) {
+      this.trailPass.setHasWakes(this.wakePass.isReady);
+      this.trailPass.draw(cam);
+    }
     // Spiral vortexes sit above the plain trails, below the missiles that
     // trail them. Skipped in alt view — the strategic overlay stays effects-free.
     if (!this.altView) this.spiralRibbonPass.draw(cam);

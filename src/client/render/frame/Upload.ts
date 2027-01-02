@@ -12,6 +12,7 @@ import type {
 } from "../types";
 import type { SpiralRibbon } from "./SpiralTrails";
 import type { TrailPath } from "./TrailPaths";
+import type { TrailSteps } from "./TrailSteps";
 
 /**
  * Structural interface for the GPU view target.
@@ -21,6 +22,7 @@ export interface FrameUploadTarget {
   uploadTileAndTrailState(
     tileState: Uint16Array,
     trailState: Uint16Array,
+    trailSteps?: TrailSteps | null,
   ): void;
   uploadLiveDelta(
     tileState: Uint16Array,
@@ -31,6 +33,7 @@ export interface FrameUploadTarget {
     dirtyRowMin: number,
     dirtyRowMax: number,
     changedTiles?: readonly number[],
+    trailSteps?: TrailSteps | null,
   ): void;
   updateSpiralRibbons(ribbons: readonly SpiralRibbon[]): void;
   /** Optional until something draws the boat wakes. */
@@ -78,10 +81,15 @@ export function uploadFrameData(
         frame.trailDirtyRowMin,
         frame.trailDirtyRowMax,
         frame.changedTrailTiles,
+        frame.trailSteps,
       );
     }
   } else {
-    view.uploadTileAndTrailState(frame.tileState, frame.trailState);
+    view.uploadTileAndTrailState(
+      frame.tileState,
+      frame.trailState,
+      frame.trailSteps,
+    );
   }
   // Live refs into SpiralTrails; streams only newly appended samples, and a
   // no-op while no spiral nuke is in flight.

@@ -211,6 +211,7 @@ export class GameView implements GameLike {
       namesSnap: false,
       tileState: this._map.tileStateBuffer(),
       trailState: this.trailManager.getTrailState(),
+      trailSteps: null,
       spiralRibbons: this.spiralTrails.getRibbons(),
       wakePaths: this.wakePaths.getPaths(),
       railroadState: this.railroadCache.railroadState,
@@ -524,6 +525,8 @@ export class GameView implements GameLike {
     this.trailManager.update(
       this._unitStates as Map<number, import("../render/types").UnitState>,
       this._trailIdsScratch,
+      undefined,
+      this.wakePaths,
     );
     // Spiral nukeTrail ribbons follow the same tracked units; extends the
     // path of each live spiral-cosmetic nuke and drops dead ones.
@@ -566,6 +569,7 @@ export class GameView implements GameLike {
     f.railroadDirty = this.railroadCache.railroadDirty;
     f.trailDirtyRowMin = this.trailManager.dirtyRowMin;
     f.trailDirtyRowMax = this.trailManager.dirtyRowMax;
+    f.trailSteps = this.trailManager.getTrailSteps();
     // References TrailManager's live array; must be read before the next tick clears it.
     f.changedTrailTiles = this.trailManager.changedTiles;
 
@@ -728,6 +732,7 @@ export class GameView implements GameLike {
   /** What a player's boats need their recent path for, or null without a wake. */
   setBoatTrailPath(smallID: number, use: BoatPathUse | null): void {
     this.wakePaths.setLook(smallID, use);
+    if (use !== null) this.trailManager.makeSteps();
   }
 
   recentlyUpdatedTiles(): TileRef[] {

@@ -18,6 +18,7 @@ import type { NewExplosionStyle } from "@openfront/shared/EffectSettings";
 import { all, type Cleanup, on } from "../../Lifecycle";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type { TrailPath } from "../frame/TrailPaths";
+import type { TrailSteps } from "../frame/TrailSteps";
 import type {
   AttackRingInput,
   BonusEvent,
@@ -288,20 +289,23 @@ export class MapRenderer {
     dirtyRowMin: number,
     dirtyRowMax: number,
     changedTiles?: readonly number[],
+    trailSteps?: TrailSteps | null,
   ): void {
     this.renderer?.uploadLiveTrailDelta(
       trailState,
       dirtyRowMin,
       dirtyRowMax,
       changedTiles,
+      trailSteps,
     );
   }
   /** Upload full tile + trail state without resetting bloom (for live play). */
   uploadTileAndTrailState(
     tileState: Uint16Array,
     trailState: Uint16Array,
+    trailSteps?: TrailSteps | null,
   ): void {
-    this.renderer?.uploadTileAndTrailState(tileState, trailState);
+    this.renderer?.uploadTileAndTrailState(tileState, trailState, trailSteps);
   }
   updateSpiralRibbons(ribbons: readonly SpiralRibbon[]): void {
     this.renderer?.updateSpiralRibbons(ribbons);

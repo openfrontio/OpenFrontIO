@@ -212,6 +212,21 @@ async function expectParity(rec: RecordedGame, mapName: string) {
     ).toEqual(comparable(a));
     expectBuffersEqual(a.tileState, b.tileState, `${at} tiles`);
     expectBuffersEqual(a.trailState, b.trailState, `${at} trails`);
+    // A seek has all tiles sent.
+    if (i === 0) expect(b.changedTrailTiles).toBeUndefined();
+    else
+      expect(new Set(b.changedTrailTiles), `${at} changed trails`).toEqual(
+        new Set(a.changedTrailTiles),
+      );
+    // Made with the first look of such a trail.
+    expect(b.trailSteps === null, at).toBe(a.trailSteps === null);
+    if (a.trailSteps && b.trailSteps) {
+      const all = ({ trailSteps: steps }: FrameData) =>
+        [...steps!.refs()]
+          .sort((m, n) => m - n)
+          .map((ref) => [ref, steps!.slotAt(ref), steps!.distanceAt(ref)]);
+      expect(all(b), `${at} trail steps`).toEqual(all(a));
+    }
     expectBuffersEqual(a.railroadState, b.railroadState, `${at} railroads`);
     if (a.relationsDirty) {
       expect(b.relationsDirty, at).toBe(true);
