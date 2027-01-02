@@ -29,6 +29,65 @@
    right edge. UnitDisplay.isSideBar() asks the same query. */
 @custom-variant side-bar (@media (width < 64rem) and (orientation: portrait));
 
+/* The named UI colours (docs/UI.md), declared once. A theme sets them on
+   :root and every page and pop-up follows. They are declared on :root only,
+   not on :host as Tailwind's own tokens are, so o-modal's shadow root (which
+   adopts this sheet) inherits them instead of redeclaring them. In the theme
+   layer, so any later or unlayered rule overrides them. */
+@layer theme {
+  :root {
+    /* Brand */
+    --ui-primary: #0084d1;
+    --ui-accent: #3fa9f5;
+    --ui-masters: #ffd700;
+
+    /* Surfaces */
+    --ui-surface: #0a1628;
+    --ui-raised: rgb(255 255 255 / 0.05);
+    --ui-line: rgb(255 255 255 / 0.1);
+    --ui-scrim: rgb(0 0 0 / 0.6);
+
+    /* Text */
+    --ui-text: #ffffff;
+    --ui-text-muted: rgb(255 255 255 / 0.6);
+    --ui-text-faint: rgb(255 255 255 / 0.4);
+
+    /* Status (Tailwind's red, amber and green 500) */
+    --ui-danger: oklch(63.7% 0.237 25.331);
+    --ui-warning: oklch(76.9% 0.188 70.08);
+    --ui-success: oklch(72.3% 0.219 149.579);
+    --ui-focus: var(--ui-primary);
+
+    /* Gameplay: their own names, so a theme can restyle the UI without
+       changing what the game tells the player. */
+    --ui-troops: #0084d1;
+    --ui-gold: #ffd700;
+    --ui-attack: oklch(63.7% 0.237 25.331);
+  }
+}
+
+/* Tailwind names for the colours above (bg-primary, text-text-muted,
+   border-line/50, ...). Inline: a utility reads the --ui-* var itself. */
+@theme inline {
+  --color-primary: var(--ui-primary);
+  --color-accent: var(--ui-accent);
+  --color-masters: var(--ui-masters);
+  --color-surface: var(--ui-surface);
+  --color-raised: var(--ui-raised);
+  --color-line: var(--ui-line);
+  --color-scrim: var(--ui-scrim);
+  --color-text: var(--ui-text);
+  --color-text-muted: var(--ui-text-muted);
+  --color-text-faint: var(--ui-text-faint);
+  --color-danger: var(--ui-danger);
+  --color-warning: var(--ui-warning);
+  --color-success: var(--ui-success);
+  --color-focus: var(--ui-focus);
+  --color-troops: var(--ui-troops);
+  --color-gold: var(--ui-gold);
+  --color-attack: var(--ui-attack);
+}
+
 @theme {
   --default-ring-width: 3px;
   --default-ring-color: var(--color-malibu-blue);
@@ -37,34 +96,45 @@
   --default-transition-duration: 100ms;
   --font-display: "OpenFront", Inter, Arial, sans-serif;
 
-  /* Openfront.io brand palette — see Openfront_Brand_Guidelines.pdf §4 */
-  --color-malibu-blue: #0084d1;
-  --color-aquarius: #3fa9f5;
+  /* Openfront.io brand palette — see Openfront_Brand_Guidelines.pdf §4.
+     The older names of the named colours stay as aliases. They are not
+     inline: the seasonal themes (halloween.css, ...) still override
+     --color-malibu-blue and --color-aquarius on body and o-modal. */
+  --color-malibu-blue: var(--ui-primary);
+  --color-aquarius: var(--ui-accent);
   --color-dawn-blue: #cccccc;
   --color-bright-white: #ffffff;
   --color-bright-blue: #1e90ff;
 
   /* Openfront Masters sub-brand */
-  --color-cyber-yellow: #ffd700;
+  --color-cyber-yellow: var(--ui-masters);
   --color-limestone: #999999;
 
   /* Background & decorative — not for standalone UI use */
-  --color-deep-navy: #0a1628;
+  --color-deep-navy: var(--ui-surface);
   --color-hex-cyan: #00c8ff;
   --color-frame-orange: #f97316;
 
-  /* App-specific surface colors */
-  --color-surface: #0a1628;
-
-  --shadow-malibu-blue: 0 0 15px rgba(0, 132, 209, 0.2);
-  --shadow-malibu-blue-soft: 0 0 12px rgba(0, 132, 209, 0.2);
-  --shadow-malibu-blue-strong: 0 0 15px rgba(0, 132, 209, 0.3);
-  --shadow-malibu-blue-pill: 0 0 6px rgba(0, 132, 209, 0.35);
-  --shadow-malibu-blue-ring-sm: 0 0 0 4px rgba(0, 132, 209, 0.2);
-  --shadow-malibu-blue-ring-lg: 0 0 0 6px rgba(0, 132, 209, 0.3);
-  --shadow-lobby-card-hover: 0 0 0 2px #0084d1, 0 0 20px rgba(0, 132, 209, 0.5);
+  /* One line each: Tailwind misreads a shadow whose colour starts a new
+     line, which is how the formatter would wrap these. */
+  /* prettier-ignore */
+  --shadow-malibu-blue: 0 0 15px color-mix(in srgb, var(--ui-primary) 20%, transparent);
+  /* prettier-ignore */
+  --shadow-malibu-blue-soft: 0 0 12px color-mix(in srgb, var(--ui-primary) 20%, transparent);
+  /* prettier-ignore */
+  --shadow-malibu-blue-strong: 0 0 15px color-mix(in srgb, var(--ui-primary) 30%, transparent);
+  /* prettier-ignore */
+  --shadow-malibu-blue-pill: 0 0 6px color-mix(in srgb, var(--ui-primary) 35%, transparent);
+  /* prettier-ignore */
+  --shadow-malibu-blue-ring-sm: 0 0 0 4px color-mix(in srgb, var(--ui-primary) 20%, transparent);
+  /* prettier-ignore */
+  --shadow-malibu-blue-ring-lg: 0 0 0 6px color-mix(in srgb, var(--ui-primary) 30%, transparent);
+  --shadow-lobby-card-hover:
+    0 0 0 2px var(--ui-primary),
+    0 0 20px color-mix(in srgb, var(--ui-primary) 50%, transparent);
   --shadow-action-card-hover:
-    0 0 0 1px #0084d1, 0 0 12px rgba(0, 132, 209, 0.35);
+    0 0 0 1px var(--ui-primary),
+    0 0 12px color-mix(in srgb, var(--ui-primary) 35%, transparent);
 }
 
 /* Reduce motion stills Tailwind's loops. Tailwind declares its theme on

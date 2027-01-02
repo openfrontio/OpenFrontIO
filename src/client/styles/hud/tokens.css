@@ -1,19 +1,23 @@
 /* The in-game HUD's tokens. Floating panels fade with the player's HUD
    opacity (--hud-opacity, set on <html> by HudOpacity.ts); text, icons and
-   controls do not. */
+   controls do not. Their colours are the named UI colours (docs/UI.md):
+   --ui-surface and --ui-line. */
 @theme {
-  /* The brand navy (--color-surface), as a floating panel and as a dialog. */
+  /* The surface (--ui-surface), as a floating panel and as a dialog. */
   --color-hud-panel: color-mix(
     in srgb,
-    var(--color-surface)
-      calc(var(--hud-panel-fill, 90%) * var(--hud-opacity, 1)),
+    var(--ui-surface) calc(var(--hud-panel-fill, 90%) * var(--hud-opacity, 1)),
     transparent
   );
   /* Dialogs are opaque at any HUD opacity: they are read, not glanced at,
      and the HUD under them must not show through. */
-  --color-hud-modal: var(--color-surface);
-  /* The 1px edge of a surface; fades with it. */
-  --color-hud-line: rgb(255 255 255 / calc(0.1 * var(--hud-opacity, 1)));
+  --color-hud-modal: var(--ui-surface);
+  /* The 1px edge of a surface (--ui-line); fades with it. */
+  --color-hud-line: color-mix(
+    in srgb,
+    var(--ui-line) calc(var(--hud-opacity, 1) * 100%),
+    transparent
+  );
 
   --shadow-hud-panel:
     0 4px 16px rgb(0 0 0 / calc(0.4 * var(--hud-opacity, 1))),
@@ -212,7 +216,7 @@
      flashing content. */
   --color-hud-alarm: color-mix(
     in srgb,
-    var(--color-surface) 86%,
+    var(--ui-surface) 86%,
     var(--color-red-800)
   );
   --shadow-hud-alarm:
@@ -283,5 +287,5 @@
 :root.hud-opaque {
   --hud-panel-fill: 96%;
   --hud-backdrop: none;
-  --color-hud-held: var(--color-surface);
+  --color-hud-held: var(--ui-surface);
 }
