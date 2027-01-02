@@ -140,6 +140,12 @@ function fastestGradient(colorCount: number, most: number): number {
 }
 
 /**
+ * The next step of a slider, which for a Gradient's settings are whole numbers: a limit
+ * between two would leave the slider there, next to all the others. Adding 0 makes -0 a 0.
+ */
+const upToStep = (value: number) => Math.ceil(value - 1e-9) + 0;
+
+/**
  * How a Gradient wake can be without flashing, neither beside the boat nor on the map that
  * it goes over: the smallest its colours can be, in tiles, and how fast they can move back
  * from the boat at most and at least, in tiles a second. Those that move back stay nearer
@@ -152,10 +158,11 @@ export function gradientWakeLimits(
   if (colorCount < 2) return { smallest: 0, slowest: 0, fastest: 0 };
   const onMap = fastestGradient(colorCount, MOST_MAP_CHANGES);
   // From here on they can stay as they are behind the boat.
-  const smallest = BOAT_SPEED / onMap;
+  const smallest = upToStep(BOAT_SPEED / onMap);
   const size = Math.max(smallest, colorSize);
-  const fastest = size * fastestGradient(colorCount, MOST_WAKE_CHANGES);
-  const slowest = Math.max(-fastest, BOAT_SPEED - size * onMap);
+  const most = size * fastestGradient(colorCount, MOST_WAKE_CHANGES);
+  const fastest = -upToStep(-most) + 0;
+  const slowest = upToStep(Math.max(-most, BOAT_SPEED - size * onMap));
   return { smallest, slowest, fastest };
 }
 

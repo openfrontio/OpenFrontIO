@@ -847,6 +847,41 @@ describe("at any settings", () => {
     ]);
   });
 
+  // A limit between two steps of the slider would leave it there, next to all the others.
+  it("gives a Gradient limits that its sliders can reach, and that are safe", () => {
+    const steps = settingsOf("wakeGradient").map(({ step }) => step);
+    expect(steps).toEqual([1, 1]);
+    for (const count of [2, 3, 4, 5, 6, 7, 8]) {
+      for (const size of [2, 3, 3.42, 5, 7.5, 9, 50]) {
+        const limits = gradientWakeLimits(size, count);
+        for (const limit of Object.values(limits)) {
+          expect(Number.isInteger(limit)).toBe(true);
+          expect(Object.is(limit, -0)).toBe(false);
+        }
+        // How often the colour changes in a second, on the map and beside the boat.
+        const changes = (speed: number, boatSpeed: number) => {
+          const settings = [size, speed];
+          const look = { style: "wakeGradient", colorCount: count, settings };
+          const { colors, perTile, perSecond } = wakeWave(look as WakeLook)!;
+          const turns = Math.abs(perTile * boatSpeed - perSecond);
+          const edges = [...colors, ...colors, ...colors].flatMap(
+            (color, i, all) => (color !== (all[i - 1] ?? color) ? [i] : []),
+          );
+          const inSecond = (from: number) =>
+            edges.filter((at) => at >= from && at - from < turns * 1024).length;
+          return Math.max(
+            ...edges.filter((at) => at < 1024).map((at) => inSecond(at)),
+          );
+        };
+        const what = `${count} colours of ${size}`;
+        for (const speed of [-40, 40]) {
+          expect(changes(speed, 10), what).toBeLessThanOrEqual(5);
+          expect(changes(speed, 0), what).toBeLessThanOrEqual(3);
+        }
+      }
+    }
+  });
+
   it("tells the editor how small a Gradient's colours can be", () => {
     for (const count of [2, 3, 4, 5, 6, 7, 8]) {
       const colors = COLORS.slice(0, count);
