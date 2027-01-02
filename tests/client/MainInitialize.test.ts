@@ -557,6 +557,16 @@ describe("Client.initialize() booted from Main.ts module scope", () => {
     );
   });
 
+  it("keeps a session that is already signed in and only loads its profile", async () => {
+    mocks.retrySteamSignIn.mockClear();
+    mocks.getUserMe.mockClear();
+    mocks.getDesktopSessionState.mockReturnValueOnce({ status: "signed-in" });
+    mocks.userAuth.mockResolvedValueOnce({ jwt: "jwt", claims: {} });
+    document.dispatchEvent(new CustomEvent("desktop-session-retry"));
+    await vi.waitFor(() => expect(mocks.getUserMe).toHaveBeenCalled());
+    expect(mocks.retrySteamSignIn).not.toHaveBeenCalled();
+  });
+
   /**
    * OPE-439. The entry-point components dim their own buttons, but every join
    * -- matchmaking's, a deep link, the host/join modals -- funnels through

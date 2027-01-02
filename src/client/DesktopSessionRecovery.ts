@@ -113,8 +113,22 @@ export function subscribeDesktopSessionRecovery(
     reachable = next.reachable;
     if (recovered && worthAutoRetrying()) void retry(false);
   };
+  // A stalled sign-in ("network") changes no connectivity, so neither trigger
+  // above fires: retry it, but not after a failed retry, so it can't loop.
+  let last = getDesktopSessionState().status;
+  const onSessionState = () => {
+    const { status, reason } = getDesktopSessionState();
+    const before = last;
+    last = status;
+    // A later userAuth() signed in on its own: load the profile it missed.
+    // Not through retry(), which drops this while its server check still runs.
+    if (before === "signed-out" && status === "signed-in") void signIn();
+    if (before === "signed-out" || before === "retrying") return;
+    if (reason === "network") void retry(false);
+  };
   return all(
     stopRetry,
+    on(document, "desktop-session-state", onSessionState),
     on(document, "backend-reachability", onReachability),
     on(window, "online", onOnline),
   );

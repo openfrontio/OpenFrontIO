@@ -91,6 +91,27 @@ describe("desktop session recovery", () => {
     expect(signIn).not.toHaveBeenCalled();
   });
 
+  it("retries a stalled sign-in once, and follows a later one that works", async () => {
+    const session = vi.mocked(getDesktopSessionState);
+    session.mockReturnValue({ status: "unknown" });
+    unsubscribe = subscribeDesktopSessionRecovery(signIn);
+    const publish = async (status: string, reason?: string) => {
+      session.mockReturnValue({ status, reason } as never);
+      document.dispatchEvent(new CustomEvent("desktop-session-state"));
+      await new Promise((resolve) => setTimeout(resolve));
+      return signIn.mock.calls.length;
+    };
+    expect(await publish("signed-out", "network")).toBe(1);
+    expect(await publish("signed-out", "network")).toBe(1);
+    // The player's Retry fails too, and its server check is still running.
+    vi.mocked(retryServerList).mockReturnValue(new Promise(() => {}));
+    document.dispatchEvent(new CustomEvent("desktop-session-retry"));
+    expect(await publish("retrying")).toBe(2);
+    expect(await publish("signed-out", "network")).toBe(2);
+    expect(await publish("signed-in")).toBe(3);
+    expect(await publish("signed-in")).toBe(3);
+  });
+
   it("does not retry on repeated failures or the first healthy startup probe", () => {
     vi.mocked(backendReachable).mockReturnValue(null);
     unsubscribe = subscribeDesktopSessionRecovery(signIn);
