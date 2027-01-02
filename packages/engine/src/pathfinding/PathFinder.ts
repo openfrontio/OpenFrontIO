@@ -261,6 +261,18 @@ export class WaterPathFinder implements SteppingPathFinder<TileRef> {
   /** Spread to use when auto-staggering ship pathfinders */
   static readonly STAGGER_SPREAD = 50;
 
+  /**
+   * True when this pathfinder has a non-zero stagger countdown pending against
+   * a newer water graph version (stagger === 0 swaps immediately on next query,
+   * matching a restored pathfinder identically).
+   */
+  isBehindWaterGraph(): boolean {
+    return (
+      this._stagger > 0 &&
+      this._waterGraphVersion !== this.game.waterGraphVersion()
+    );
+  }
+
   /** True if the pathfinder was rebuilt since the last call to `rebuilt`. Resets on read. */
   get rebuilt(): boolean {
     this.ensureFresh();
