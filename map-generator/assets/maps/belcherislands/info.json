@@ -1,0 +1,42 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "BelcherIslands",
+  "name": "Belcher Islands",
+  "translation_key": "map.belcherislands",
+  "categories": ["new", "north_america"],
+  "location": { "lat": 56.3, "lon": -79.3 },
+  "description": "Part of far southern Nunavut in the Hudson Bay, the Belcher Islands are a one-of-a-kind archipelago formed by glaciers. Holding many ancient fossils, these swirling rocks are up to 2 billion years old, being some of the best preserved on Earth!",
+  "author": "jaziciz",
+  "nations": [
+    {
+      "coordinates": [527, 1583],
+      "flag": "Nunavut",
+      "name": "South Camp"
+    },
+    {
+      "coordinates": [822, 760],
+      "flag": "Nunavut",
+      "name": "Sanikiluaq"
+    },
+    {
+      "coordinates": [1181, 1142],
+      "flag": "Nunavut",
+      "name": "Tukarak Island"
+    },
+    {
+      "coordinates": [325, 1096],
+      "flag": "Nunavut",
+      "name": "Kugong Island"
+    },
+    {
+      "coordinates": [789, 1221],
+      "flag": "",
+      "name": "Ancient Cyanobacteria"
+    },
+    {
+      "coordinates": [401, 340],
+      "flag": "Nunavut",
+      "name": "Split Island"
+    }
+  ]
+}
