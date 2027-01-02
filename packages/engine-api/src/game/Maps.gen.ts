@@ -120,6 +120,7 @@ export enum GameMapType {
   Russia = "Russia", // map-generator/assets/maps/russia/info.json
   SanFrancisco = "San Francisco", // map-generator/assets/maps/sanfrancisco/info.json
   Scandinavia = "Scandinavia", // map-generator/assets/maps/scandinavia/info.json
+  Seattle = "Seattle", // map-generator/assets/maps/seattle/info.json
   Sierpinski = "Sierpinski", // map-generator/assets/maps/sierpinski/info.json
   Sol = "Sol", // map-generator/assets/maps/sol/info.json
   SouthAmerica = "South America", // map-generator/assets/maps/southamerica/info.json
@@ -2454,6 +2455,17 @@ export const maps: readonly MapInfo[] = [
     author: "crunchybbb",
     descriptionKey: "map_description.scandinavia",
     location: { lat: 63, lon: 15 },
+  },
+  {
+    id: "Seattle",
+    type: GameMapType.Seattle,
+    translationKey: "map.seattle",
+    categories: ["north_america", "new"],
+    defaultNationCount: 57,
+    themes: ["north_america", "western"],
+    author: "aj",
+    descriptionKey: "map_description.seattle",
+    location: { lat: 47.61, lon: -122.33 },
   },
   {
     id: "Sierpinski",

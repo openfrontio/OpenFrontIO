@@ -1,0 +1,343 @@
+{
+  "$schema": "../../../info.schema.json",
+  "id": "Seattle",
+  "name": "Seattle",
+  "translation_key": "map.seattle",
+  "categories": ["north_america", "new"],
+  "author": "aj",
+  "location": {
+    "lat": 47.61,
+    "lon": -122.33
+  },
+  "description": "Seattle and the central Puget Sound. The Sound splits the map in two, with the Kitsap Peninsula, Bainbridge and Vashon on the west side and Seattle and the Eastside on the east. Ships can sail from the Sound through the Ship Canal and Lake Union into Lake Washington and Lake Sammamish.",
+  "themes": ["north_america", "western"],
+  "nations": [
+    {
+      "coordinates": [1567, 805],
+      "flag": "Washington",
+      "name": "Seattle"
+    },
+    {
+      "coordinates": [1437, 542],
+      "flag": "Washington",
+      "name": "Ballard"
+    },
+    {
+      "coordinates": [1436, 941],
+      "flag": "Washington",
+      "name": "West Seattle"
+    },
+    {
+      "coordinates": [1623, 599],
+      "flag": "Washington",
+      "name": "University District"
+    },
+    {
+      "coordinates": [1680, 1010],
+      "flag": "Washington",
+      "name": "Rainier Valley"
+    },
+    {
+      "coordinates": [1597, 417],
+      "flag": "Washington",
+      "name": "Northgate"
+    },
+    {
+      "coordinates": [1841, 919],
+      "flag": "Washington",
+      "name": "Mercer Island"
+    },
+    {
+      "coordinates": [1903, 1285],
+      "flag": "Washington",
+      "name": "Renton"
+    },
+    {
+      "coordinates": [1545, 240],
+      "flag": "Washington",
+      "name": "Shoreline"
+    },
+    {
+      "coordinates": [1459, 35],
+      "flag": "Washington",
+      "name": "Edmonds"
+    },
+    {
+      "coordinates": [1785, 228],
+      "flag": "Washington",
+      "name": "Kenmore"
+    },
+    {
+      "coordinates": [1640, 109],
+      "flag": "Washington",
+      "name": "Mountlake Terrace"
+    },
+    {
+      "coordinates": [1533, 1323],
+      "flag": "Washington",
+      "name": "Burien"
+    },
+    {
+      "coordinates": [1700, 1417],
+      "flag": "Washington",
+      "name": "SeaTac"
+    },
+    {
+      "coordinates": [1769, 1350],
+      "flag": "Washington",
+      "name": "Tukwila"
+    },
+    {
+      "coordinates": [1515, 1147],
+      "flag": "Washington",
+      "name": "White Center"
+    },
+    {
+      "coordinates": [2033, 1410],
+      "flag": "Washington",
+      "name": "Fairwood"
+    },
+    {
+      "coordinates": [2193, 1276],
+      "flag": "Washington",
+      "name": "East Renton Highlands"
+    },
+    {
+      "coordinates": [1931, 777],
+      "flag": "Cascadia",
+      "name": "Bellevue"
+    },
+    {
+      "coordinates": [1894, 542],
+      "flag": "Cascadia",
+      "name": "Kirkland"
+    },
+    {
+      "coordinates": [2106, 569],
+      "flag": "Cascadia",
+      "name": "Redmond"
+    },
+    {
+      "coordinates": [1898, 218],
+      "flag": "Cascadia",
+      "name": "Bothell"
+    },
+    {
+      "coordinates": [2311, 1077],
+      "flag": "Cascadia",
+      "name": "Issaquah"
+    },
+    {
+      "coordinates": [2315, 824],
+      "flag": "Cascadia",
+      "name": "Sammamish"
+    },
+    {
+      "coordinates": [2016, 247],
+      "flag": "Cascadia",
+      "name": "Woodinville"
+    },
+    {
+      "coordinates": [2023, 1060],
+      "flag": "Cascadia",
+      "name": "Newcastle"
+    },
+    {
+      "coordinates": [2458, 293],
+      "flag": "Cascadia",
+      "name": "Duvall"
+    },
+    {
+      "coordinates": [2221, 303],
+      "flag": "Cascadia",
+      "name": "Cottage Lake"
+    },
+    {
+      "coordinates": [2351, 532],
+      "flag": "Cascadia",
+      "name": "Union Hill"
+    },
+    {
+      "coordinates": [769, 937],
+      "flag": "Washington",
+      "name": "Bremerton"
+    },
+    {
+      "coordinates": [792, 305],
+      "flag": "Washington",
+      "name": "Poulsbo"
+    },
+    {
+      "coordinates": [794, 1090],
+      "flag": "Washington",
+      "name": "Port Orchard"
+    },
+    {
+      "coordinates": [641, 656],
+      "flag": "Washington",
+      "name": "Silverdale"
+    },
+    {
+      "coordinates": [1093, 733],
+      "flag": "Washington",
+      "name": "Bainbridge Island"
+    },
+    {
+      "coordinates": [1085, 443],
+      "flag": "Washington",
+      "name": "Port Madison"
+    },
+    {
+      "coordinates": [1247, 1405],
+      "flag": "Washington",
+      "name": "Vashon"
+    },
+    {
+      "coordinates": [1149, 79],
+      "flag": "Washington",
+      "name": "Kingston"
+    },
+    {
+      "coordinates": [1011, 339],
+      "flag": "Washington",
+      "name": "Suquamish"
+    },
+    {
+      "coordinates": [1089, 259],
+      "flag": "Washington",
+      "name": "Indianola"
+    },
+    {
+      "coordinates": [838, 445],
+      "flag": "Washington",
+      "name": "Keyport"
+    },
+    {
+      "coordinates": [850, 621],
+      "flag": "Washington",
+      "name": "Brownsville"
+    },
+    {
+      "coordinates": [1019, 1011],
+      "flag": "Washington",
+      "name": "Manchester"
+    },
+    {
+      "coordinates": [1140, 1166],
+      "flag": "Washington",
+      "name": "Southworth"
+    },
+    {
+      "coordinates": [1037, 1472],
+      "flag": "Washington",
+      "name": "Olalla"
+    },
+    {
+      "coordinates": [885, 1103],
+      "flag": "Washington",
+      "name": "Parkwood"
+    },
+    {
+      "coordinates": [762, 787],
+      "flag": "Washington",
+      "name": "Tracyton"
+    },
+    {
+      "coordinates": [615, 896],
+      "flag": "Washington",
+      "name": "Kitsap Lake"
+    },
+    {
+      "coordinates": [623, 1126],
+      "flag": "Washington",
+      "name": "Gorst"
+    },
+    {
+      "coordinates": [467, 814],
+      "flag": "Washington",
+      "name": "Wildcat Lake"
+    },
+    {
+      "coordinates": [354, 967],
+      "flag": "Washington",
+      "name": "Green Mountain"
+    },
+    {
+      "coordinates": [309, 682],
+      "flag": "Washington",
+      "name": "Seabeck"
+    },
+    {
+      "coordinates": [214, 899],
+      "flag": "Washington",
+      "name": "Crosby"
+    },
+    {
+      "coordinates": [594, 370],
+      "flag": "Washington",
+      "name": "Bangor"
+    },
+    {
+      "coordinates": [747, 35],
+      "flag": "Washington",
+      "name": "Lofall"
+    },
+    {
+      "coordinates": [314, 1390],
+      "flag": "Washington",
+      "name": "Belfair"
+    },
+    {
+      "coordinates": [127, 531],
+      "flag": "Washington",
+      "name": "Brinnon"
+    },
+    {
+      "coordinates": [368, 461],
+      "flag": "Washington",
+      "name": "Coyle"
+    }
+  ],
+  "teamGameSpawnAreas": {
+    "2": [
+      {
+        "x": 0,
+        "y": 0,
+        "width": 1314,
+        "height": 1512
+      },
+      {
+        "x": 1326,
+        "y": 0,
+        "width": 1150,
+        "height": 1512
+      }
+    ],
+    "4": [
+      {
+        "x": 0,
+        "y": 0,
+        "width": 1314,
+        "height": 852
+      },
+      {
+        "x": 1326,
+        "y": 0,
+        "width": 1150,
+        "height": 717
+      },
+      {
+        "x": 0,
+        "y": 882,
+        "width": 1314,
+        "height": 630
+      },
+      {
+        "x": 1326,
+        "y": 747,
+        "width": 1150,
+        "height": 765
+      }
+    ]
+  }
+}
