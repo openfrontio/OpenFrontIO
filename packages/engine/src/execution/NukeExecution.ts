@@ -36,6 +36,7 @@ import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
+import { AttackExecution } from "./AttackExecution";
 
 const SPRITE_RADIUS = 16;
 
@@ -467,6 +468,12 @@ export class NukeExecution implements Execution {
       mg.queueNukeImpact(tile);
     }
 
+    // Troops of boats that landed this tick are in neither a boat nor an attack
+    const allLandings = mg
+      .executions()
+      .filter((e) => e instanceof AttackExecution)
+      .filter((e) => e.landingTroops() > 0);
+
     // Then compute the explosion effect on each player
     for (const [player, numImpactedTiles] of tilesPerPlayers) {
       const tilesBeforeNuke = player.numTilesOwned() + numImpactedTiles;
@@ -476,6 +483,7 @@ export class NukeExecution implements Execution {
         transportShipTroops.set(unit, unit.troops());
       }
       const outgoingAttacks = player.outgoingAttacks();
+      const landings = allLandings.filter((e) => e.owner() === player);
       const maxTroops = config.maxTroops(player);
       // nukeDeathFactor could compute the complete fallout in a single call instead
       for (let i = 0; i < numImpactedTiles; i++) {
@@ -498,6 +506,16 @@ export class NukeExecution implements Execution {
             maxTroops,
           );
           attack.setTroops(attackTroops - deaths);
+        }
+        for (const landing of landings) {
+          landing.removeLandingTroops(
+            config.nukeDeathFactor(
+              this.nukeType,
+              landing.landingTroops(),
+              numTilesLeft,
+              maxTroops,
+            ),
+          );
         }
         for (const unit of transportShips) {
           const unitTroops = transportShipTroops.get(unit) ?? unit.troops();

@@ -71,6 +71,16 @@ export class AttackExecution implements Execution {
     return this._targetID;
   }
 
+  /** Troops a boat landed this tick, held here until init() makes the attack. */
+  public landingTroops(): number {
+    const landing = this.mg === undefined && this.sourceTile !== null;
+    return landing ? (this.startTroops ?? 0) : 0;
+  }
+
+  public removeLandingTroops(deaths: number): void {
+    this.startTroops = Math.max(0, this.landingTroops() - deaths);
+  }
+
   activeDuringSpawnPhase(): boolean {
     return false;
   }
